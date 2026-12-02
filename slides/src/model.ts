@@ -1676,26 +1676,31 @@ export function parseDocReport(json: string): { doc: BentoDoc } | DocParseError 
     const line = json.slice(0, offset).split('\n').length
     return { error: 'syntax', detail, line, column: offset - json.lastIndexOf('\n', offset - 1), offset }
   }
+  // The ONE condition a document is accepted on, unchanged since 1.1.0 (the
+  // schema rig pins this line): the reasons below only name which part of it
+  // a refused text failed, they never decide.
+  if (doc && doc.format === FORMAT && Array.isArray(doc.slides) && doc.slides.length > 0) {
+    // The saved file names its schema (save.ts writes `$schema` first);
+    // it is a pointer for readers, not document data, so it never enters
+    // the live document — validate() would otherwise report it unknown.
+    delete doc.$schema
+    // Documents from before docId existed get one minted here; it persists
+    // on the next save and stays stable from then on.
+    if (typeof doc.docId !== 'string' || !doc.docId) doc.docId = newDocId()
+    if (doc.template) {
+      // template instantiation: this open IS a new document
+      delete doc.template
+      doc.docId = newDocId()
+      delete doc.collab
+    }
+    let filled = false
+    try { filled = fillRequired(doc) } catch { /* as unreadable as no slide left */ }
+    return filled ? { doc: doc as BentoDoc } : { error: 'required', detail: '' }
+  }
   if (!doc || doc.format !== FORMAT) {
     return { error: 'format', detail: typeof doc?.format === 'string' ? doc.format : '' }
   }
-  if (!Array.isArray(doc.slides) || doc.slides.length === 0) return { error: 'empty', detail: '' }
-  // The saved file names its schema (save.ts writes `$schema` first);
-  // it is a pointer for readers, not document data, so it never enters
-  // the live document — validate() would otherwise report it unknown.
-  delete doc.$schema
-  // Documents from before docId existed get one minted here; it persists
-  // on the next save and stays stable from then on.
-  if (typeof doc.docId !== 'string' || !doc.docId) doc.docId = newDocId()
-  if (doc.template) {
-    // template instantiation: this open IS a new document
-    delete doc.template
-    doc.docId = newDocId()
-    delete doc.collab
-  }
-  let filled = false
-  try { filled = fillRequired(doc) } catch { /* as unreadable as no slide left */ }
-  return filled ? { doc: doc as BentoDoc } : { error: 'required', detail: '' }
+  return { error: 'empty', detail: '' }
 }
 
 /**
