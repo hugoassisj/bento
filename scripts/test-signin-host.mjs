@@ -23,7 +23,7 @@
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { serve, siteHandler } from '../server/signin/local.mjs'
 import { checkHosting, cspProblems } from '../server/signin/check-hosting.mjs'
 import { CSP, FILES, HEADERS } from '../server/signin/src/worker.js'
@@ -203,6 +203,9 @@ try {
       "  '/signin.css': ['/signin.css', 'text/css; charset=utf-8'],\n  '/.well-known/webauthn': ['/signin.css', 'application/json'],\n"]],
     'an extra page served': [[W, "  '/signin.css': ['/signin.css', 'text/css; charset=utf-8'],\n",
       "  '/signin.css': ['/signin.css', 'text/css; charset=utf-8'],\n  '/enrol': ['/index.html', 'text/html; charset=utf-8'],\n"]],
+    // security ruling-996 n3: absent, worker-src falls back to script-src 'self'
+    'worker-src dropped': [[W, `  "worker-src 'none'",\n`, '']],
+    "worker-src 'self'": [[W, `  "worker-src 'none'",`, `  "worker-src 'self'",`]],
     'Trusted Types not enforced': [[W, `  "require-trusted-types-for 'script'",\n`, '']],
     'a Trusted Types policy allowed': [[W, `  "trusted-types 'none'",`, `  "trusted-types default",`]],
     'an account page served without its CSP': [[W, "      return answer(200, await asset.arrayBuffer(), file[1], head)",
@@ -215,6 +218,19 @@ try {
     ok(red.length > 0, `MUTANT ${name}: the check fails (${red.length} row(s), e.g. ${red[0]?.row})`)
   }
 
+  const SEPARATORS = [
+    ['worker-src<tab>\'none\'', CSP.replace("worker-src 'none'", "worker-src\t'none'"), true],
+    ['worker-src<two spaces>\'none\'', CSP.replace("worker-src 'none'", "worker-src  'none'"), true],
+    ['worker-src<U+00A0 NBSP>\'none\'', CSP.replace("worker-src 'none'", "worker-src\u00a0'none'"), false],
+    ['worker-src<U+000B VT>\'none\'', CSP.replace("worker-src 'none'", "worker-src\u000b'none'"), false],
+    ['worker-src<U+3000>\'none\'', CSP.replace("worker-src 'none'", "worker-src\u3000'none'"), false],
+    ['worker-src \'none\'<LF>', CSP.replace("worker-src 'none'", "worker-src 'none'\n"), false],
+    // the tokenizer is shared: every directive the rule reads splits the same way
+    ['frame-ancestors<U+00A0>\'none\'', CSP.replace("frame-ancestors 'none'", "frame-ancestors\u00a0'none'"), false],
+    ['script-src<U+00A0>\'self\'', CSP.replace("script-src 'self'", "script-src\u00a0'self'"), false],
+    ['trusted-types<U+00A0>\'none\'', CSP.replace("trusted-types 'none'", "trusted-types\u00a0'none'"), false],
+    ['form-action \'none\'<U+00A0>https://evil.example (a directive the rule does not read)', CSP.replace("form-action 'none'", "form-action 'none'\u00a0https://evil.example"), false],
+  ]
   console.log('\nthe CSP rule itself')
   for (const [v, good] of [
     [CSP, true],
@@ -235,8 +251,33 @@ try {
     [CSP.replace("; require-trusted-types-for 'script'", ''), false],
     [CSP.replace("trusted-types 'none'", 'trusted-types bento'), false],
     [CSP.replace("; trusted-types 'none'", ''), false],
+    [CSP.replace("; worker-src 'none'", ''), false],
+    [CSP.replace("worker-src 'none'", "worker-src 'self'"), false],
+    [CSP.replace("worker-src 'none'", "worker-src 'none' 'self'"), false],
     ['', false],
   ]) ok((cspProblems(v).length === 0) === good, `${good ? 'accepts' : 'refuses'}: ${v.slice(0, 90) || '(none)'}${cspProblems(v).length ? ' — ' + cspProblems(v)[0] : ''}`)
+
+  // security-check-1013 M1: a browser splits a CSP on ASCII whitespace only, so a
+  // directive joined to its value by NBSP or VT is an unknown name it ignores
+  // (measured: a worker starts in Chromium and WebKit for U+00A0, in WebKit for U+000B).
+  console.log('\nthe CSP rule splits like a browser (ASCII whitespace), and refuses anything else')
+  for (const [label, v, good] of SEPARATORS) ok((cspProblems(v).length === 0) === good, `${good ? 'accepts' : 'refuses'} ${label}${cspProblems(v).length ? ' — ' + cspProblems(v)[0] : ''}`)
+  const REFUSAL = "  if (/[^\\t\\x20-\\x7e]/.test(value)) out.push('a character outside printable ASCII, space and tab')\n"
+  const SPLIT = 'part.split(/[ \\t]+/)'
+  for (const [name, edits] of [
+    // the base rule: JS \s tokens, nothing refused
+    ['\\s restored (and the character refusal dropped)', [[REFUSAL, ''], [SPLIT, 'part.trim().split(/\\s+/)']]],
+    ['the character refusal dropped', [[REFUSAL, '']]],
+    // a fix scoped to worker-src alone: the old tokenizer, the refusal only beside worker-src
+    ['a worker-src-only fix', [[REFUSAL, REFUSAL.replace('/[^', '/worker-src[^')], [SPLIT, 'part.trim().split(/\\s+/)']]],
+  ]) {
+    const dir = copyWith(edits.map(([f, t]) => ['check-hosting.mjs', f, t]))
+    const rule = (await import(pathToFileURL(join(dir, 'check-hosting.mjs')).href)).cspProblems
+    const wrong = SEPARATORS.filter(([, v, good]) => (rule(v).length === 0) !== good)
+    ok(wrong.length > 0, `MUTANT ${name}: the rule rows fail (${wrong.length}: ${wrong.map(([l]) => l).join('; ')})`)
+  }
+  // \s restored with the refusal kept goes red on nothing, by construction: every
+  // character \s adds beyond space and tab is one the refusal already refuses.
 
   console.log('\nthe DNS rows see wildcards (and only wildcards: explicit names need the zone listing by hand)')
   const zone = (names, wildcard) => {
@@ -323,8 +364,8 @@ try {
         const u = fnBody(f.client, 'userHandle') || ''
         return /'bento-dir\/1\/addr\\n' \+ address/.test(u) && /new Uint8Array\(48\)/.test(u) && /crypto\.getRandomValues\(new Uint8Array\(16\)\), 32\)/.test(u)
       },
-      'every get and create asks for user verification': (f) => (all(f).match(/userVerification: 'required'/g) || []).length === 3 && !/userVerification: '(preferred|discouraged)'/.test(all(f)),
-      'a raw challenge is a 40-byte sealed one, never 32 (a statement hash)': (f) => /const SEALED = \/\^\[A-Za-z0-9_-\]\{54\}\$\/\n/.test(f.client) && (f.client.match(/!SEALED\.test\(/g) || []).length === 3,
+      'every get and create asks for user verification': (f) => (all(f).match(/userVerification: 'required'/g) || []).length === 5 && !/userVerification: '(preferred|discouraged)'/.test(all(f)),
+      'a raw challenge is a 40-byte sealed one, never 32 (a statement hash)': (f) => /const SEALED = \/\^\[A-Za-z0-9_-\]\{54\}\$\/\n/.test(f.client) && (f.client.match(/!SEALED\.test\(/g) || []).length === 5,
     }
     const XL = {
       'X7: no page makes, shows or asks for a code (the X3 sentence alone mentions one)': (h, f) => {
@@ -369,6 +410,52 @@ try {
       const t = read(f)
       ok(![...t].some((ch) => /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(ch) && ch !== '\n'), `${f}: no invisible or control characters in the source`)
     }
+  }
+
+  // 4. The text a member's passkey signs to sign every browser out: the host's
+  //    copy (it runs in the browser, without the kernel) must be the kernel's
+  //    buildWout byte for byte, on the kernel's own wout. vectors and more.
+  {
+    console.log('\n4   woutText is the kernel\'s buildWout, byte for byte')
+    const { buildWout } = await import('../kernel/src/roster.ts')
+    const V = JSON.parse(readFileSync(new URL('../kernel/fixtures/identity-v1.json', import.meta.url), 'utf8'))
+    const texts = new Set()
+    const walk = (x) => { if (typeof x === 'string' && /^wout\.[A-Za-z0-9_-]+\.[0-9]+\.[A-Za-z0-9_-]+$/.test(x)) texts.add(x); else if (x && typeof x === 'object') for (const v of Object.values(x)) walk(v) }
+    walk(V)
+    const cases = [...texts].map((t) => { const [, a, at, nonce] = t.split('.'); return { address: Buffer.from(a, 'base64url').toString('utf8'), at: Number(at), nonce } })
+    cases.push({ address: 'alice@example.com', at: 1, nonce: 'AAAA' }, { address: 'bjørn@example.com', at: 1_800_000_000_123, nonce: 'Zm9vYmFy_-' }, { address: 'x+tag@sub.example.org', at: 9_007_199_254_740_991, nonce: 'n'.repeat(54) })
+    const same = async (dir) => {
+      const { woutText } = await import(join(dir, 'public/account-client.js') + '?' + ++n)
+      return cases.map((c) => woutText(c) === buildWout({ address: c.address, at: c.at, dirNonce: c.nonce }))
+    }
+    const honest = await same(ROOT)
+    ok(texts.size >= 1 && honest.length === cases.length && honest.every(Boolean), `woutText(…) === kernel buildWout(…) on ${texts.size} kernel vector text(s) and ${cases.length - texts.size} more`)
+    ok([...texts].every((t) => { const [, a, at, nonce] = t.split('.'); const c = { address: Buffer.from(a, 'base64url').toString('utf8'), at: Number(at), nonce }; return buildWout({ ...c, dirNonce: nonce }) === t }), 'control: the kernel rebuilds its own vector texts')
+    const swapped = await same(copyWith([['public/account-client.js', "['wout', b64u(new TextEncoder().encode(address)), String(at), nonce]", "['wout', b64u(new TextEncoder().encode(address)), nonce, String(at)]"]]))
+    ok(!swapped.every(Boolean), 'MUTANT field order swapped in woutText: the cross-check fails')
+  }
+
+  // 5. The text a member's passkey signs to stop a waiting reset: the host's
+  //    copy must be the kernel's buildVrs byte for byte, on the kernel's own
+  //    vrs. vectors and more.
+  {
+    console.log('\n5   vrsText is the kernel\'s buildVrs, byte for byte')
+    const { buildVrs } = await import('../kernel/src/roster.ts')
+    const texts = new Set()
+    const walk = (x) => { if (typeof x === 'string' && /^vrs\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]+$/.test(x)) texts.add(x); else if (x && typeof x === 'object') for (const v of Object.values(x)) walk(v) }
+    for (const f of ['identity-v1.json', 'roster-v2.json']) walk(JSON.parse(readFileSync(new URL(`../kernel/fixtures/${f}`, import.meta.url), 'utf8')))
+    const cases = [...texts].map((t) => { const [, a, resetHash, nonce] = t.split('.'); return { address: Buffer.from(a, 'base64url').toString('utf8'), resetHash, nonce } })
+    const h = (c) => Buffer.alloc(32, c).toString('base64url')
+    cases.push({ address: 'alice@example.com', resetHash: h(1), nonce: 'AAAA' }, { address: 'bjørn@example.com', resetHash: h(7), nonce: 'Zm9vYmFy_-' }, { address: 'x+tag@sub.example.org', resetHash: h(255), nonce: 'n'.repeat(54) })
+    const same = async (dir) => {
+      const { vrsText } = await import(join(dir, 'public/account-client.js') + '?' + ++n)
+      return cases.map((c) => vrsText(c) === buildVrs({ address: c.address, resetHash: c.resetHash, dirNonce: c.nonce }))
+    }
+    const honest = await same(ROOT)
+    ok(texts.size >= 2 && honest.length === cases.length && honest.every(Boolean), `vrsText(…) === kernel buildVrs(…) on ${texts.size} kernel vector text(s) and ${cases.length - texts.size} more`)
+    ok([...texts].every((t) => { const [, a, resetHash, nonce] = t.split('.'); return buildVrs({ address: Buffer.from(a, 'base64url').toString('utf8'), resetHash, dirNonce: nonce }) === t }), 'control: the kernel rebuilds its own vector texts')
+    const swapped = await same(copyWith([['public/account-client.js', "['vrs', b64u(new TextEncoder().encode(address)), resetHash, nonce]", "['vrs', b64u(new TextEncoder().encode(address)), nonce, resetHash]"]]))
+    ok(!swapped.every(Boolean), 'MUTANT field order swapped in vrsText: the cross-check fails')
   }
 } finally {
   rmSync(tmp, { recursive: true, force: true })
