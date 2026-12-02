@@ -1,6 +1,6 @@
 # validate, shared slice: The shared surface (scripts/, site tooling, i18n packs): checks that span every app. Runs LAST, after every shell is built.
 #
-# Part of the REQUIRED `validate` check. .github/workflows/ci.yml runs this
+# Read by the quick check (`validate`) and the release full check. Until 2026-11-28 .github/workflows/ci.yml ran this
 # action as steps INSIDE that one job, on the same runner, after the slices
 # listed before it there — so what earlier slices installed and built is on
 # disk here. A failing step here fails `validate` and blocks the merge.
@@ -42,10 +42,10 @@ runs:
         node scripts/sign-packs.mjs "$RUNNER_TEMP/packs" --dry
 
     - name: Shell sizes
-      # TWO MECHANISMS, DELIBERATELY. This one and the advisory PR build-size
-      # comment (.github/workflows/pr-build-size*.yml) answer different
-      # questions, and deleting either as "duplicate measurement" loses a
-      # class of regression:
+      # TWO MECHANISMS, DELIBERATELY, until 2026-11-28. This one and the
+      # advisory PR build-size comment (pr-build-size*.yml, removed that day:
+      # GitHub now runs only the one-minute quick check) answered different
+      # questions; the relative per-PR comparison below is what was given up:
       #
       #   this step  — ABSOLUTE and PERSISTENT. A shell with enforce:true has
       #     a ceiling and FAILS here; a shell with enforce:false prints its
@@ -134,6 +134,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-ci-skips.mjs
 
+    - name: Mutant anchors (every mutant's from-text once in its target)
+      # Mutant suites run at release only, so a change that rewrites a mutant's
+      # target text would leave the mutant unable to apply, unseen until then.
+      # This asks every suite for its edits (it prints them and exits, running
+      # nothing) and checks each one's text occurs exactly once in its target.
+      shell: bento-step {0}
+      run: node scripts/test-mutant-anchors.mjs
+
     - name: bento/connect directory (retired routes, address normal form, limits)
       # The real worker against in-memory Durable Objects: every route of the
       # first design (typed-code bind, the signed and typed-code deletions,
@@ -184,6 +192,62 @@ runs:
       # records; the status route; ob on every log entry; CORS per route.
       shell: bento-step {0}
       run: node scripts/test-directory-browsers.ts
+
+    - name: bento/id directory consent route (SD4a)
+      # The real worker and Roster object with software consent keys: a
+      # consent key asks by its cns. (purpose roster, recomputed transcript);
+      # a ripe key (72 h at the request, from the stored chain through the
+      # kernel's verifier) or a ripe key's co-sign skips the wait under m;
+      # every co-sign that does not count is refused; quarantine, cooldown and
+      # one change at a time hold for consent keys; an immediate change mails
+      # first under the hold, and acts only if the hold, the head and the queue
+      # are unchanged after it; X5's 7-day wait for any key a browser adds; a
+      # consent key joins with its own proof; ripeness survives a rotation of
+      # the directory's key; the served chain reproduces every skipped wait.
+      shell: bento-step {0}
+      run: node scripts/test-directory-consent.ts
+
+    - name: bento/id directory, security's option-G rows (section 9 re-run on the real directory)
+      # The model's rows (R1, R1-burn, R8b, R8c, the lever's revert, R-cs,
+      # R-dev2, R11, R11-mbx, R2-R6, R10) on the real worker, Roster, Ledger
+      # and ObIndex objects and the kernel's verifiers, on a hand clock: each
+      # attack the option-G conditions exist to stop is run and must fail.
+      # Each row's guard is broken in turn by test-directory-g-rows-mutants.ts
+      # (share-directory-lever, in the share check).
+      shell: bento-step {0}
+      run: node scripts/test-directory-g-rows.ts
+
+    - name: bento/id directory account deletion
+      # Account deletion in the directory (deletion.js and its hooks in
+      # roster.js and worker.js), against the real worker and Roster object: a
+      # member's adel. queued 72 hours behind a notice the mailer accepted;
+      # Cancel bars the asker 72 hours whatever its kind; Remove suspends it
+      # with a q link the kernel verifies; a reset request drops a waiting
+      # deletion for good; execution only on the head it named, the record
+      # signed and stored before anything is removed, and every place peers
+      # read answering "deleted". No deletion is asked at bento/home's
+      # request, so none is in the incident lever's index, and the lever skips
+      # a deleted account.
+      shell: bento-step {0}
+      run: node scripts/test-directory-deletion.ts
+
+    - name: bento/id directory account deletion mutants, each red on its row
+      shell: bento-step {0}
+      run: node scripts/test-directory-deletion-mutants.ts
+
+    - name: bento/id directory roster transparency log (launch slice, write-only)
+      # The log's account index is ECVRF-P256-SHA256-TAI (RFC 9381): every
+      # Appendix B.1 vector proves and verifies byte for byte, tampered proofs,
+      # keys and inputs are refused, and an address's index is the VRF output,
+      # never a plain hash of the address. The log object: the strict leaf
+      # grammar, the genesis leaf, the RFC 6962 tree against the reference
+      # vectors and a naive implementation, C2SP checkpoints an independent
+      # Ed25519 verify accepts, a local test witness (cosign, bad proof, 409
+      # resync, outage), the time rules, and config drift answering 500. A
+      # roster-log change touches no shipped surface. Its mutants are in
+      # test-directory-mutants.ts.
+      shell: bento-step {0}
+      run: node scripts/test-directory-log.ts
 
     - name: No frame is both scripted and same-origin
       # Fails on any frame a document can cause that has allow-same-origin AND
@@ -276,3 +340,19 @@ runs:
       # exits 124 within the stall budget; a clean close stays quiet.
       shell: bento-step {0}
       run: node scripts/test-browser-guard.mjs
+
+    - name: The quick check's plan, tiers, cache and sweep gate
+      # scripts/check.mjs decides what every pull request runs. Each way a step
+      # can be reached (an import, a text read, a joined path, a bundled rig, a
+      # built shell, a changed CI step) is held against a small repository,
+      # each with a control that must not be reached; and release.mjs's
+      # refusal without a green sweep is held in place.
+      shell: bento-step {0}
+      run: node scripts/test-check.mjs
+
+    - name: A local run never changes the clone (mutants)
+      # Each mutant brings back a fetch that cuts a shared clone's history, or
+      # a quick-check base taken from the wrong branch. Its clones are its own,
+      # over file:// only. The rows themselves run in the step above.
+      shell: bento-step {0}
+      run: node scripts/test-check.mjs --mutants
