@@ -62,6 +62,7 @@ import { compactJson } from '../compact'
 import { parseDocInputReport } from '../compactload'
 import { gateRestored, guardOpenedDoc } from '../restoregate'
 import { lsGet, lsJson, lsSet, lsSetJson } from '../../../kernel/src/storage.ts'
+import { hostRelay } from '../../../kernel/src/net.ts'
 import { shrinkImageFile, shrinkEnabled, setShrinkEnabled, shrinkNote, fmtBytes, type ShrinkResult } from './shrink'
 import { deletePlan, expand, moveBlock, parents as selParents, range as selRange, toggle as selToggle } from './slidesel'
 import { dryRun, applyCompress, type DryRun } from './compressdeck'
@@ -72,7 +73,7 @@ import { BOOL_OPS, boolBlocked, boolOperands, boolUi, combine, flatten, release 
 import { align, distribute, flip } from './inspector/arrange'
 import type { NodeKind } from './beziereditor'
 import { withDescendants, flagged, frameChildren, isFrame, moveInFrame, colsOf } from '../layout'
-import { decoratePeer, vouchAgent as vouchPeopleAgent } from './vouch'
+import { decoratePeer, vouchAgent as vouchPeopleAgent, vouchOpen } from './vouch'
 
 const i18nT = t
 
@@ -308,15 +309,55 @@ export class Editor {
   /** Connect to the relay if the current doc is live AND share-eligible. */
   private tryJoin() {
     if (!this.session) return
-    // an embedded view blocks every connection: no relay socket, no retry loop
-    if (sandboxed()) return
+    // an embedded view blocks every connection: no relay socket, no retry
+    // loop, unless its host declared a relay (kernel net.ts hostRelay)
+    if (sandboxed() && hostRelay() === null) return
     if (sharingOn(this.store) && this.session.shareEligible() && !onlineTransport()) {
       joinFromDoc(this.session, this.store)
       this.wireOnlineStatus()
     }
+    this.useIdentityHere()
+  }
+
+  /** the document whose open carries our bento/id identity, if any */
+  private identityDoc: string | null = null
+  /** the document whose open whoami answered with an identity: the host
+   *  resolves peers only after that consent (ruling R3), so until then the
+   *  People panel asks it nothing */
+  private identityOwn: string | null = null
+  /**
+   * Carry this person's bento/id identity in presence (session.useIdentity),
+   * once per open and only while the deck is live: whoami is the host's
+   * consent for this open, so it is not asked of a deck nobody else can see.
+   * No agent (or the bento-people-vouch kill switch): nothing is asked or sent.
+   * The role does not matter: a reader carries its identity too.
+   */
+  private useIdentityHere() {
+    const s = this.session
+    if (!s) return
+    const live = sharingOn(this.store) && !!onlineTransport()
+    if (!live) {
+      if (this.identityDoc !== null) { this.identityDoc = null; this.identityOwn = null; void s.useIdentity(null) }
+      return
+    }
+    const docId = this.store.doc.docId
+    // a new document is a new open: the session already cleared the old one
+    if (this.identityDoc === docId) return
+    const agent = vouchPeopleAgent()
+    if (!agent) return
+    this.identityDoc = docId
+    this.identityOwn = null
+    void s.useIdentity(agent).then((me) => {
+      // still this open, and the person said yes: peers can be checked now
+      if (me && this.identityDoc === docId && this.store.doc.docId === docId) {
+        this.identityOwn = docId
+        if (this.shareWrap.classList.contains('open')) this.renderSharePanel()
+      }
+    })
   }
 
   private wireOnlineStatus() {
+    this.useIdentityHere()
     const tr = onlineTransport()
     if (!tr) {
       this.shareB.classList.remove('ed-btn-live', 'ed-btn-connecting')
@@ -1769,8 +1810,11 @@ export class Editor {
         panel.appendChild(me)
       }
     }
-    // bento/id, flag-gated (vouch.ts): null unless bento-people-vouch is on AND the host has an agent
+    // bento/id (vouch.ts): null unless the host has an agent and bento-people-vouch is not 'off'
     const vouchAgent = vouchPeopleAgent()
+    if (vouchAgent && this.session && peers.length) {
+      vouchOpen(this.session, this.store.doc.docId, vouchAgent, peers.map((p) => p.actor), this.identityOwn === this.store.doc.docId)
+    }
     if (peers.length) {
       const list = div('ed-share-peers')
       for (const peer of peers) {
@@ -1790,7 +1834,12 @@ export class Editor {
         const where = document.createElement('span')
         where.className = 'where'
         const idx = this.store.doc.slides.findIndex((s) => s.id === peer.slide)
-        where.textContent = [roleLabel(peer.role), idx >= 0 ? t('Slide {n}', { n: idx + 1 }) : ''].filter(Boolean).join(' · ')
+        // a role is the peer's own claim until its member key is proven. Where
+        // the identity tiers are on, a row can carry a ✓, and a ✓ never
+        // vouches for a role: an unproven one says so, to every viewer
+        const role = roleLabel(peer.role)
+        const roleShown = role && vouchAgent && this.session && !keyOk ? t('{role} (unconfirmed)', { role }) : role
+        where.textContent = [roleShown, idx >= 0 ? t('Slide {n}', { n: idx + 1 }) : ''].filter(Boolean).join(' · ')
         row.append(dot, who, where)
         row.title = t('{name} — on slide {n} (click to follow)', { name: peer.name, n: idx + 1 })
         row.addEventListener('click', () => {
@@ -1817,11 +1866,13 @@ export class Editor {
           })
           row.appendChild(kick)
         }
-        // who vouched for this person: asked only about a key the session
-        // proved. Once the row is whole, so an incident flag painted from the
-        // cache lands beside ✕ and not ahead of the dot.
-        if (vouchAgent) {
-          decoratePeer(who, peer.name, peer.pub, keyOk, vouchAgent,
+        // who vouched for this person: asked only about the identity the
+        // session says this actor proved (resolvePeer), whatever its role; the
+        // ✓ never touches the role or the ✕ above, which stay the member key's.
+        // Once the row is whole, so an incident flag painted from the cache
+        // lands beside ✕ and not ahead of the dot.
+        if (vouchAgent && this.session) {
+          decoratePeer(who, peer.name, peer.actor,
             { t, locale: locale(), editing: !!peer.editing, ownerRow: iAmOwner ? row : null })
         }
         list.appendChild(row)
