@@ -72,7 +72,7 @@ Alternative rejected: stripping the prompt string from the html at commit. It br
 
 ## Tests
 
-Add `scripts/test-slides-placeholder-browser.mjs` (headless Chromium, real mouse and keyboard). Assert each acceptance criterion against `window.bento.doc`, and assert `getComputedStyle(inner).opacity === '1'` after the first typed character. Register it in `.github/workflows/ci-slides.yml` with the other editor browser rigs; `scripts/test-ci-registered.ts` must pass. The rig must fail on the parent commit (expected: the Esc case and the caret case both red).
+Add `scripts/test-slides-placeholder-browser.mjs` (headless Chromium, real mouse and keyboard). Assert each acceptance criterion against `window.bento.doc`, and assert `getComputedStyle(inner).opacity === '1'` after the first typed character. Register it in `.github/checks/ci-slides.yml` with the other editor browser rigs; `scripts/test-ci-registered.ts` must pass. The rig must fail on the parent commit (expected: the Esc case and the caret case both red).
 
 Also run the layout rigs (`ls scripts | grep layout`) and `scripts/test-slides-empty-fold-browser.mjs` as regression.
 

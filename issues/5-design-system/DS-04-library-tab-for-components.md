@@ -75,7 +75,7 @@ Extend `scripts/test-slides-components-browser.mjs` or add `scripts/test-slides-
 - create a component with real input, assert a tile exists and contains rendered child nodes;
 - drag the tile to a point on the canvas with `MouseEvent`s, assert a copy exists in `window.bento.doc` whose bounding box contains that point;
 - change the main's fill, assert the tile's rendered fill changed and another tile's node identity did not.
-Register a new rig in `.github/workflows/ci-slides.yml` (`slides-editor-browser` job).
+Register a new rig in `.github/checks/ci-slides.yml` (`slides-editor-browser` job).
 
 ## Out of scope
 

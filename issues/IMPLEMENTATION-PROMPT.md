@@ -16,6 +16,8 @@ Run one wave per session. Inside a wave everything is parallel except the stacks
 | 4 | AI authoring | `AI-01`, `AI-02`, `AI-06`, `AI-08`, `AI-09`, `AI-12`, `AI-14`, `AI-05` → `AI-04`, then `AI-17` |
 | 5+ | Pick by epic from `issues/README.md` | |
 
+**These waves were run on 2026-11-23 to 25.** `STATUS.md` says what each branch's state is and what is still owed; a new run should take its work from there, not from this table.
+
 Leave out anything flagged **fmt**, **up** or **k** in the index, every `proposal`, and everything in `9-parked/`, unless you name it in `RUN:` on purpose.
 
 ## The prompt
@@ -28,7 +30,8 @@ RUN: <put the issue IDs here, e.g. "wave 1" from issues/IMPLEMENTATION-PROMPT.md
 ## Where things are
 
 - Backlog: branch `ccr-75787926-nf8r1m`, folder `issues/`. Read files with `git fetch origin ccr-75787926-nf8r1m` then `git show origin/ccr-75787926-nf8r1m:issues/<path>`, or export the folder once to a scratch directory OUTSIDE the repository. Never merge that branch or copy `issues/` into an implementation branch.
-- Read first, in full: `issues/00-READ-FIRST.md` (the contract), `issues/README.md` (the index), then `CLAUDE.md`, `slides/CLAUDE.md`, `AGENTS.md`, `docs/PLATFORM.md`, `docs/PARALLEL-WORK.md`.
+- Read first, in full: `issues/00-READ-FIRST.md` (the contract), `issues/STATUS.md` (what already has a branch, what is owed, the conventions and owner decisions from earlier runs: they bind you), `issues/FOLLOWUPS.md`, `issues/README.md` (the index), then `CLAUDE.md`, `slides/CLAUDE.md`, `AGENTS.md`, `docs/PLATFORM.md`, `docs/PARALLEL-WORK.md`.
+- KEEP THE RECORD: after every review verdict, update `issues/STATUS.md` (and `issues/FOLLOWUPS.md` for anything new, written as a full issue file in its epic folder) on the backlog branch, commit and push it. You have my permission to push that branch for files under `issues/` only. Never keep the only copy of the run's state in a scratch directory.
 - Base for every implementation branch: `origin/main`. First compare it with `https://github.com/nyblnet/bento` `main`. If the fork is behind and has nothing of its own, fast-forward `origin/main` (you have my permission for that fast-forward only). If it has diverged, stop and tell me.
 
 ## Non-negotiable rules
@@ -61,7 +64,7 @@ B. Implement (subagents)
   5. For a bug: write the test rig first and run it on the unchanged code. It must FAIL. Record the numbers.
   6. Make the smallest change that satisfies every acceptance criterion in the issue. Match the surrounding code style. No drive-by refactors.
   7. New strings: add to every catalog under `slides/src/i18n/`, at the TOP of each map. New model key: regenerate model keys and schema.
-  8. Run, and paste the results into its report: `node_modules/.bin/tsc -b`; `npm run build:single`; the new rig; every existing rig the issue's Tests section names; `node scripts/build-i18n.mjs --check`; `node scripts/test-ci-registered.ts`; and for model changes `node scripts/build-modelkeys.mjs --check` and `node scripts/build-schema.mjs --check`.
+  8. Run, and paste the results into its report: `node_modules/.bin/tsc -b`; `npm run build:single`; `node scripts/check.mjs --affected origin/main` (the quick check; always pass the base); `node scripts/check.mjs --only <rig>` for the new rig and for every existing rig the issue's Tests section names (browser rigs are not run by GitHub); `node scripts/build-i18n.mjs` then `--check`; `node scripts/test-ci-registered.ts`; `node scripts/test-mutant-anchors.mjs`; and for model changes `node scripts/build-modelkeys.mjs --check` and `node scripts/build-schema.mjs --check`.
   9. Check the fix in the real app again and confirm each acceptance criterion one by one.
   10. Record the size of `slides/dist-single/Bento_Slides.bento.html` before and after.
   11. Add one self-contained block to `CHANGELOG.md` under `[Unreleased]`, written for users.
@@ -77,7 +80,7 @@ C. Review (independent, per branch)
 - Findings go back to the implementer (same worktree) to fix. At most two rounds; if it still fails, stop and report the branch as not ready.
 
 D. Prove the wave composes
-- After all branches of the run pass review, create a throwaway local branch from `origin/main`, merge every branch of the run into it (conflicts in language catalogs and `CHANGELOG.md` are expected: keep both sides), and run tsc, `npm run build:single` and every new rig once more. Do not push this branch. If something only breaks when combined, say which two branches and why.
+- After all branches of the run pass review, create a throwaway local branch from `origin/main`, merge every branch of the run into it (conflicts in `CHANGELOG.md` and `docs/DECISIONS.md` are expected: keep both sides, upstream's first; never hand-merge `slides/src/i18n/packed.ts`: take either side and regenerate it with `node scripts/build-i18n.mjs`), and run tsc, `npm run build:single` and every new rig once more. Do not push this branch. If something only breaks when combined, say which two branches and why.
 
 E. Final report to me
 - One table: ID, branch, status (ready / not ready / skipped / did not reproduce), rig name, byte delta, notes.

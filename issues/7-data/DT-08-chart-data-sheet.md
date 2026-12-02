@@ -75,7 +75,7 @@ No format change: the chart `option` shape is unchanged.
 
 ## Tests
 
-- Browser rig `scripts/test-slides-chart-sheet-browser.mjs`: open, navigate with keys, paste a grid through a `ClipboardEvent`, edit scatter pairs, linked chart read-only; assert on `window.bento.doc`. Register in `.github/workflows/ci-slides.yml`.
+- Browser rig `scripts/test-slides-chart-sheet-browser.mjs`: open, navigate with keys, paste a grid through a `ClipboardEvent`, edit scatter pairs, linked chart read-only; assert on `window.bento.doc`. Register in `.github/checks/ci-slides.yml`.
 - Keep `scripts/test-chart-tooltip-browser.mjs` green, and `scripts/test-slides-notes-pane-browser.mjs`, which guards the dock this shares.
 
 ## Out of scope

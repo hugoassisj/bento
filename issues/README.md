@@ -3,7 +3,8 @@
 Issues are switched off on this fork, so the backlog lives here as files: **one Markdown file per issue**, grouped by epic, each with YAML front matter (`id`, `title`, `labels`, `priority`, `size`, `depends_on`) so it can be turned into a real GitHub issue mechanically.
 
 - **Start with [`00-READ-FIRST.md`](00-READ-FIRST.md).** It is the shared contract: hard rules, the verification bar, label meanings.
-- Every file was written from a hands-on audit of **bento/slides 1.3.0** (upstream `nyblnet/bento` `main` at `29b5c80`). File and line pointers are against that commit; re-verify before relying on them.
+- Every file was written from a hands-on audit of **bento/slides 1.3.0** (upstream `nyblnet/bento` `main` at `29b5c80`). File and line pointers are against that commit; re-verify before relying on them. The current base is `86fb9bc` (2026-12-02).
+- **[`STATUS.md`](STATUS.md)** says which issues already have an implementation branch, and what upstream has in flight that overlaps.
 - IDs (`F-07`, `AI-12`, …) are stable. Cross-references use IDs, not issue numbers.
 - [`IMPLEMENTATION-PROMPT.md`](IMPLEMENTATION-PROMPT.md) is a ready-to-paste prompt for a new Claude Code session that implements these in parallel on dedicated branches.
 - To create real issues once Issues are enabled: `node issues/create-issues.mjs --dry-run`, then without the flag (uses the `gh` CLI; untested against GitHub, see the script header).
@@ -122,6 +123,7 @@ Epics are numbered in the order they should be taken. Epic 1 unblocks most of th
 | DS-12 | Proposal: token aliases and text styles | proposal | P3 | L | fmt |
 | DS-13 | Proposal: component variants, properties and swap | proposal | P3 | L | fmt |
 | DS-14 | Proposal: frame children placed absolutely, per-child alignment, grid spans, max size | proposal | P3 | L | fmt |
+| DS-15 | A multi-selection keeps the options its elements share (blur, shadow, animation) | enh | P1 | M | |
 
 ### 6 · Motion and presenting — [`6-motion-presenting/`](6-motion-presenting/)
 

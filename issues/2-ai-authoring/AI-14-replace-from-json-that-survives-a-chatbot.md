@@ -77,7 +77,7 @@ Alternative rejected: accepting JSON5 or a lenient parser dependency. Two target
 ## Tests
 
 - `scripts/test-slides-pastejson.ts` (node): table of inputs for `cleanPastedJson` and the rejection reasons, including strings that contain `}` and `,]`.
-- `scripts/test-slides-replace-dialog-browser.mjs`: drives the dialog for the cases in Reproduce and asserts messages, the summary counts, and that nothing changed before confirmation. Register it in `.github/workflows/ci-slides.yml`.
+- `scripts/test-slides-replace-dialog-browser.mjs`: drives the dialog for the cases in Reproduce and asserts messages, the summary counts, and that nothing changed before confirmation. Register it in `.github/checks/ci-slides.yml`.
 - `scripts/test-replace-json-gate.ts` must still pass unchanged.
 
 ## Out of scope
@@ -88,3 +88,7 @@ Alternative rejected: accepting JSON5 or a lenient parser dependency. Two target
 ## Notes for the implementer
 
 Slides zone; hot file `editor.ts`. The pasted text is foreign input: keep it going through the gate exactly as today. Byte cost matters; keep the diff summary to ids and counts, not a visual diff (AS-07 owns that).
+
+## Upstream update (2026-12-02, base `86fb9bc`)
+
+Upstream #1028: a NUL arriving in pasted JSON is kept in the document and scrubbed only where a saved file would carry it raw (title and preview). Do not strip it in the Replace dialog.

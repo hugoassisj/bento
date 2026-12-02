@@ -64,7 +64,7 @@ No new strings.
 
 ## Tests
 
-Add `scripts/test-slides-token-modes-browser.mjs` (or extend it if DS-05 created it): open the Tokens view, click **+**, assert `scrollLeft === 0` and compare `getBoundingClientRect().left` of the first `.ed-section` with the sidebar's. Measure geometry, not styles. The rig must fail on the parent commit and pass with the fix; record both. Register it in `.github/workflows/ci-slides.yml` with the other editor browser rigs.
+Add `scripts/test-slides-token-modes-browser.mjs` (or extend it if DS-05 created it): open the Tokens view, click **+**, assert `scrollLeft === 0` and compare `getBoundingClientRect().left` of the first `.ed-section` with the sidebar's. Measure geometry, not styles. The rig must fail on the parent commit and pass with the fix; record both. Register it in `.github/checks/ci-slides.yml` with the other editor browser rigs.
 
 ## Out of scope
 

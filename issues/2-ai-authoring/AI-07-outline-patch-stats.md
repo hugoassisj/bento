@@ -86,7 +86,7 @@ stats(): { slides, shown, elements, bytes, assets: [{ key, bytes }], fonts, boun
 
 ## Tests
 
-Port the relevant cases of PR #532's `scripts/test-slides-assistant.ts` (990 lines; it drives the real apply with hostile payloads) into `scripts/test-slides-ops.ts`, registered at the end of the slides slice in `.github/actions/validate-slides/action.yml`, plus a browser rig `scripts/test-slides-patch-api-browser.mjs` in `.github/workflows/ci-slides.yml` for the undo and dry-run criteria.
+Port the relevant cases of PR #532's `scripts/test-slides-assistant.ts` (990 lines; it drives the real apply with hostile payloads) into `scripts/test-slides-ops.ts`, registered at the end of the slides slice in `.github/actions/validate-slides/action.yml`, plus a browser rig `scripts/test-slides-patch-api-browser.mjs` in `.github/checks/ci-slides.yml` for the undo and dry-run criteria.
 
 ## Out of scope
 

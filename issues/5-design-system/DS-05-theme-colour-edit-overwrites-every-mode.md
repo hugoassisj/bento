@@ -77,7 +77,7 @@ Extend `scripts/test-slides-tokens.ts` (node) for the unchanged data behaviour, 
 - edit Background in the second mode, assert the toast text and that its Undo restores `doc.theme.background`;
 - assert the badge is absent with a single mode.
 
-Register the browser rig in `.github/workflows/ci-slides.yml` beside the other editor rigs (`slides-editor-browser` job). The badge and toast assertions fail on the parent commit.
+Register the browser rig in `.github/checks/ci-slides.yml` beside the other editor rigs (`slides-editor-browser` job). The badge and toast assertions fail on the parent commit.
 
 ## Out of scope
 

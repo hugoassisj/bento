@@ -98,7 +98,7 @@ Rejected for now: a separate mobile build. One file is the product.
 
 ## Tests
 
-- Browser rigs at phone and tablet viewports with `hasTouch: true`: element visibility above the sheet (`getBoundingClientRect` against the sheet's top), strip scroll and selection, panel state on load at 834 px. Register in `.github/workflows/ci-slides.yml`.
+- Browser rigs at phone and tablet viewports with `hasTouch: true`: element visibility above the sheet (`getBoundingClientRect` against the sheet's top), strip scroll and selection, panel state on load at 834 px. Register in `.github/checks/ci-slides.yml`.
 - Keep `scripts/test-slides-share-pop-phone-browser.mjs`, `scripts/test-slides-topbar-browser.mjs` and `scripts/test-slides-notes-pane-browser.mjs` green; they pin the current phone chrome and the centre column.
 
 ## Out of scope

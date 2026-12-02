@@ -70,7 +70,7 @@ Extend `scripts/test-slides-inspector-look-browser.mjs` (inspector appearance) o
 - bind a radius to a token, assert the pill's text contains both the number and the name;
 - open the starter's slide 1, assert the Background chip text contains the slot name and the hex;
 - assert the uses button's text matches `/^\d+×$/` and has an `aria-label`.
-The text assertions fail on the parent commit. The rig is already registered in `.github/workflows/ci-slides.yml`.
+The text assertions fail on the parent commit. The rig is already registered in `.github/checks/ci-slides.yml`.
 
 ## Out of scope
 

@@ -73,7 +73,7 @@ Alternatives rejected: measuring text inside `layout.ts` (ruled out); asking age
 ## Tests
 
 - Extend `scripts/test-slides-layout.ts` with the stretch-and-hug cases (pure, node). They must fail on the parent commit.
-- Add `scripts/test-slides-load-fit-browser.mjs`: loads the reproduction deck through `window.bento.loadDoc` in headless Chromium and asserts the heights and the no-op derive. Register it in `.github/workflows/ci-slides.yml` beside the other editor browser rigs.
+- Add `scripts/test-slides-load-fit-browser.mjs`: loads the reproduction deck through `window.bento.loadDoc` in headless Chromium and asserts the heights and the no-op derive. Register it in `.github/checks/ci-slides.yml` beside the other editor browser rigs.
 - Add the new fixture to `scripts/test-slides-agent-decks.ts`.
 
 ## Out of scope

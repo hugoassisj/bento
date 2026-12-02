@@ -70,7 +70,7 @@ Rejected: blocking navigation everywhere while black (removes a legitimate speak
 
 ## Tests
 
-- Add `scripts/test-slides-black-wake-browser.mjs` (register in `.github/workflows/ci-slides.yml`, beside `test-slides-laser-release-browser.mjs`): start the show on slide 2, press B, press ArrowRight, assert index 1 (zero-based) and blackout hidden; press ArrowRight again, assert index 2. Repeat with PageDown and Space. Open the speaker window (`context.waitForEvent('page')`), press B then ArrowRight there, assert the index advanced and the blackout is still on.
+- Add `scripts/test-slides-black-wake-browser.mjs` (register in `.github/checks/ci-slides.yml`, beside `test-slides-laser-release-browser.mjs`): start the show on slide 2, press B, press ArrowRight, assert index 1 (zero-based) and blackout hidden; press ArrowRight again, assert index 2. Repeat with PageDown and Space. Open the speaker window (`context.waitForEvent('page')`), press B then ArrowRight there, assert the index advanced and the blackout is still on.
 - Read state from `window.bento`-independent DOM: the counter text and the blackout element's `hidden` attribute, not from a style read-back.
 
 ## Out of scope

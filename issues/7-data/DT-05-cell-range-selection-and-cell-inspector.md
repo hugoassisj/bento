@@ -81,7 +81,7 @@ New strings in all catalogs.
 
 ## Tests
 
-- Browser rig `scripts/test-slides-cell-select-browser.mjs` (real mouse input through Playwright; the canvas ignores synthetic pointer events): click, drag-range, keyboard, the Cell section writing keys, table still draggable. Register in `.github/workflows/ci-slides.yml`.
+- Browser rig `scripts/test-slides-cell-select-browser.mjs` (real mouse input through Playwright; the canvas ignores synthetic pointer events): click, drag-range, keyboard, the Cell section writing keys, table still draggable. Register in `.github/checks/ci-slides.yml`.
 - Node rig for step C `scripts/test-slides-cell-format.ts` (pure formatter) registered in `.github/actions/validate-slides/action.yml`; extend `scripts/test-sanitize.ts` if the gate changes.
 - Keep `scripts/test-slides-table-nostyle-browser.mjs` and `scripts/test-slides-table-radius-browser.mjs` green.
 

@@ -72,7 +72,7 @@ Rejected: making panels drawers up to 1100px (overlays cover the element being e
 
 ## Tests
 
-- Add `scripts/test-slides-narrow-panels-browser.mjs` (headless Chromium): load at 900×700 and assert the right panel has `ed-collapsed` and the stage's `getBoundingClientRect().width` exceeds the minimum; press `]` and assert it stays open after a 10px resize; set the viewport to 1440×900 and assert both open; set 690px and assert both collapsed. Measure rectangles, not class names alone. Register it in the `slides-editor-browser` job in `.github/workflows/ci-slides.yml`.
+- Add `scripts/test-slides-narrow-panels-browser.mjs` (headless Chromium): load at 900×700 and assert the right panel has `ed-collapsed` and the stage's `getBoundingClientRect().width` exceeds the minimum; press `]` and assert it stays open after a 10px resize; set the viewport to 1440×900 and assert both open; set 690px and assert both collapsed. Measure rectangles, not class names alone. Register it in the `slides-editor-browser` job in `.github/checks/ci-slides.yml`.
 - Run the existing `scripts/test-slides-steady-chrome-browser.mjs` and `scripts/test-slides-inspector-tabs-browser.mjs` to confirm no regression in panel sizing.
 
 ## Out of scope

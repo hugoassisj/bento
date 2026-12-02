@@ -80,7 +80,7 @@ Rejected: storing a per-slide target time in the document (belongs to a rehearse
 
 ## Tests
 
-- Add `scripts/test-slides-speaker-steps-browser.mjs` (register in `.github/workflows/ci-slides.yml` next to `test-slides-speaker-layout-browser.mjs`): build the three-step slide, open the speaker popup via `context.waitForEvent('page')`, assert pane contents at each step, the labels, notes sizing persistence, and timer pause using a controllable clock (`page.clock` or an injected `performance.now`).
+- Add `scripts/test-slides-speaker-steps-browser.mjs` (register in `.github/checks/ci-slides.yml` next to `test-slides-speaker-layout-browser.mjs`): build the three-step slide, open the speaker popup via `context.waitForEvent('page')`, assert pane contents at each step, the labels, notes sizing persistence, and timer pause using a controllable clock (`page.clock` or an injected `performance.now`).
 - Run `scripts/test-slides-speaker-layout-browser.mjs` and `scripts/test-slides-speaker-links-browser.mjs` unchanged.
 
 ## Out of scope

@@ -65,7 +65,7 @@ Alternative considered: an explicit optional key such as `decorative: true`, whi
 ## Tests
 
 - Extend `scripts/test-slides-starterdeck.ts` (already registered as "Starter deck rig").
-- Add `scripts/test-slides-starter-clean-browser.mjs`: loads the built shell in headless Chromium, waits for `document.fonts.ready`, asserts zero warnings and zero errors. Register in `.github/workflows/ci-slides.yml`.
+- Add `scripts/test-slides-starter-clean-browser.mjs`: loads the built shell in headless Chromium, waits for `document.fonts.ready`, asserts zero warnings and zero errors. Register in `.github/checks/ci-slides.yml`.
 - Add the cropped-ink and overhang cases to `scripts/test-validate.ts` or to the browser rig, whichever can measure.
 
 ## Out of scope

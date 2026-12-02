@@ -67,7 +67,7 @@ They bold the figure in a stat line and tick Count up numbers. In the show the b
 ## Tests
 
 - Extend `scripts/test-slides-countup-number.ts` (node) with a plan-per-node case and `countPick` selection, using a pure function that maps text nodes to plans (keep the DOM walk thin so most logic is testable without a DOM).
-- New browser rig `scripts/test-slides-countup-markup-browser.mjs`: render a box with a bold run and `fx.countUp`, drive the animation with `window.bento.anim.setManual(true)` and `tick()`, assert the `<b>` exists at mid-progress and that final `innerHTML` equals the initial. It must fail on the parent commit. Register in `.github/workflows/ci-slides.yml`; the node rig is already registered.
+- New browser rig `scripts/test-slides-countup-markup-browser.mjs`: render a box with a bold run and `fx.countUp`, drive the animation with `window.bento.anim.setManual(true)` and `tick()`, assert the `<b>` exists at mid-progress and that final `innerHTML` equals the initial. It must fail on the parent commit. Register in `.github/checks/ci-slides.yml`; the node rig is already registered.
 - Run `node scripts/build-modelkeys.mjs --check` and `node scripts/build-schema.mjs --check`.
 
 ## Out of scope

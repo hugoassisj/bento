@@ -80,7 +80,7 @@ Rejected: a separate find panel (a second search surface to learn, and more chro
 ## Tests
 
 - Add `scripts/test-slides-deckfind.ts` (node): `indexDeck` and `findInDeck` over a fixture deck with text, a table, code, notes, hidden and state slides; ranking; diacritics; the hostile-markup case returns plain text. Register it at the end of the slides slice in `.github/actions/validate-slides/action.yml`.
-- Extend `scripts/test-slides-command-palette-browser.mjs` (registered at `.github/workflows/ci-slides.yml:547`): content match appears and navigates; go-to-slide works; commands still win; Ctrl+F behaviour in and out of a text box.
+- Extend `scripts/test-slides-command-palette-browser.mjs` (registered at `.github/checks/ci-slides.yml:547`): content match appears and navigates; go-to-slide works; commands still win; Ctrl+F behaviour in and out of a text box.
 
 ## Out of scope
 

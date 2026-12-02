@@ -67,7 +67,7 @@ No format change.
 ## Tests
 
 - Node: a rig case for `mathMisses` (pure) with the sources above, an empty formula, prose containing two dollar signs (must not be flagged; see the `sure`/`MATHY` rule in `delimiters.ts:126-143`), and a Typst formula. Put it beside `scripts/test-slides-math-delims.ts` or extend that rig; it is already registered.
-- Browser: extend the maths browser rig family (`scripts/test-slides-math-morph-browser.mjs` is the existing one; a new `scripts/test-slides-math-status-browser.mjs` is cleaner) to select a box with a bad formula and assert the inspector status text. Register a new rig in `.github/workflows/ci-slides.yml`.
+- Browser: extend the maths browser rig family (`scripts/test-slides-math-morph-browser.mjs` is the existing one; a new `scripts/test-slides-math-status-browser.mjs` is cleaner) to select a box with a bad formula and assert the inspector status text. Register a new rig in `.github/checks/ci-slides.yml`.
 - Keep `scripts/test-maths-lite.ts`, `scripts/test-maths-coverage.ts` and `scripts/test-slides-math-href.ts` green.
 
 ## Out of scope

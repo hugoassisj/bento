@@ -91,3 +91,7 @@ Add `scripts/test-skill-cli.ts` (node; the `render` section is a browser rig tha
 - The bundled app file and schema must be refreshed at release time; add that to `scripts/release.mjs` where the skill is copied (`:459-464`), a maintainer-zone file upstream.
 - `lint` duplicates a little of what `validate()` does. That is deliberate (it runs with no browser), but the wording of a shared finding must match the app's; take the messages from AI-02's generated table.
 - Large and separable: land `extract`/`apply`/`inspect` first, `lint` second, `render` third.
+
+## Upstream update (2026-12-02, base `86fb9bc`)
+
+Upstream tightened Gate 1 (#1022, #1024, #1026) and saves (#1028): a file must contain no raw NUL, no `<form>`, no `ping=`, no external svg `<use>`/`<image>`/`<feImage>`, and no `<link>` other than a data: icon. The `apply` verb must write files that still pass `kernel/src/gate1.ts`: add that assertion to its rig. Native hosts now also require exact UTF-8 with no byte-order mark.

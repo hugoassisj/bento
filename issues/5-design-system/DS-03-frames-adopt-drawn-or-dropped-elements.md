@@ -71,7 +71,7 @@ Old-shell behaviour: none; this only changes which elements get `parentId`, an e
 
 ## Tests
 
-Extend `scripts/test-slides-frames-browser.mjs` (frames) or `scripts/test-slides-frame-drop-browser.mjs` (adoption): drive F / R / R with `MouseEvent`s on the canvas, wait a frame after each selection change, then assert on `window.bento.doc`: both rectangles carry the frame's id as `parentId`, and their boxes (via `getBoundingClientRect`) do not overlap. Add the Alt and the nested-frame cases. The two-children assertion fails on the parent commit. Both rigs are already registered in `.github/workflows/ci-slides.yml`.
+Extend `scripts/test-slides-frames-browser.mjs` (frames) or `scripts/test-slides-frame-drop-browser.mjs` (adoption): drive F / R / R with `MouseEvent`s on the canvas, wait a frame after each selection change, then assert on `window.bento.doc`: both rectangles carry the frame's id as `parentId`, and their boxes (via `getBoundingClientRect`) do not overlap. Add the Alt and the nested-frame cases. The two-children assertion fails on the parent commit. Both rigs are already registered in `.github/checks/ci-slides.yml`.
 
 ## Out of scope
 

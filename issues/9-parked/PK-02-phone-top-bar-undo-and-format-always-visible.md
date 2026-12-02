@@ -73,7 +73,7 @@ New strings: "Rename…" if added, through `t()` into all eight catalogs.
 
 ## Tests
 
-- Extend `scripts/test-slides-topbar-browser.mjs` and `scripts/test-slides-topbar-stable-browser.mjs` (both registered in `.github/workflows/ci-slides.yml`) with phone-width cases: the button rectangles, the no-scroll condition, and the no-overlap condition at 360, 390 and 430 px, in English and German.
+- Extend `scripts/test-slides-topbar-browser.mjs` and `scripts/test-slides-topbar-stable-browser.mjs` (both registered in `.github/checks/ci-slides.yml`) with phone-width cases: the button rectangles, the no-scroll condition, and the no-overlap condition at 360, 390 and 430 px, in English and German.
 - `scripts/test-slides-share-pop-phone-browser.mjs` and `scripts/test-slides-people-tiers-browser.mjs` exercise the folded bar's menus; keep them green, since moving buttons between the bar and "⋯" is what broke them before.
 
 ## Out of scope

@@ -100,7 +100,7 @@ Present mode, speaker view, print, PDF and PowerPoint export ignore sections, as
 ## Tests
 
 - Node rig `scripts/test-slides-sections.ts`: pure section maths (which slides a section holds; marker hand-over on delete and move; states stay with parents), next to `scripts/test-slides-multiselect.ts`, which covers `slidesel.ts`. Register in `.github/actions/validate-slides/action.yml`.
-- Browser rig `scripts/test-slides-sections-browser.mjs`: add, rename, collapse and drag a section with real mouse input; assert the document and the DOM. Register in `.github/workflows/ci-slides.yml`.
+- Browser rig `scripts/test-slides-sections-browser.mjs`: add, rename, collapse and drag a section with real mouse input; assert the document and the DOM. Register in `.github/checks/ci-slides.yml`.
 - An old-shell check in the style of `scripts/test-slides-alpha-refs.ts`: a document with the key passes the released parser.
 
 ## Out of scope

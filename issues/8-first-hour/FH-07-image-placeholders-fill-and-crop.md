@@ -73,7 +73,7 @@ Strings: a tooltip or accessible name for the slot ("Add an image: click to choo
 ## Tests
 
 - Node: extend `scripts/test-layouts.ts` (or `scripts/test-slides-layout.ts`; check which covers `applyLayout`) with the helper's selection rule.
-- Browser: `scripts/test-slides-image-slot-browser.mjs`: apply Image left, feed a generated PNG through the picker's input (`setInputFiles`) and through a paste event, assert the doc. Register in `.github/workflows/ci-slides.yml`.
+- Browser: `scripts/test-slides-image-slot-browser.mjs`: apply Image left, feed a generated PNG through the picker's input (`setInputFiles`) and through a paste event, assert the doc. Register in `.github/checks/ci-slides.yml`.
 - Regression: `scripts/test-slides-crop*.ts`, `scripts/test-slides-shrink.ts`.
 
 ## Out of scope

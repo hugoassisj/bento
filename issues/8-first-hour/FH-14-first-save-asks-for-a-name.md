@@ -75,7 +75,7 @@ Rejected: `prompt()` (ruled out); renaming the deck automatically from its first
 
 ## Tests
 
-- Add `scripts/test-slides-first-save-name-browser.mjs` (headless Chromium, trusted keyboard input). The rig stubs `window.showSaveFilePicker` itself and records the `suggestedName` it is called with. Cases: (1) starter deck, Start from scratch, Ctrl+S: focus is on `.ed-title`, the stub was not called; type a name, Enter: the stub is called once with a name derived from what was typed. (2) Ctrl+S twice without typing: the stub is called on the second press. (3) A page booted with an embedded document block (rewrite `#bento-doc` in the served HTML) saves on the first press with no interception. Register it next to `scripts/test-slides-save-browser.mjs` in `.github/workflows/ci-slides.yml`.
+- Add `scripts/test-slides-first-save-name-browser.mjs` (headless Chromium, trusted keyboard input). The rig stubs `window.showSaveFilePicker` itself and records the `suggestedName` it is called with. Cases: (1) starter deck, Start from scratch, Ctrl+S: focus is on `.ed-title`, the stub was not called; type a name, Enter: the stub is called once with a name derived from what was typed. (2) Ctrl+S twice without typing: the stub is called on the second press. (3) A page booted with an embedded document block (rewrite `#bento-doc` in the served HTML) saves on the first press with no interception. Register it next to `scripts/test-slides-save-browser.mjs` in `.github/checks/ci-slides.yml`.
 - Do not add cases to `scripts/test-slides-save-browser.mjs`: it is a thin wrapper over the shared save-queue helper (`scripts/lib/savequeue-browser.mjs`) that spaces and dash also run.
 - Run `scripts/test-slides-save-browser.mjs` and `scripts/test-slides-save-copy-browser.mjs` to confirm the queue behaviour is unchanged.
 
@@ -91,3 +91,7 @@ Rejected: `prompt()` (ruled out); renaming the deck automatically from its first
 - The save path is serialised through a queue (`slides/src/saving.ts`); do the title check before entering the queue so an auto-save racing the user's save is unaffected.
 - Reproduce the picker path in a real desktop Chrome before finishing: the audit only saw the download fallback.
 - Upstream Q&A #899 and #992 show users are already confused about file identity; a deck that names itself after the demo makes that worse, which is the argument to make upstream.
+
+## Upstream update (2026-12-02, base `86fb9bc`)
+
+`suggestedFileName` moved in `kernel/src/save.ts` from line 714 to line 739. No behaviour change.

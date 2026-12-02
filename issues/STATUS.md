@@ -1,0 +1,147 @@
+# Status of the backlog (as of 2026-12-02)
+
+This file is the durable record of the implementation run. **Whoever continues the work updates it and pushes it after every review verdict.** The first run kept its state only in a session's scratch space and lost it when that session died.
+
+## Where things stand
+
+- **Base:** the fork's `main` was fast-forwarded on 2026-12-02 from `29b5c80` to `86fb9bc` (96 upstream commits; bento/slides is still 1.3.0). All 64 `issue/*` branches were cut from `29b5c80`.
+- **First run:** 2026-11-23 to 2026-11-25, stopped by a usage limit with 13 subagents in flight. 266 commits on 64 branches, every one authored and committed as the owner.
+- **Counts:** 115 issues in the index. 58 have a branch (57 IDs plus the `AI-09b` split), plus 6 follow-up branches.
+
+## Branches
+
+Status words: **ready** = an independent review passed. **ready?** = wave 1; the verdict row was not recovered, but nothing queued them for rework and later work was stacked on them: re-confirm with one review before proposing. **review** = pushed, review owed. **rework** = a review failed and the findings were lost with the run: review again, then fix. **carried** = final review failed after three rounds; a follow-up branch on its tip carries the fix.
+
+| ID | Branch (`issue/…`) | Cut from | Status | Next |
+|---|---|---|---|---|
+| F-01 | f-01-layouts-follow-theme | main | rework | fresh review, round 3 |
+| F-03 | f-03-text-boxes-size-themselves | main | ready | round 3 passed 11-25 |
+| F-04 | f-04-pasted-text-keeps-formatting | F-03 | ready | round 3 passed 11-25 |
+| F-05 | f-05-actions-become-commands | main | ready | |
+| F-06 | f-06-palette-unavailable-and-synonyms | F-05 | ready | |
+| F-07 | f-07-validator-field-tokens | main | ready | +128 B |
+| F-08 | f-08-validator-flags-silent-accepts | main | ready | |
+| F-09 | f-09-validator-sees-what-people-see | F-08 | ready | contrast mostly skipped on the starter: see FU-12 |
+| F-10 | f-10-check-deck-panel | F-07 + F-09 | ready | conflicts with new main in `editor.ts` (one import hunk) |
+| F-11 | f-11-unreadable-doc-block-recovery | main | ready? | strongest upstream proposal: all four new upstream apps use this exact contract |
+| AI-01 | ai-01-skill-package-rebuild | AI-03 | carried | by FU-28a |
+| AI-02 | ai-02-generated-agent-reference | AI-03 | ready | merge MP-13's two new validator codes into its findings list |
+| AI-03 | ai-03-agent-docs-corrections | main | ready | |
+| AI-04 | ai-04-bento-agent-cli | AI-06 | ready | add a Gate 1 assertion to its rig |
+| AI-05 | ai-05-bento-check-report | main | ready | |
+| AI-06 | ai-06-window-bento-render | AI-05 | ready | |
+| AI-07 | ai-07-outline-patch-stats | main | review | round 2 owed; +14,161 B |
+| AI-08 | ai-08-compact-design-system | main | carried | by FU-38 |
+| AI-09 | ai-09-layout-role-never-drops | AI-08 | blocked | passes its own delta; needs FU-38 merged in |
+| AI-09b | ai-09b-four-new-layouts | AI-09 | blocked | same |
+| AI-10 | ai-10-frames-fit-text-stretch-hug | main | ready | |
+| AI-11 | ai-11-loaddoc-findings-after-layout | main | ready | |
+| AI-12 | ai-12-binding-losses-stale-token | AI-11 | carried | by FU-36 |
+| AI-13 | ai-13-accent-one-operation | main | ready | |
+| AI-14 | ai-14-replace-from-json-robust | main | carried | by FU-39 |
+| SC-01 | sc-01-showcase-validates-clean | F-07 | ready | round 3 passed 11-25; unblocks SC-04 |
+| SC-03 | sc-03-tour-visible-stale-notes | main | ready | |
+| SC-05 | sc-05-start-from-scratch-choice | main | ready | |
+| DS-01 | ds-01-auto-layout-presets-worded-labels | main | rework | fresh review, round 3 |
+| DS-03 | ds-03-frames-adopt-dropped | main | ready | |
+| DS-04 | ds-04-library-tab-components | main | ready | |
+| DS-05 | ds-05-theme-colour-edit-per-mode | main | ready | |
+| DS-07 | ds-07-token-chips-value-and-name | main | ready | |
+| DS-08 | ds-08-add-mode-left-panel-scroll | main | ready? | |
+| DS-09 | ds-09-toolbar-jump-on-selection | main | ready? | |
+| DS-10 | ds-10-worded-arrange-menu-tidy-up | main | carried | by FU-35 |
+| DS-11 | ds-11-design-token-import-export | main | rework | fresh review, round 3 |
+| MP-02 | mp-02-build-order-list | MP-03 | ready | |
+| MP-03 | mp-03-step-badge-reorder | main | ready? | |
+| MP-06 | mp-06-present-only-export-notes-choice | main | ready? | conflicts with new main in `editor.ts` (one import hunk) |
+| MP-07 | mp-07-black-screen-clicker | main | ready? | |
+| MP-08 | mp-08-in-show-help-sheet | MP-07 | ready | |
+| MP-09 | mp-09-jump-to-slide-audience | MP-08 | ready | |
+| MP-10 | mp-10-speaker-view-steps-notes-timer | main | ready | |
+| MP-11 | mp-11-laser-from-speaker-view | main | ready | round 2 passed 11-25; conflicts with MP-08 in `present.ts` `flashPresentMsg`: resolve as `(text, ms = 1400, root = overlay)` |
+| MP-12 | mp-12-play-slide-in-place | main | rework | round 2 failed (a touch tap no longer stops play); also conflicts with new main in `scripts/test-slides-ux-morph-browser.mjs`: keep the branch's section 5, and re-home upstream's drawn-sequence guard for #1005 |
+| MP-13 | mp-13-hover-reveal-one-picker | main | review | round 3 owed |
+| MP-14 | mp-14-pdf-export-options | main | ready | |
+| MP-15 | mp-15-present-from-beginning-and-here | main | ready | upstream #1005 now requires draw sequence "1,2" when a show starts partway: re-run its rig on the new base |
+| DT-02 | dt-02-chart-type-switch-keeps-data | main | ready? | |
+| DT-03 | dt-03-chart-from-table-numbers | main | rework | owner decision: store the link in `option.series[i].encode.y` |
+| DT-10 | dt-10-code-block-tab-paste-language | FH-02 | rework | fresh review, round 3 |
+| FH-01 | fh-01-placeholder-prompt-not-content | main | ready? | |
+| FH-02 | fh-02-tab-in-plain-text-box | FH-01 | ready? | |
+| FH-03 | fh-03-caret-where-clicked | FH-02 | ready? | |
+| FH-05 | fh-05-empty-state-title-layout | FH-01 | ready | |
+| FH-06 | fh-06-drop-image-on-canvas | main | ready? | |
+| FH-10 | fh-10-toasts-announced | main | ready | |
+| FU-28a | fu-28a-skill-accuracy-pass | AI-01 | review | round 2 owed |
+| FU-34 | fu-34-skill-zip-whole-folder | main | ready | |
+| FU-35 | fu-35-tidy-up-fits-and-settles | DS-10 | review | round 1 owed |
+| FU-36 | fu-36-load-report-advice-true | AI-12 | review | round 1 owed |
+| FU-38 | fu-38-compact-bindings-safe | AI-08 | review | round 1 owed; then merge into AI-09 and AI-09b |
+| FU-39 | fu-39-replace-json-nothing-unseen | AI-14 | review | round 1 owed |
+
+## Not started
+
+**In scope, by the owner's word during the first run**
+
+- `AI-15`, `AI-16`, `AI-18` once `AI-07`, `FU-39` and `FU-36` pass; `AI-17` once `AI-01` (via FU-28a) and `AI-04` are ready.
+- `MP-16` slide sections, stored as `Slide.section?: { name }` (the owner named this format change explicitly).
+- Waiting on a parent: `F-02` and `DS-02` (after `F-01`), `SC-04` (after `SC-01`, now ready), `DT-07` (after `DT-03`).
+- Remaining epics: `MP-18`, `MP-19`; `DT-01`, `DT-04`, `DT-06`, `DT-08`, `DT-12`, `DT-13`, `DT-14`; `FH-18` first, then `FH-07`, `FH-11` to `FH-17`, `FH-19`, `FH-20`.
+- `DS-15` (new on 2026-12-02, from upstream discussion #1088).
+- Follow-ups in [`FOLLOWUPS.md`](FOLLOWUPS.md).
+
+**Skipped by rule** (add the ID to the run instruction to include one)
+
+- Format change: `DS-06`, `MP-01`, `MP-04`, `MP-05`, `MP-17`, `DT-05`, `DT-11`, `FH-04`, `FH-08`.
+- Needs the upstream maintainer: `SC-02`, `AS-01` to `AS-05`, `FH-09`. Depending on `AS-01`: `AS-06` to `AS-10`.
+- Kernel zone: `DT-09`. Proposals: `DS-12`, `DS-13`, `DS-14`. Parked: `PK-01` to `PK-04`.
+
+## Decisions the owner made during the first run
+
+- Three review rounds, not two. A final fail becomes "carried" plus a follow-up branch on the failed branch's tip.
+- Every AI-authoring feature originally planned is in scope (`AI-07`, `AI-15`, `AI-16`, `AI-17`, `AI-18`), held to a higher quality bar, with attention to token and call economy. No tool-server work beyond `AI-18`.
+- Docs, skills and tools follow current industry practice; layout and design guidance may draw on established references, but must not make every deck look the same. Motion advice is tempered.
+- `FU-34` may edit `scripts/release.mjs` (no version bump, no signing files).
+- Built-in layout sizes are raised for new slides only.
+- Format keys follow the published specification where one exists.
+- `DT-03` stores the table link in `option.series[i].encode.y`.
+
+## Conventions the first run settled (keep them)
+
+- **Stacks:** a child branch is cut from its parent's tip. When the parent changes, its new tip is **merged** into the child. Nothing is rebased or force-pushed; new commits only, pushed after each commit.
+- **Dependencies:** a dependent of a branch that is not ready is dropped, and revived when the parent passes.
+- **Worktrees** under `.worktrees/<id>`; reviewers use `.worktrees/review<round>-<id>`. A rig is proven failing on its base in a separate detached worktree.
+- **Dev-server ports** are unique per agent and only ever rise; the first run ended at 5237.
+- **Never** `git stash`, never a broad `pkill`.
+- **Rigs** abort http(s) requests, block WebSockets and set `localStorage['bento-offline'] = 'on'`.
+- **Wording in commits and added lines:** no vendor, product or model names, and not the word "session" for live collaboration.
+- **Combined check:** throwaway `waveN-combined` worktrees, never pushed.
+- Baseline shell on `29b5c80` was 689,299 B; the wave 2 combined build was 697,433 B.
+
+## Known blemishes to fix when squashing for upstream
+
+Commit messages that mention a product name or "session" and cannot be reworded without rewriting history: `FU-34` (`c1cf14f3`, `07140f84`), `AI-01` (`c9677b7d`, `29416aaf`), and messages on `AI-04`, `SC-03`, `SC-05`, `AI-07`. None is an attribution line. Squash or reword when proposing upstream.
+
+## Backlog claims the first run found wrong
+
+- `F-07`: two acceptance criteria cannot be met as written, because the starter's ghost numeral really does overflow by 35 px; moved to `SC-01`.
+- `DT-03`: cannot be met without new stored data (hence the owner's decision above).
+- `MP-11`: the 0.01 px tolerance is unreachable in Chromium (about 0.016 px).
+- Agent docs: 35 false or stale statements and 20 gaps, tracked as FU-28c.
+
+## What upstream changed (29b5c80 → 86fb9bc), and what it means here
+
+- **Nothing upstream fixes or invalidates a backlog issue.** The slides editor was quiet: five slides commits (People panel identity, a show started partway no longer flashes slide 1, saved files never carry a raw NUL, a live deck joins its host's relay).
+- **Four new unreleased apps:** `draw`, `form`, `mail`, `talk` (all 0.1.0). They use the kernel's shared menu and dialog primitives; none imports from `slides/`.
+- **Verification changed completely** (2026-11-28): see `00-READ-FIRST.md` section 3. One GitHub workflow runs the quick check; browser rigs moved to `.github/checks/ci-slides.yml` and are run by hand.
+- **62 of the 64 branches conflict with the new main, almost all mechanically.** Rules:
+  - `CHANGELOG.md`: keep both; upstream's blocks first, the branch's block after, inside `[Unreleased]`.
+  - `docs/DECISIONS.md`: keep both; the branch's entries go at the very end.
+  - `slides/src/i18n/packed.ts`: never hand-merge; take either side and run `node scripts/build-i18n.mjs`.
+  - `.github/checks/ci-slides.yml` (renamed from `workflows/`): keep upstream's new step and the branch's; drop `fu-28a`'s `paths:` line.
+  - `AGENTS.md` on `ai-02`: keep both.
+  - Real source conflicts: `f-10` and `mp-06` (one import hunk each in `editor.ts`), `mp-12` (the morph rig).
+- **Upstream pull requests in flight that touch the same ground** (both by another outside contributor, unreviewed on 2026-12-02):
+  - #1101 "Morph blueprint mode": adds a per-element `morph: { animatePath, duration, infinite }` and edits the Animate inspector and `present.ts`. Overlaps `MP-05`; sits beside `MP-02` and `MP-12`. Do not build `MP-05` until this settles.
+  - #1082 "brand a slide deck": a custom logo and name in the editor's top bar (`theme.brand`). No overlap with theme presets (`F-02`), but it edits the same schema and model files.
+- Upstream PR #532 (the Assistant) has not moved since September.

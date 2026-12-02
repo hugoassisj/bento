@@ -72,7 +72,7 @@ No model change, no strings.
 
 ## Tests
 
-Add `scripts/test-slides-caret-entry-browser.mjs` with real mouse input: double-click at a measured text position (use a `Range` over a known character to get its client rect), type, assert the html. Cover each acceptance criterion. Register it in `.github/workflows/ci-slides.yml`. Regression: `scripts/test-slides-edit-listeners.ts`, `scripts/test-slides-typed-list-browser.mjs`, `scripts/test-slides-fields-browser.mjs`, and the code-fence rigs, which rely on `editAutoSelected`.
+Add `scripts/test-slides-caret-entry-browser.mjs` with real mouse input: double-click at a measured text position (use a `Range` over a known character to get its client rect), type, assert the html. Cover each acceptance criterion. Register it in `.github/checks/ci-slides.yml`. Regression: `scripts/test-slides-edit-listeners.ts`, `scripts/test-slides-typed-list-browser.mjs`, `scripts/test-slides-fields-browser.mjs`, and the code-fence rigs, which rely on `editAutoSelected`.
 
 ## Out of scope
 

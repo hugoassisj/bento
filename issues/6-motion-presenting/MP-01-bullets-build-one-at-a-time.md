@@ -76,7 +76,7 @@ Rejected: storing one step number per paragraph in the html (pollutes text conte
 
 - Extend `scripts/test-slides-steps.ts` (registered in `.github/actions/validate-slides/action.yml`): block counting on html fixtures (p, ul/li, nested ul, h1 + p, empty blocks), `stepsOf`/`next`/`prev` with a per-paragraph element, and the unchanged legacy cases.
 - Extend `scripts/test-slides-reveal-ui.ts` for `revealInOrder` and `cycleStep` spans and the badge label.
-- Add `scripts/test-slides-step-paragraph-browser.mjs` (register in `.github/workflows/ci-slides.yml`): load a deck, present, press → and measure each `li`'s rect.
+- Add `scripts/test-slides-step-paragraph-browser.mjs` (register in `.github/checks/ci-slides.yml`): load a deck, present, press → and measure each `li`'s rect.
 
 ## Out of scope
 

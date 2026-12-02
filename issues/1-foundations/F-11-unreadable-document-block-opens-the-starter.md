@@ -76,7 +76,7 @@ Rejected: silently repairing JSON (trailing commas) at boot. A repair that guess
 
 ## Tests
 
-`scripts/test-slides-unreadable-doc-browser.mjs` (headless Chromium against the built shell, the way `scripts/test-csp-boot-browser.mjs` serves one): the four cases above plus the empty block; assert the card, the reason text, the clipboard content, the compact Open path, and that no write primitive is called. It must fail on the parent commit (cases 1–3 show the starter). Register in `.github/workflows/ci-slides.yml`. Also run `scripts/test-shell-loader.ts` and `scripts/test-fileopen-gate.ts` to confirm the loader contract is intact.
+`scripts/test-slides-unreadable-doc-browser.mjs` (headless Chromium against the built shell, the way `scripts/test-csp-boot-browser.mjs` serves one): the four cases above plus the empty block; assert the card, the reason text, the clipboard content, the compact Open path, and that no write primitive is called. It must fail on the parent commit (cases 1–3 show the starter). Register in `.github/checks/ci-slides.yml`. Also run `scripts/test-shell-loader.ts` and `scripts/test-fileopen-gate.ts` to confirm the loader contract is intact.
 
 ## Out of scope
 
@@ -90,3 +90,7 @@ Rejected: silently repairing JSON (trailing commas) at boot. A repair that guess
 - `guardOpenedDoc` (`slides/src/restoregate.ts`) already handles "a file from a newer Bento": do not confuse an unknown-but-valid newer document with an unreadable one.
 - Upstream has an open report of a related restore problem (issue #895, Restore offered after a download save); keep clear of the restore banner logic.
 - P0 because the failure is silent and the affected user believes their work is gone. Smallest change in the epic; take it first.
+
+## Upstream update (2026-12-02, base `86fb9bc`)
+
+The boot line is unchanged in substance on `86fb9bc` but has moved: `bootWith(parsed || starterDoc(), !parsed)` is now `slides/src/main.ts:111` (the block at 86/98/105 is now 92/104/111). Upstream's four new apps (`draw`, `form`, `mail`, `talk`) all implement the contract this issue asks for (a tagged parse result, a refusal card, `publish({ format, refused: true })`), so slides is now the only app without it: this is the strongest candidate to propose upstream. `scripts/test-shell-loader.ts` is full tier now and must be run by hand (`node scripts/check.mjs --only test-shell-loader`). `allowHostRelay()` must stay on its own line exactly once in `main.ts` (anchor gate).

@@ -69,7 +69,7 @@ No format change: `source.tableId` already exists and passes the gate (`slides/s
 
 ## Tests
 
-- Browser rig `scripts/test-slides-chart-link-browser.mjs`: make a chart from a table, assert the grid inputs are read-only, try to type (value unchanged in `window.bento.doc`), unlink, link a second chart through the picker and compare series data to the table. Register in `.github/workflows/ci-slides.yml`.
+- Browser rig `scripts/test-slides-chart-link-browser.mjs`: make a chart from a table, assert the grid inputs are read-only, try to type (value unchanged in `window.bento.doc`), unlink, link a second chart through the picker and compare series data to the table. Register in `.github/checks/ci-slides.yml`.
 - Extend the node rig from DT-03 (`scripts/test-slides-table-chart.ts`) with a "link an existing chart" case for the pure derivation.
 - For the bug half, the rig must show on the parent commit that a grid edit is accepted and then lost.
 

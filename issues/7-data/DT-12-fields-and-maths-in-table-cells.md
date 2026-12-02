@@ -66,7 +66,7 @@ No format change, no new strings.
 ## Tests
 
 - Extend `scripts/test-slides-fields.ts` (node) with table cases through `renderTableHtml` with a field context; extend `scripts/test-sanitize.ts` for the hostile cases with the new parameter.
-- Extend `scripts/test-slides-fields-browser.mjs` with a table cell on a real slide (page number changes when the slide moves), and one maths cell. Both rigs are already registered; confirm in `.github/actions/validate-slides/action.yml` and `.github/workflows/ci-slides.yml`.
+- Extend `scripts/test-slides-fields-browser.mjs` with a table cell on a real slide (page number changes when the slide moves), and one maths cell. Both rigs are already registered; confirm in `.github/actions/validate-slides/action.yml` and `.github/checks/ci-slides.yml`.
 - Related rigs to keep green: `scripts/test-slides-math-delims.ts`, `scripts/test-maths-lite.ts`.
 
 ## Out of scope

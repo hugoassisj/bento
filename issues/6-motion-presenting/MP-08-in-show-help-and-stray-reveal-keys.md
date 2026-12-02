@@ -79,7 +79,7 @@ Strings in every catalog: the sheet title and each action label (several already
 
 ## Tests
 
-- Add `scripts/test-slides-show-keys-browser.mjs` (register in `.github/workflows/ci-slides.yml`): for each retired key assert no `paused` class and no index change; for N/P/Home/End assert the same indices as the Bento functions on the Showcase (which has state slides); press Shift+Slash with `page.keyboard.down('Shift')` so the event really carries Shift, and assert the sheet. A synthetic press without Shift is what misled the audit.
+- Add `scripts/test-slides-show-keys-browser.mjs` (register in `.github/checks/ci-slides.yml`): for each retired key assert no `paused` class and no index change; for N/P/Home/End assert the same indices as the Bento functions on the Showcase (which has state slides); press Shift+Slash with `page.keyboard.down('Shift')` so the event really carries Shift, and assert the sheet. A synthetic press without Shift is what misled the audit.
 - `scripts/test-slides-help-sheet-browser.mjs` covers the **editor's** shortcut sheet; do not confuse the two, but reuse its pattern.
 
 ## Out of scope

@@ -68,7 +68,7 @@ All findings are `warning` or `info`, carry `slide`, `element` and `path`, and s
 ## Tests
 
 - `scripts/test-validate.ts`: DOM-free cases for `low-contrast` (thresholds, decorative exception, text over a dark shape on a light slide) and `text-overlap` (pairs, groups, frame ancestors).
-- `scripts/test-slides-validate-visual-browser.mjs` (headless Chromium): glyph-area contrast, `outside-frame` after the real layout pass, the starter and fixture decks producing no false findings, and the chart check if included. Register the browser rig in `.github/workflows/ci-slides.yml`.
+- `scripts/test-slides-validate-visual-browser.mjs` (headless Chromium): glyph-area contrast, `outside-frame` after the real layout pass, the starter and fixture decks producing no false findings, and the chart check if included. Register the browser rig in `.github/checks/ci-slides.yml`.
 
 ## Out of scope
 

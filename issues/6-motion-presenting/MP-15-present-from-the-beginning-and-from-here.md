@@ -69,7 +69,7 @@ New strings go through `t()` into all eight catalogs; remove any label that beco
 
 ## Tests
 
-- Extend `scripts/test-slides-menus-ia-browser.mjs` (the menus' information-architecture rig, registered in `.github/workflows/ci-slides.yml`): assert the Slideshow menu's rows and the thumbnail menu's rows.
+- Extend `scripts/test-slides-menus-ia-browser.mjs` (the menus' information-architecture rig, registered in `.github/checks/ci-slides.yml`): assert the Slideshow menu's rows and the thumbnail menu's rows.
 - Extend the command-list rig used for the palette (`scripts/test-slides-command-palette-browser.mjs` if present; check the real name with `ls scripts | grep palette`): typing "present" yields both entries.
 - A small browser assertion: start from the new menu row while slide 5 is current and read the show's counter (`1 / N`).
 
@@ -84,3 +84,7 @@ New strings go through `t()` into all eight catalogs; remove any label that beco
 - Hot file: `slides/src/editor/editor.ts`. F-05 and F-06 edit the same command table; land after them or rebase carefully.
 - Key hints come from the command list (`titleFor`); the 1.3.0 work removed hard-coded hints on purpose (see the commit note "the context strip's key hints come from the command list").
 - `test-slides-hint-keys` gates key hints; run it.
+
+## Upstream update (2026-12-02, base `86fb9bc`)
+
+Upstream #1005: a show started at an index above 0 now keeps `.reveal` transparent until ready, and its rig requires the drawn sequence to be exactly "1,2" with the first frame inside 600 ms. "Present from the beginning" and "Present from here" must keep that true; re-run this issue's rig on the new base.

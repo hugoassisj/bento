@@ -81,7 +81,7 @@ New strings ("Play slide", its tooltip) go through `t()` and into all eight cata
 
 ## Tests
 
-Add `scripts/test-slides-play-slide-browser.mjs` (browser rig, registered in `.github/workflows/ci-slides.yml`). Model it on `scripts/test-slides-reveal-preview-browser.mjs` and `scripts/test-slides-morph-render-browser.mjs`:
+Add `scripts/test-slides-play-slide-browser.mjs` (browser rig, registered in `.github/checks/ci-slides.yml`). Model it on `scripts/test-slides-reveal-preview-browser.mjs` and `scripts/test-slides-morph-render-browser.mjs`:
 
 - Build a two-slide deck with a morph pair, one entrance, two steps and a count-up.
 - Trigger Play slide, step the engine with `window.bento.anim.setManual(true)` and `tick()`, and assert by `getBoundingClientRect` that the morphing element moves, the stepped elements appear in order, and the count-up text changes.
@@ -99,3 +99,7 @@ Add `scripts/test-slides-play-slide-browser.mjs` (browser rig, registered in `.g
 - `docs/DECISIONS.md` lines 12190-12199 describe the Morph preview and Play transition as shipped; append an entry if you change either.
 - Read the root `CLAUDE.md` "Testing gotcha" first: a transform on an inline element does nothing, and `requestAnimationFrame` is zero in a hidden tab.
 - The size of the show code already in the shell is the budget argument: reuse `present.ts` exports rather than re-implementing sequencing.
+
+## Upstream update (2026-12-02, base `86fb9bc`)
+
+Upstream #1005 fixed the first-slide flash for a show started partway and rewrote that row of `scripts/test-slides-ux-morph-browser.mjs` to record what the show actually draws. This issue removes `playTransition`, which that row guarded. Keep the branch's version of section 5 of that rig, and port upstream's drawn-sequence sampler into a rig that starts a show from a later slide, or #1005 loses its only guard. The fixed 700 ms wait is still there.

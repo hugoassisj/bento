@@ -77,7 +77,7 @@ New strings go through `t()` into all eight catalogs.
 
 ## Tests
 
-- Browser rig `scripts/test-slides-audience-window-browser.mjs`: use Playwright's `context.waitForEvent('page')` to capture the new window, navigate from the presenter window with real keys, and assert the audience window's current slide id and a moving element's `getBoundingClientRect` across frames. Keep both pages visible. Register in `.github/workflows/ci-slides.yml`.
+- Browser rig `scripts/test-slides-audience-window-browser.mjs`: use Playwright's `context.waitForEvent('page')` to capture the new window, navigate from the presenter window with real keys, and assert the audience window's current slide id and a moving element's `getBoundingClientRect` across frames. Keep both pages visible. Register in `.github/checks/ci-slides.yml`.
 - Reuse the pure follow decisions already covered by `scripts/test-broadcast-follow.ts`; add cases if the local transport adds verbs.
 - `scripts/test-slides-speaker-layout-browser.mjs` covers the speaker layout; run it.
 

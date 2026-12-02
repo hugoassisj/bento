@@ -69,7 +69,7 @@ Rejected: changing `defaultText()` defaults globally. Paste, layouts and the com
 
 ## Tests
 
-`scripts/test-slides-text-autosize-browser.mjs` (headless Chromium, real mouse events): click placement position and alignment; hug width after typing; drag keeps width; badge appears for a 30-line box and for a box pushed past the right edge; shrink-to-fit result fits per `window.bento.measure(id).fits`. Measure with `getBoundingClientRect`. Register in `.github/workflows/ci-slides.yml` under `slides-editor-browser`.
+`scripts/test-slides-text-autosize-browser.mjs` (headless Chromium, real mouse events): click placement position and alignment; hug width after typing; drag keeps width; badge appears for a 30-line box and for a box pushed past the right edge; shrink-to-fit result fits per `window.bento.measure(id).fits`. Measure with `getBoundingClientRect`. Register in `.github/checks/ci-slides.yml` under `slides-editor-browser`.
 
 ## Out of scope
 

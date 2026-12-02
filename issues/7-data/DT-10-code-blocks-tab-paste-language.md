@@ -84,7 +84,7 @@ No format change (`grammarName` exists).
 ## Tests
 
 - Extend `scripts/test-slides-code-fence.ts` (node) or add `scripts/test-slides-code-paste.ts` for the pure classifier and `guessLanguage` (code samples in several languages, prose, lists, a single line, a URL). Register in `.github/actions/validate-slides/action.yml`.
-- New browser rig `scripts/test-slides-code-tab-browser.mjs`: type with real keyboard input, press Tab, assert `document.activeElement` is still inside the block and that no tool is armed, then assert `content`. It must fail on the parent commit. Register in `.github/workflows/ci-slides.yml`. Related rigs to keep green: `scripts/test-slides-code-fence-browser.mjs`, `scripts/test-slides-code-run-exit-browser.mjs`, `scripts/test-slides-typed-list-browser.mjs`.
+- New browser rig `scripts/test-slides-code-tab-browser.mjs`: type with real keyboard input, press Tab, assert `document.activeElement` is still inside the block and that no tool is armed, then assert `content`. It must fail on the parent commit. Register in `.github/checks/ci-slides.yml`. Related rigs to keep green: `scripts/test-slides-code-fence-browser.mjs`, `scripts/test-slides-code-run-exit-browser.mjs`, `scripts/test-slides-typed-list-browser.mjs`.
 
 ## Out of scope
 

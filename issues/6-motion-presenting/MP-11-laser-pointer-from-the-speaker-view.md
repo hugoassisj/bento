@@ -76,7 +76,7 @@ New strings: none expected. If a speaker-side message is added it goes through `
 
 ## Tests
 
-Extend or sit beside `scripts/test-slides-laser-release-browser.mjs` (registered in `.github/workflows/ci-slides.yml`). Add `scripts/test-slides-laser-speaker-browser.mjs`:
+Extend or sit beside `scripts/test-slides-laser-release-browser.mjs` (registered in `.github/checks/ci-slides.yml`). Add `scripts/test-slides-laser-speaker-browser.mjs`:
 
 - Open the show with a speaker window, enable the laser from the speaker toolbar, dispatch real mouse press and moves over `.sv-current`, and assert the audience overlay's `.bento-laser-dot.bento-remote` (or whichever dot the implementation uses) is visible and its centre maps to the same slide fraction, measured with `getBoundingClientRect`.
 - Assert no present-toast element appears in the audience overlay on the speaker-side toggle.

@@ -63,7 +63,7 @@ No new strings are required if the existing "Text pasted" toast is kept.
 
 ## Tests
 
-Extend or sit beside `scripts/test-slides-paste-position-browser.mjs` with `scripts/test-slides-paste-slide-html-browser.mjs`: dispatch a paste `ClipboardEvent` carrying both flavours onto the canvas; assert stored `html`, measured height, and that a second paste is offset; assert the hostile cases. Register in `.github/workflows/ci-slides.yml`.
+Extend or sit beside `scripts/test-slides-paste-position-browser.mjs` with `scripts/test-slides-paste-slide-html-browser.mjs`: dispatch a paste `ClipboardEvent` carrying both flavours onto the canvas; assert stored `html`, measured height, and that a second paste is offset; assert the hostile cases. Register in `.github/checks/ci-slides.yml`.
 
 ## Out of scope
 

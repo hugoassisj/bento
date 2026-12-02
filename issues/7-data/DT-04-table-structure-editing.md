@@ -82,7 +82,7 @@ No format change.
 ## Tests
 
 - New node rig `scripts/test-slides-table-ops.ts`: every operation, the guards, lockstep invariants (every row has `columns.length` cells) under a few hundred random operations. Register in `.github/actions/validate-slides/action.yml`.
-- New browser rig `scripts/test-slides-table-strips-browser.mjs`: strips render, "+" inserts, delete key deletes, strips absent from a thumbnail. Register in `.github/workflows/ci-slides.yml`. Existing table rigs to keep green: `scripts/test-slides-table-nostyle-browser.mjs`, `scripts/test-slides-table-radius-browser.mjs`.
+- New browser rig `scripts/test-slides-table-strips-browser.mjs`: strips render, "+" inserts, delete key deletes, strips absent from a thumbnail. Register in `.github/checks/ci-slides.yml`. Existing table rigs to keep green: `scripts/test-slides-table-nostyle-browser.mjs`, `scripts/test-slides-table-radius-browser.mjs`.
 
 ## Out of scope
 

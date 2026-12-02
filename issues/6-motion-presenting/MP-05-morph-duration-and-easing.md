@@ -75,7 +75,7 @@ Rejected: per-element duration (multiplies the UI and the format for a rare need
 
 ## Tests
 
-- Add `scripts/test-slides-morph-timing-browser.mjs` (register in `.github/workflows/ci-slides.yml`): a two-slide deck with one paired rectangle moving 600 px; manual engine ticks; rect assertions for duration and for linear versus default ease; the no-keys control.
+- Add `scripts/test-slides-morph-timing-browser.mjs` (register in `.github/checks/ci-slides.yml`): a two-slide deck with one paired rectangle moving 600 px; manual engine ticks; rect assertions for duration and for linear versus default ease; the no-keys control.
 - Extend the gate rig that covers slide keys (find it with `grep -l "SLIDE_CHECKS" scripts/`) with the unknown-ease case.
 - `scripts/test-slides-morph-render-browser.mjs` already exercises morph rendering; make sure it still passes.
 
@@ -90,3 +90,7 @@ Rejected: per-element duration (multiplies the UI and the format for a rare need
 - Slides app only. Do **not** change `kernel/src/anim.ts`; the ease table there is enough. If a new ease is wanted, that is a separate kernel-zone issue.
 - Reading back `style.transform` is not a measurement. Use rects after `tick()`.
 - `present.ts` is large and frequently edited; keep the change to the duration and ease lookups.
+
+## Upstream update (2026-12-02, base `86fb9bc`)
+
+**Hold.** Upstream pull request #1101 ("Morph blueprint mode", opened 2026-12-02 by another contributor, unreviewed) adds a per-element `morph: { animatePath, duration, infinite }` object and `theme.morphPathColor` / `theme.morphExitColor`, and edits `inspector/animate.ts`, `present.ts` and `kernel/src/charts.ts` (`mountChart` gains a `duration`). A per-slide duration and easing proposed here would collide with it. Wait for that pull request to settle, then re-scope this issue around whatever keys it lands. Upstream #1005 also constrains start-partway behaviour (see MP-15).

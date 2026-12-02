@@ -84,7 +84,7 @@ Rejected: a separate "AI" toolbar or ribbon; inline ghost text in text boxes (it
 
 - Extend `scripts/test-slides-assistant.ts`: `ask()` with and without a host; the focus sent for each surface; the palette fallthrough row.
 - Add `scripts/test-slides-assistant-entry-browser.mjs`: selection bar, context menu and palette each start one turn against a simulated bridge; real mouse events for the canvas (synthetic pointer events do not drive it).
-- Extend the existing command-palette browser rig (listed under `slides-editor-browser` in `.github/workflows/ci-slides.yml`) with the fallthrough case.
+- Extend the existing command-palette browser rig (listed under `slides-editor-browser` in `.github/checks/ci-slides.yml`) with the fallthrough case.
 
 ## Out of scope
 

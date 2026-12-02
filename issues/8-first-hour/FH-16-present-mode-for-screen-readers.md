@@ -78,7 +78,7 @@ Rejected: a separate "accessible view" of the deck (duplicates the renderer); re
 
 ## Tests
 
-- Add `scripts/test-slides-present-a11y-browser.mjs` (headless Chromium): build a deck in the page with three stepped texts, one image with `alt`, and one linked shape; start the show; assert the `.aria-status` text before and after a step, the `aria-hidden` attributes, that Tab focuses the link node, and that Enter changes the current slide. Register it in a browser job in `.github/workflows/ci-slides.yml`.
+- Add `scripts/test-slides-present-a11y-browser.mjs` (headless Chromium): build a deck in the page with three stepped texts, one image with `alt`, and one linked shape; start the show; assert the `.aria-status` text before and after a step, the `aria-hidden` attributes, that Tab focuses the link node, and that Enter changes the current slide. Register it in a browser job in `.github/checks/ci-slides.yml`.
 - Extend `scripts/test-slides-steps.ts` only if the pure step logic changes (it should not).
 - Run `scripts/test-slides-speaker-links-browser.mjs`: it covers link behaviour in the speaker view and must stay green.
 

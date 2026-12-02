@@ -76,7 +76,7 @@ Rejected: raising the resting edge for everyone. It contradicts a dated decision
 
 ## Tests
 
-- Add `scripts/test-slides-chrome-a11y-browser.mjs` (headless Chromium): assert the region roles and labels; then `page.emulateMedia({ forcedColors: 'active' })` and assert, for each listed control, that the focused element's computed `outline-style` is not `none` and `outline-width` is at least 2px. Add a `prefers-contrast` case using `page.emulateMedia({ contrast: 'more' })` and compute the edge contrast from the resolved custom properties. Register it in the `slides-editor-browser` job in `.github/workflows/ci-slides.yml`.
+- Add `scripts/test-slides-chrome-a11y-browser.mjs` (headless Chromium): assert the region roles and labels; then `page.emulateMedia({ forcedColors: 'active' })` and assert, for each listed control, that the focused element's computed `outline-style` is not `none` and `outline-width` is at least 2px. Add a `prefers-contrast` case using `page.emulateMedia({ contrast: 'more' })` and compute the edge contrast from the resolved custom properties. Register it in the `slides-editor-browser` job in `.github/checks/ci-slides.yml`.
 - Extend `scripts/test-slides-accent-contrast.ts` with the `prefers-contrast: more` token values if they are declared as tokens.
 - `scripts/test-css-balance.ts` (CSS brace balance) must stay green after the new media blocks.
 

@@ -105,3 +105,7 @@ Native app hosts. Storing keys in the document under any encoding. Proxying requ
 - The page never holds a key. If a design step seems to need the key on the deck side, the design is wrong.
 - The +24.5 KB already spent on the drawer is the constraint; the carrier split and one button must cost well under 1 KB. Report it.
 - Design-system rule: `issues/00-READ-FIRST.md` §6 applies to whatever the model returns, whichever host answered.
+
+## Upstream update (2026-12-02, base `86fb9bc`)
+
+`hostPolicy()` moved in `kernel/src/gate1.ts` from line 416 to 489; `connect-src` is unchanged. Upstream added a precedent worth following for a host-declared exception: a host frame declares its relay through `window.__bentoHostNet` (exactly the keys `v` and `relay`), and the kernel lets only that declared relay out (#1016, #1052, DECISIONS 2026-11-29 "a host frame declares its relay"). The extension's assistant code (`assistant.js`, `prompt.js`, `providers.js`, `page-bridge.js`) did not change, and upstream PR #532 has not moved.

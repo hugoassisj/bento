@@ -76,7 +76,7 @@ Strings (all catalogs): "Build order", "With the slide", "Click {n}", "Stagger",
 ## Tests
 
 - Extend `scripts/test-slides-reveal-ui.ts` (node, registered in `.github/actions/validate-slides/action.yml`) with `moveStep`, `joinStep`, `compactSteps`: contiguity, stability, idempotence, elements sharing a step.
-- Add `scripts/test-slides-build-order-browser.mjs` (register in `.github/workflows/ci-slides.yml`, the `slides-editor-browser` job): build three stepped elements, drag a row with real mouse events, assert `window.bento.doc` steps and the badge texts; assert keyboard reorder.
+- Add `scripts/test-slides-build-order-browser.mjs` (register in `.github/checks/ci-slides.yml`, the `slides-editor-browser` job): build three stepped elements, drag a row with real mouse events, assert `window.bento.doc` steps and the badge texts; assert keyboard reorder.
 
 ## Out of scope
 

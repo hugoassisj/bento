@@ -79,7 +79,7 @@ Rejected: making thumbnails `<button>`s. They contain buttons (the hover tools a
 
 ## Tests
 
-- Add `scripts/test-slides-slide-list-keys-browser.mjs` (headless Chromium, trusted keyboard input): Tab reaches the list; arrow keys change `window.bento.doc` current slide; Alt+Down changes slide order and `window.bento.undo()` restores it; roles and `aria-selected` are present; the menu contains the two new rows. Register it in the `slides-editor-browser` job in `.github/workflows/ci-slides.yml`.
+- Add `scripts/test-slides-slide-list-keys-browser.mjs` (headless Chromium, trusted keyboard input): Tab reaches the list; arrow keys change `window.bento.doc` current slide; Alt+Down changes slide order and `window.bento.undo()` restores it; roles and `aria-selected` are present; the menu contains the two new rows. Register it in the `slides-editor-browser` job in `.github/checks/ci-slides.yml`.
 - Extend `scripts/test-slides-multiselect.ts` (it already covers `slidesel.ts`) with a case proving a one-step move through `moveBlock` equals the drag result, including a parent with states.
 
 ## Out of scope

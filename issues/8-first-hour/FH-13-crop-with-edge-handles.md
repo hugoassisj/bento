@@ -74,7 +74,7 @@ Rejected: a separate "mask" element type (Keynote's model). The format rule is n
 ## Tests
 
 - Extend `scripts/test-slides-crop.ts` (node, already registered) with the pure-function cases: for several fits, natural sizes and frame rectangles, the picture rectangle computed from the new box and crop equals the original.
-- Add `scripts/test-slides-crop-handles-browser.mjs`: enter crop mode, drag the right edge with real mouse input, assert `w` shrank and the image's on-screen rectangle did not move; Esc restores; Enter then undo restores. Register it in the `slides-editor-browser` job in `.github/workflows/ci-slides.yml`.
+- Add `scripts/test-slides-crop-handles-browser.mjs`: enter crop mode, drag the right edge with real mouse input, assert `w` shrank and the image's on-screen rectangle did not move; Esc restores; Enter then undo restores. Register it in the `slides-editor-browser` job in `.github/checks/ci-slides.yml`.
 
 ## Out of scope
 

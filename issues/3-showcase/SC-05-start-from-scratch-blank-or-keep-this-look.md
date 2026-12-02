@@ -67,7 +67,7 @@ New strings (dialog title, two choices with one-line descriptions, "Untitled dec
 
 ## Tests
 
-`scripts/test-slides-start-scratch-browser.mjs`: drives both choices with real mouse input against the built shell, asserts the criteria above, the undo, and unchanged identity. Register in `.github/workflows/ci-slides.yml`. A node unit for the pure part (what "blank" removes) can sit beside it if that logic is factored out of `editor.ts`.
+`scripts/test-slides-start-scratch-browser.mjs`: drives both choices with real mouse input against the built shell, asserts the criteria above, the undo, and unchanged identity. Register in `.github/checks/ci-slides.yml`. A node unit for the pure part (what "blank" removes) can sit beside it if that logic is factored out of `editor.ts`.
 
 ## Out of scope
 

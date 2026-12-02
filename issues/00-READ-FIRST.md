@@ -1,6 +1,6 @@
 # READ FIRST: how to work the issues in this folder
 
-Every issue here was written from a hands-on audit of **bento/slides 1.3.0** (upstream `nyblnet/bento` `main` at `29b5c80`, which includes #976). They are written so that a person or a coding agent can pick one up cold. This file is the shared contract; each issue relies on it instead of repeating it.
+Every issue here was written from a hands-on audit of **bento/slides 1.3.0** (upstream `nyblnet/bento` `main` at `29b5c80`, which includes #976). **The current base is `86fb9bc` (upstream `main` on 2026-12-02, 96 commits later; still 1.3.0).** Nothing in those commits fixes a backlog issue; what changed is how a change is verified (section 3) and a few pointers, noted in the affected files under "Upstream update". [`STATUS.md`](STATUS.md) says which issues already have a branch. They are written so that a person or a coding agent can pick one up cold. This file is the shared contract; each issue relies on it instead of repeating it.
 
 Work lands in this fork first. The owner proposes merges upstream later, so everything must already meet upstream's bar.
 
@@ -12,7 +12,7 @@ Work lands in this fork first. The owner proposes merges upstream later, so ever
 | `AGENTS.md` | The hard rules for every tool working in this repo |
 | `docs/PLATFORM.md` | Invariants every app honours (single-file promise, splice contract, `docId`, additive format) |
 | `docs/PARALLEL-WORK.md` | Ownership zones, branch discipline, the verification bar |
-| `docs/DECISIONS.md` | Why things are the way they are. The header says "newest first" but the newest entries are at the **bottom** (lines ~12000 onward cover the 1.3.0 editor) |
+| `docs/DECISIONS.md` | Why things are the way they are. The header says "newest first" but the newest entries are at the **bottom**. The 1.3.0 editor's entries start around line 12000; the last ~2,900 lines (late November onward) are mostly about other apps, identity and CI. New entries go at the very end |
 | `CONTRIBUTING.md` | How upstream takes contributions |
 
 ## 2. Hard rules (a change that breaks one cannot be proposed upstream)
@@ -32,13 +32,26 @@ Work lands in this fork first. The owner proposes merges upstream later, so ever
 
 ## 3. Verification bar for every change
 
+Upstream replaced its CI on 2026-11-28. GitHub now runs **one** workflow, `validate`, which runs the quick check; everything else is run by hand or at release.
+
+- **Runtime:** Node 24 (what CI uses). Rigs are TypeScript files run directly by Node, which needs 23.6 or later.
 - `cd slides && node_modules/.bin/tsc -b` is clean.
 - `cd slides && npm run build:single` succeeds (the single file **is** the product).
-- A **test rig** exists for the change: `scripts/test-slides-<name>.ts` (node) or `scripts/test-slides-<name>-browser.mjs` (headless Chromium). Register it at the **end** of the slides slice in `.github/actions/validate-slides/action.yml` (node rigs) or in `.github/workflows/ci-slides.yml` (browser rigs). `scripts/test-ci-registered.ts` fails on an unregistered rig, and a rig that skips under CI fails its step.
+- **The quick check passes:** from the repo root, `node scripts/check.mjs --affected origin/main`. Pass the base explicitly: in a shallow clone it cannot work one out and stops. `--dry-run` prints the plan. This is the same command GitHub runs.
+- **A test rig exists** for the change: `scripts/test-slides-<name>.ts` (node) or `scripts/test-slides-<name>-browser.mjs` (headless Chromium).
+  - Node rigs are registered at the **end** of `.github/actions/validate-slides/action.yml`.
+  - Browser rigs are registered in **`.github/checks/ci-slides.yml`**, a plain step list that GitHub never runs (no `on:`, `paths:` or `concurrency:` in it).
+  - Every rig also needs a tier in `scripts/lib/test-tiers.mjs`. A step that drives a browser is full tier by rule.
+  - `scripts/test-ci-registered.ts` enforces all of this, and fails on any file under `.github/workflows/` other than `ci.yml`. A rig that skips under CI fails its step.
+- **Browser rigs and full-tier rigs are not run on a pull request.** Run each one your change adds or reaches with `node scripts/check.mjs --only <rig>` and put the result in the change description. `test-shell-loader.ts` and `test-bento-check.ts` are full tier now.
+- `node scripts/test-mutant-anchors.mjs` passes. These lines must each occur exactly once: `allowHostRelay()` on its own line in `slides/src/main.ts`; `if (sandboxed() && hostRelay() === null) return` in `slides/src/editor/editor.ts`; five more in `kernel/src/save.ts`. A rig that defines `const MUTANTS` must call `anchors()`.
+- **Never skip, weaken or delete a test to get green.** If a test is in the wrong tier, re-tier it with a reason.
 - A bug fix's rig must **fail on the parent commit** and pass with the fix. Record both numbers.
 - User-visible changes are exercised in a real browser (`cd slides && npm install && npm run dev`, http://localhost:5173), not assumed.
-- Record the shell's byte cost (`slides/dist-single/Bento_Slides.bento.html` before and after). There is no hard ceiling, but growth must say what it bought.
-- The change description states what changed, how it was verified, and which platform invariant it touches.
+- `slides/src/i18n/packed.ts` is generated. After adding strings run `node scripts/build-i18n.mjs`, then `node scripts/build-i18n.mjs --check`. In a merge or rebase never hand-merge it: take either side and regenerate.
+- Anything that writes a `.bento.html` must still pass Gate 1 (`kernel/src/gate1.ts`): no raw NUL anywhere, no `<form>`, no `ping=`, no external svg `<use>`/`<image>`/`<feImage>`, no `<link>` except a data: icon.
+- Record the shell's byte cost by hand (`slides/dist-single/Bento_Slides.bento.html` before and after). Upstream no longer posts a size comment on pull requests. There is no hard ceiling, but growth must say what it bought.
+- The change description states what changed, how it was verified (with the hand-run results above), and which platform invariant it touches.
 
 ### Instruments that lie (all three cost real time during the audit)
 
@@ -56,7 +69,7 @@ Each file has: what the user experiences, exact reproduction steps, evidence, ho
 - `code`: read in source only; reproduce it before you fix it.
 - `mixed`: part seen, part read; the issue says which is which.
 
-File and line pointers are against `29b5c80`. Lines drift; the function and file names are what matter. **Re-verify every pointer before relying on it.** If an issue's claim does not reproduce, say so in the issue file and stop; do not build on it.
+File and line pointers are against `29b5c80`. On the current base, pointers into `slides/src/editor/editor.ts` sit about 41 lines lower after line 322 and about 51 lower after line 1800; `slides/src/present.ts` about 7 lower after line 108; `slides/src/main.ts` 6 lower in the boot block. The function and file names are what matter. **Re-verify every pointer before relying on it.** If an issue's claim does not reproduce, say so in the issue file and stop; do not build on it.
 
 **Labels**
 

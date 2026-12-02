@@ -91,7 +91,7 @@ New strings go through `t()` into all eight catalogs.
 ## Tests
 
 - Node rig `scripts/test-slides-hover-reveal.ts`: the validator findings on three fixture documents (correct, unmatched set, slide hover off). Register at the end of `.github/actions/validate-slides/action.yml`.
-- Browser rig `scripts/test-slides-hover-picker-browser.mjs`: build two elements, use the picker with real mouse input, assert the three keys in `window.bento.doc`, present, hover the trigger with `page.mouse.move`, and assert the target's rendered opacity by `getComputedStyle(...).opacity` after the 180 ms transition. Register in `.github/workflows/ci-slides.yml`. `scripts/test-slides-hover-steady-browser.mjs` is the nearest existing rig.
+- Browser rig `scripts/test-slides-hover-picker-browser.mjs`: build two elements, use the picker with real mouse input, assert the three keys in `window.bento.doc`, present, hover the trigger with `page.mouse.move`, and assert the target's rendered opacity by `getComputedStyle(...).opacity` after the 180 ms transition. Register in `.github/checks/ci-slides.yml`. `scripts/test-slides-hover-steady-browser.mjs` is the nearest existing rig.
 
 ## Out of scope
 

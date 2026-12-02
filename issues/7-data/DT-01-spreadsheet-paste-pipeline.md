@@ -82,7 +82,7 @@ Alternatives rejected: teaching `sanitizeHtml` about tables (it is the single se
 ## Tests
 
 - New node rig `scripts/test-slides-grid-paste.ts`: `parseGrid` cases (HTML table, TSV, CRLF, ragged rows, colspan, non-grids, the 64-limit, hostile HTML such as `<img onerror>` inside a cell returning text only). Register in `.github/actions/validate-slides/action.yml`.
-- New browser rig `scripts/test-slides-grid-paste-browser.mjs`: the four targets, driven by a `ClipboardEvent` with a `DataTransfer` carrying both flavours; assert on `window.bento.doc`. Register in `.github/workflows/ci-slides.yml`. Model it on `scripts/test-slides-paste-position-browser.mjs` and `test-slides-paste-spaces-browser.mjs`.
+- New browser rig `scripts/test-slides-grid-paste-browser.mjs`: the four targets, driven by a `ClipboardEvent` with a `DataTransfer` carrying both flavours; assert on `window.bento.doc`. Register in `.github/checks/ci-slides.yml`. Model it on `scripts/test-slides-paste-position-browser.mjs` and `test-slides-paste-spaces-browser.mjs`.
 - Keep `scripts/test-slides-paste-spaces.ts` and `scripts/test-clipboard.ts` green.
 
 ## Out of scope

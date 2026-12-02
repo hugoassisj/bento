@@ -76,7 +76,7 @@ New string: the toast text, through `t()` into all eight catalogs.
 
 ## Tests
 
-- Browser rig `scripts/test-slides-touch-move-browser.mjs`: a context with `hasTouch: true`; drive real touch sequences through CDP `Input.dispatchTouchEvent` (touchStart, several touchMove, touchEnd); assert element coordinates in `window.bento.doc` before and after for the unselected and selected cases; assert the toast. Add a mouse case that asserts the desktop behaviour is unchanged (`page.mouse`). Register in `.github/workflows/ci-slides.yml`.
+- Browser rig `scripts/test-slides-touch-move-browser.mjs`: a context with `hasTouch: true`; drive real touch sequences through CDP `Input.dispatchTouchEvent` (touchStart, several touchMove, touchEnd); assert element coordinates in `window.bento.doc` before and after for the unselected and selected cases; assert the toast. Add a mouse case that asserts the desktop behaviour is unchanged (`page.mouse`). Register in `.github/checks/ci-slides.yml`.
 - The rig must fail on the parent commit for the unselected-touch case.
 - Existing rigs to keep green: `scripts/test-slides-select-tool-browser.mjs` and the press-drag rigs in the editor browser job.
 

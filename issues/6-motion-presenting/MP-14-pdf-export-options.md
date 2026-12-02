@@ -82,7 +82,7 @@ New strings go through `t()` into all eight catalogs.
 ## Tests
 
 - Node rig: extend `scripts/test-slides-steps.ts` (registered at `.github/actions/validate-slides/action.yml:303`) with a pure helper test: given elements with steps, the page plan is `[0, 1, 2, 3]` and `shownAt` matches per page.
-- Browser rig `scripts/test-slides-print-steps-browser.mjs`: stub `window.print`, run each mode, and assert on the `#bento-print` DOM: number of `.bp-page` nodes, which `[data-el-id]` nodes are hidden on each, presence of notes text. Emulate print media (`page.emulateMedia({ media: 'print' })`) and assert computed `visibility`. Register in `.github/workflows/ci-slides.yml`.
+- Browser rig `scripts/test-slides-print-steps-browser.mjs`: stub `window.print`, run each mode, and assert on the `#bento-print` DOM: number of `.bp-page` nodes, which `[data-el-id]` nodes are hidden on each, presence of notes text. Emulate print media (`page.emulateMedia({ media: 'print' })`) and assert computed `visibility`. Register in `.github/checks/ci-slides.yml`.
 - `scripts/test-slides-pagination.ts` exists for page numbering; check it still passes.
 
 ## Out of scope

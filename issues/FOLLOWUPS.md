@@ -1,0 +1,45 @@
+# Follow-ups found during implementation
+
+Numbered by the first run (2026-11-23 to 2026-11-25). **The full write-ups were lost with that run; only these one-line descriptions survive.** Before working one, reproduce it and write it up as a proper issue file in the epic it belongs to. "Base" names the branch the fix must be cut from.
+
+| ID | What | Base | State |
+|---|---|---|---|
+| FU-01 | Component signature depends on key order | main | not started |
+| FU-02 | `deriveChartPalette` can produce NaN | main | not started |
+| FU-03 | `window.bento.render()` in player and audience files | AI-06 | not started |
+| FU-04 | A present-only file opens on a hidden first slide | main | not started |
+| FU-05 | Speaker-view listeners leak | main | not started |
+| FU-06 | The selection box survives `loadDoc` | main | not started |
+| FU-07 | Apply layout leaves a stale `themeRefs.background` | main | not started |
+| FU-08 | Validator finding for a fill child in a non-wrapping hugging frame | main | not started |
+| FU-09 | Restore gate: fonts written as `var()`, `attr()` or url-like values | main | not started |
+| FU-10 | Show keys: blackout, Home and End, and what MP-09 left open | MP-09 | not started |
+| FU-11 | `validate()` crashes on an element type named like a prototype property | main | not started |
+| FU-12 | Contrast check for inline spans | F-09 | not started |
+| FU-13 | Markdown autoformat fires inside code | main | not started |
+| FU-14 | ⌘D on a slide with states splits them | main | not started |
+| FU-15 | Older dialogs let keystrokes through to the editor | main | not started |
+| FU-16 | `parseDoc` drops content silently | main | not started |
+| FU-17 | Frame drop: remaining cases | DS-03 | not started |
+| FU-18 | "Save → JSON" wording in the app and docs | main | not started |
+| FU-19 | Schema description says "(AGENTS.md)" | main | not started |
+| FU-20 | Rigs that reach the network | main | not started |
+| FU-21 | Flaky rigs: laser-release, notes-pane, inspector-tabs | main | not started |
+| FU-22 | Export-images class name | main | not started |
+| FU-23 | Reveal's built-in help text | MP-03 | not started |
+| FU-24 | Start from scratch and the notes pane | SC-03 | not started |
+| FU-25 | Style of a disabled segmented control | main | not started |
+| FU-26 | Command-line and tool-server verbs over the AI-07 core | AI-07 | not started |
+| FU-27 | One instruction source for every agent harness | AI-02 | not started |
+| FU-28 | Skill specification in packages a to m: **a** finishes AI-01; **b** reconciles AI-02 with AI-01; **c** fixes 35 stale doc statements; **d** taxonomy; **e** design guide; **f**, **g** must-pass lint; **h** grid, type scale, snapping; **i** layout floors; **j**, **k** evals; **l** should-pass lint; **m** compose (deferred) | AI-01 | **a** pushed, review owed (`issue/fu-28a-skill-accuracy-pass`); b to m not started |
+| FU-29 | Compact JSON in a file's document block fails silently | F-11 | not started |
+| FU-30 | Chart validator's allowed keys disagree with the renderer | main | not started |
+| FU-31 | Space-to-pan fires while a button has focus | SC-05 | not started |
+| FU-32 | Compact role elements lose their styling | AI-08 | not started |
+| FU-33 | Frame layout defaults; numeric font weight | main | not started |
+| FU-34 | The skill zip ships the whole folder | main | **ready** (`issue/fu-34-skill-zip-whole-folder`) |
+| FU-35 | Tidy up packs and settles | DS-10 | pushed, review owed |
+| FU-36 | Load-report advice is true on its own | AI-12 | pushed, review owed |
+| FU-37 | Check deck: keyboard polish | F-10 | not started |
+| FU-38 | Compact bindings are safe | AI-08 | pushed, review owed |
+| FU-39 | Replace from JSON applies nothing unseen | AI-14 | pushed, review owed |

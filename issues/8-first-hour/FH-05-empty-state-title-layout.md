@@ -73,7 +73,7 @@ Depends on FH-01: selecting a placeholder and typing must not save the prompt as
 
 ## Tests
 
-Add `scripts/test-slides-empty-state-browser.mjs`: run Start from scratch (stub `window.confirm` to true), type with real keyboard input, assert the doc and that no tool button is active; assert the hint's presence on an empty slide and its absence in a thumbnail node and in present mode. Register in `.github/workflows/ci-slides.yml`. Regression: `scripts/test-slides-empty-fold-browser.mjs`, `scripts/test-slides-starterdeck.ts`, `scripts/test-slides-command-palette-browser.mjs` (the `start-scratch` command).
+Add `scripts/test-slides-empty-state-browser.mjs`: run Start from scratch (stub `window.confirm` to true), type with real keyboard input, assert the doc and that no tool button is active; assert the hint's presence on an empty slide and its absence in a thumbnail node and in present mode. Register in `.github/checks/ci-slides.yml`. Regression: `scripts/test-slides-empty-fold-browser.mjs`, `scripts/test-slides-starterdeck.ts`, `scripts/test-slides-command-palette-browser.mjs` (the `start-scratch` command).
 
 ## Out of scope
 

@@ -73,7 +73,7 @@ New and changed strings ("Save failed — see console" is replaced) in every cat
 
 ## Tests
 
-Add `scripts/test-slides-toast-a11y-browser.mjs`: assert the regions exist at boot; trigger a normal toast and read the status region's text; stub the save path to reject and assert the alert region, the action button and that it survives 3 seconds; feed a non-image blob to `pickImage`'s input and to a paste event and assert no element was added and a message appeared. Register in `.github/workflows/ci-slides.yml`. Regression: `scripts/test-slides-save-browser.mjs`, `scripts/test-slides-save-recovery-browser.mjs`, `scripts/test-slides-presence-toasts.ts`, `scripts/test-slides-shrink.ts`.
+Add `scripts/test-slides-toast-a11y-browser.mjs`: assert the regions exist at boot; trigger a normal toast and read the status region's text; stub the save path to reject and assert the alert region, the action button and that it survives 3 seconds; feed a non-image blob to `pickImage`'s input and to a paste event and assert no element was added and a message appeared. Register in `.github/checks/ci-slides.yml`. Regression: `scripts/test-slides-save-browser.mjs`, `scripts/test-slides-save-recovery-browser.mjs`, `scripts/test-slides-presence-toasts.ts`, `scripts/test-slides-shrink.ts`.
 
 ## Out of scope
 

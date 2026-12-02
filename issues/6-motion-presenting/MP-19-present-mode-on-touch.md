@@ -76,7 +76,7 @@ New strings go through `t()` into all eight catalogs.
 
 ## Tests
 
-- Browser rig `scripts/test-slides-present-touch-browser.mjs`: a context with `hasTouch: true` and a phone viewport; drive `page.touchscreen.tap` and CDP `Input.dispatchTouchEvent` swipes; assert the slide counter after taps in each zone, that an over-swipe leaves the overlay in place and a second removes it, and that a tap on a `[data-link]` element changes slide by the link and not by the zone. Register in `.github/workflows/ci-slides.yml`.
+- Browser rig `scripts/test-slides-present-touch-browser.mjs`: a context with `hasTouch: true` and a phone viewport; drive `page.touchscreen.tap` and CDP `Input.dispatchTouchEvent` swipes; assert the slide counter after taps in each zone, that an over-swipe leaves the overlay in place and a second removes it, and that a tap on a `[data-link]` element changes slide by the link and not by the zone. Register in `.github/checks/ci-slides.yml`.
 - `scripts/test-slides-share-pop-phone-browser.mjs` is an existing phone-viewport rig to model the setup on.
 
 ## Out of scope

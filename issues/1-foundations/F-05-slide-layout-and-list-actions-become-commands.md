@@ -81,7 +81,7 @@ Rules:
 
 ## Tests
 
-Extend `scripts/test-slides-command-palette-browser.mjs` or add `scripts/test-slides-slide-commands-browser.mjs` (headless Chromium, trusted keyboard): each shortcut's effect on `window.bento.doc.slides`, undo, the palette queries above, and the two safety cases (element selected; text box focused). Register under `slides-editor-browser` in `.github/workflows/ci-slides.yml`.
+Extend `scripts/test-slides-command-palette-browser.mjs` or add `scripts/test-slides-slide-commands-browser.mjs` (headless Chromium, trusted keyboard): each shortcut's effect on `window.bento.doc.slides`, undo, the palette queries above, and the two safety cases (element selected; text box focused). Register under `slides-editor-browser` in `.github/checks/ci-slides.yml`.
 
 ## Out of scope
 

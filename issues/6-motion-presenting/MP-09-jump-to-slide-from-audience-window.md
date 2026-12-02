@@ -70,7 +70,7 @@ Rejected: styling Reveal's overview (it lays out real sections with inline trans
 
 ## Tests
 
-- Add `scripts/test-slides-show-jump-browser.mjs` (register in `.github/workflows/ci-slides.yml`): on the Showcase (19 slides, 15 in the linear flow) press G, count thumbnails (15), click the eighth, read the counter; type digits plus Enter and read the counter; Esc semantics; out-of-range input.
+- Add `scripts/test-slides-show-jump-browser.mjs` (register in `.github/checks/ci-slides.yml`): on the Showcase (19 slides, 15 in the linear flow) press G, count thumbnails (15), click the eighth, read the counter; type digits plus Enter and read the counter; Esc semantics; out-of-range input.
 - `scripts/test-slides-speaker-layout-browser.mjs` and `scripts/test-slides-speaker-links-browser.mjs` exercise the speaker window: run them to prove the refactor kept it working.
 
 ## Out of scope

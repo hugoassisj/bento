@@ -72,7 +72,7 @@ New strings: the two toasts, in every catalog.
 
 ## Tests
 
-Add `scripts/test-slides-drop-image-browser.mjs`: in headless Chromium, construct a PNG via a canvas, build a `DataTransfer`, dispatch `dragover` and `drop` at a known client point, then assert the element count, the element's position against the expected slide coordinates, `defaultPrevented`, and the non-image case. It must fail on the parent commit (count unchanged, `defaultPrevented` false). Register in `.github/workflows/ci-slides.yml`. Regression: `scripts/test-slides-shrink.ts`, `scripts/test-clipboard.ts`, and the save/open rigs that cover `openDroppedDeck`.
+Add `scripts/test-slides-drop-image-browser.mjs`: in headless Chromium, construct a PNG via a canvas, build a `DataTransfer`, dispatch `dragover` and `drop` at a known client point, then assert the element count, the element's position against the expected slide coordinates, `defaultPrevented`, and the non-image case. It must fail on the parent commit (count unchanged, `defaultPrevented` false). Register in `.github/checks/ci-slides.yml`. Regression: `scripts/test-slides-shrink.ts`, `scripts/test-clipboard.ts`, and the save/open rigs that cover `openDroppedDeck`.
 
 ## Out of scope
 

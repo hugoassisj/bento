@@ -86,7 +86,7 @@ New strings in every catalog.
 
 - `scripts/test-slides-furniture.ts` (node): model, gate, compact round trip, old-shell reading (unknown key preserved through parse and serialize).
 - `scripts/test-slides-furniture-browser.mjs`: render on every surface; opt-out; field resolution.
-- Register node rigs in `.github/actions/validate-slides/action.yml`, browser rigs in `.github/workflows/ci-slides.yml`.
+- Register node rigs in `.github/actions/validate-slides/action.yml`, browser rigs in `.github/checks/ci-slides.yml`.
 - Regression: `scripts/test-slides-fields.ts`, `scripts/test-slides-export-images.ts`, pagination and schema-frozen rigs.
 
 ## Out of scope

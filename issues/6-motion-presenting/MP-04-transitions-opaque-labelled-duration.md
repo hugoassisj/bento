@@ -76,7 +76,7 @@ Rejected: painting slide backgrounds on Reveal's background layer (it is deliber
 
 ## Tests
 
-- Add `scripts/test-slides-transitions-browser.mjs` (register in `.github/workflows/ci-slides.yml`): two white slides, each transition, screenshot at three points, assert the minimum luminance inside the slide rect; assert rect positions for Push; assert the duration key. It must fail on the parent commit for the luminance case.
+- Add `scripts/test-slides-transitions-browser.mjs` (register in `.github/checks/ci-slides.yml`): two white slides, each transition, screenshot at three points, assert the minimum luminance inside the slide rect; assert rect positions for Push; assert the duration key. It must fail on the parent commit for the luminance case.
 - Check `document.visibilityState === 'visible'` at the start of the rig; a hidden tab throttles animation frames to zero.
 
 ## Out of scope

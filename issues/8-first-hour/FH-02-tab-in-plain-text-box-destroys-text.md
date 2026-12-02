@@ -68,7 +68,7 @@ No model change. One or two tooltip strings may change if the formatting bar's I
 
 ## Tests
 
-Extend `scripts/test-slides-typed-list-browser.mjs` or `scripts/test-slides-fmtbar-indent-browser.mjs` (both already drive Tab in a live editable), or add `scripts/test-slides-tab-in-text-browser.mjs`. Use real keyboard input. Assert the acceptance criteria and that `document.activeElement` is the editable after each Tab. The new assertions must fail on the parent commit. Register a new file in `.github/workflows/ci-slides.yml`. Run `scripts/test-slides-bullets.ts` and `scripts/test-slides-edit-listeners.ts` as regression.
+Extend `scripts/test-slides-typed-list-browser.mjs` or `scripts/test-slides-fmtbar-indent-browser.mjs` (both already drive Tab in a live editable), or add `scripts/test-slides-tab-in-text-browser.mjs`. Use real keyboard input. Assert the acceptance criteria and that `document.activeElement` is the editable after each Tab. The new assertions must fail on the parent commit. Register a new file in `.github/checks/ci-slides.yml`. Run `scripts/test-slides-bullets.ts` and `scripts/test-slides-edit-listeners.ts` as regression.
 
 ## Out of scope
 

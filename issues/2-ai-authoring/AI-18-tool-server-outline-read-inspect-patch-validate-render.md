@@ -68,7 +68,7 @@ Alternative rejected: a hosted remote server. It would put documents on someone'
 
 ## Tests
 
-`scripts/test-slides-tool-server.ts` (node): spawns the server, speaks the protocol over stdio, runs each tool against `starterDoc()` written to a temp file and against the shared-deck fixture from AI-17, and asserts the criteria. Register at the end of the slides slice in `.github/actions/validate-slides/action.yml`; `render` needs Chrome, so that part belongs in `.github/workflows/ci-slides.yml`.
+`scripts/test-slides-tool-server.ts` (node): spawns the server, speaks the protocol over stdio, runs each tool against `starterDoc()` written to a temp file and against the shared-deck fixture from AI-17, and asserts the criteria. Register at the end of the slides slice in `.github/actions/validate-slides/action.yml`; `render` needs Chrome, so that part belongs in `.github/checks/ci-slides.yml`.
 
 ## Out of scope
 

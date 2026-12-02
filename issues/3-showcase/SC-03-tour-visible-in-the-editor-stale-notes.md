@@ -67,7 +67,7 @@ Comment text is document content. Decide with the maintainer whether it is local
 ## Tests
 
 - Extend `scripts/test-slides-starterdeck.ts`: every comment's `elementId` resolves on its slide; no note matches `/ECharts/i`.
-- `scripts/test-slides-starter-tour-browser.mjs`: opens the built shell, asserts the markers are in the editor DOM and that the show's DOM and a print render contain none; asserts the notes-pane default for the three cases above. Register in `.github/workflows/ci-slides.yml`.
+- `scripts/test-slides-starter-tour-browser.mjs`: opens the built shell, asserts the markers are in the editor DOM and that the show's DOM and a print render contain none; asserts the notes-pane default for the three cases above. Register in `.github/checks/ci-slides.yml`.
 
 ## Out of scope
 

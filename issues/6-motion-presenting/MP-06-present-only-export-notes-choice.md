@@ -87,7 +87,7 @@ Rejected: always stripping (breaks the presenter who uses the sealed file with t
 ## Tests
 
 - Extend `scripts/test-export-secrets.ts` (registered in `.github/actions/validate-slides/action.yml`): build the clone through the new pure function with each combination of the three choices and assert the document contents; assert no dangling link. Keep its existing source assertion that `savePresentationPackage` calls `stripCollabSecrets`.
-- If the dialog logic is non-trivial, add `scripts/test-slides-presentonly-browser.mjs` (register in `.github/workflows/ci-slides.yml`) driving the Share menu with real input and reading the downloaded file.
+- If the dialog logic is non-trivial, add `scripts/test-slides-presentonly-browser.mjs` (register in `.github/checks/ci-slides.yml`) driving the Share menu with real input and reading the downloaded file.
 
 ## Out of scope
 

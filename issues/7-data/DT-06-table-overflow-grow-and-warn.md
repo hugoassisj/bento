@@ -78,7 +78,7 @@ No format change.
 
 ## Tests
 
-- Browser rig `scripts/test-slides-table-fit-browser.mjs`: rows 3→12 grows `h`; long cell grows `h`; user-enlarged box is kept; the off-slide badge appears and clears; assert through `window.bento.doc` and `getBoundingClientRect`, not style read-back. Register in `.github/workflows/ci-slides.yml`.
+- Browser rig `scripts/test-slides-table-fit-browser.mjs`: rows 3→12 grows `h`; long cell grows `h`; user-enlarged box is kept; the off-slide badge appears and clears; assert through `window.bento.doc` and `getBoundingClientRect`, not style read-back. Register in `.github/checks/ci-slides.yml`.
 - Node rig for the split-rows helper (pure): `scripts/test-slides-table-split.ts`, registered in `.github/actions/validate-slides/action.yml`.
 - Keep `scripts/test-slides-table-radius-browser.mjs` green: it guards the clipping behaviour from #494.
 

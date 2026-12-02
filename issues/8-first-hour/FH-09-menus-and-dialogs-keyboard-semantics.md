@@ -78,7 +78,7 @@ Strings: accessible names only where missing; every catalog.
 - Extend `scripts/test-slides-menus-ia-browser.mjs` (menu structure) with keyboard cases per dropdown; extend `scripts/test-slides-help-sheet-browser.mjs` if the Help menu moves.
 - Add `scripts/test-slides-dialogs-a11y-browser.mjs`: open each dialog, assert role, label, trap (Tab from last control wraps), Escape, focus return.
 - `scripts/test-ui-menu.ts` and `scripts/test-ui-dialog.ts` already cover the primitives; do not duplicate them.
-- New assertions must fail on the parent commit. Register new files in `.github/workflows/ci-slides.yml`.
+- New assertions must fail on the parent commit. Register new files in `.github/checks/ci-slides.yml`.
 
 ## Out of scope
 

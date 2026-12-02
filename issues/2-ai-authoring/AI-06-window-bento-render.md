@@ -85,7 +85,7 @@ Alternatives rejected: a screenshot of the canvas (depends on zoom and chrome); 
 
 ## Tests
 
-Add `scripts/test-slides-render-api-browser.mjs` (headless Chromium against the built shell), registered in `.github/workflows/ci-slides.yml`. It loads a fixture with a known solid-colour region per slide and per build step, calls `render`, decodes the PNG and samples pixels. Measure decoded pixels; do not assert on DOM or style values.
+Add `scripts/test-slides-render-api-browser.mjs` (headless Chromium against the built shell), registered in `.github/checks/ci-slides.yml`. It loads a fixture with a known solid-colour region per slide and per build step, calls `render`, decodes the PNG and samples pixels. Measure decoded pixels; do not assert on DOM or style values.
 
 ## Out of scope
 

@@ -80,7 +80,7 @@ New strings (all catalogs): only item D, if a sub-label or tooltip is added.
 
 ## Tests
 
-- **A, B:** extend `scripts/test-slides-ui-fixes-browser.mjs` or `scripts/test-slides-chrome-polish-browser.mjs` (both registered in `.github/workflows/ci-slides.yml`): hide a slide through the inspector toggle and assert the thumbnail's class and number text after 300ms; show the backup note with a long title and assert rectangle non-overlap and an unchanged Undo rectangle. Both cases must fail on the parent commit.
+- **A, B:** extend `scripts/test-slides-ui-fixes-browser.mjs` or `scripts/test-slides-chrome-polish-browser.mjs` (both registered in `.github/checks/ci-slides.yml`): hide a slide through the inspector toggle and assert the thumbnail's class and number text after 300ms; show the backup note with a long title and assert rectangle non-overlap and an unchanged Undo rectangle. Both cases must fail on the parent commit.
 - **C:** a browser assertion that two built-in layout previews differ (bounding boxes of the schematic blocks).
 - **E:** extend the layouts rig (find it with `ls scripts | grep -i layout`) to assert whole-point sizes for every built-in layout.
 
