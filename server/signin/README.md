@@ -61,7 +61,7 @@ press, never from a message. These pages answer no message and post none.
 |---|---|
 | `/setup#v=1&e=<address>&t=<token>` | a mailed setup link (G13): make a passkey for the address, then sign in with it once |
 | `/reset#v=1&e=<address>&t=<token>` | a mailed reset link: make a new passkey; the reset waits 72 hours at the directory |
-| `/account` | sign in on this host; ask for a setup or reset link; sign out every browser |
+| `/account` | sign in on this host; ask for a setup or reset link; sign out every browser; stop a waiting reset; ask for the account's deletion |
 
 The rules (`public/account-client.js`; each has a rig row and a mutant):
 
@@ -90,16 +90,31 @@ The rules (`public/account-client.js`; each has a rig row and a mutant):
 5. **Sign out everywhere** is a member's assertion over `wout.` for the
    account this host is signed in to, after a confirmation screen that names
    it.
-6. **No recovery code on the web** (X7): no page makes, shows or asks for one.
+6. **Stop a waiting reset** is a member's assertion over the kernel's `vrs.`
+   text for the reset the directory showed, after a confirmation screen that
+   says when it was asked for and when it would take effect. `vrsText` is the
+   kernel's `buildVrs`, byte for byte (rig row). The directory judges the
+   account's age, the signer and the proof; the page only names the refusal.
+7. **No recovery code on the web** (X7): no page makes, shows or asks for one.
    The setup page says what a browser-only account loses (X3).
+7. **Delete this account** is a member's assertion over the kernel's `adel.`
+   (`adelText`, which the directory rig checks writes exactly what the
+   kernel's `buildAdel` writes) for the account this host is signed in to,
+   after a confirmation screen that names it and says it waits 72 hours.
+   Every refusal the directory can give before the passkey prompt comes before
+   it (no account, deleted, a change already waiting, the route not live), so
+   no ceremony runs for a request that cannot be taken. An opener's message
+   never starts one (rule 5 above). Deleting without a passkey is not built.
 
 ## Directory routes for the pages
 
 `public/account-client.js` is the pages' seam. The routes the directory has
 are used as they are: `/v1/roster/setup/start`, `/v1/roster/reset/start`,
-`/v1/roster/challenge`, `/v1/roster/setup` and `/v1/roster/reset`. Four
-routes do **not exist yet**, and `scripts/lib/id-signin-directory-stub.mjs`
-is their contract, check by check, which the rigs run against:
+`/v1/roster/challenge`, `/v1/roster/setup`, `/v1/roster/reset`, the roster
+read `GET /v1/roster?e=` and `/v1/roster/reset/void`, for a deletion
+`/v1/roster/delete/challenge` and `/v1/roster/delete`, and the four below,
+whose contract, check by check, is
+`scripts/lib/id-signin-directory-stub.mjs`, which the rigs run against:
 
 | route | request | answer |
 |---|---|---|
@@ -108,10 +123,13 @@ is their contract, check by check, which the rigs run against:
 | `POST /v1/web/signout/challenge` | `{address}` | `{nonce, at}`, audience `signout`, bound to that account |
 | `POST /v1/web/signout` | `{text, assertion}` | `{ok: true, at}`; every browser certificate of the account is revoked |
 
-The `wout.` text (`wout.<b64u(address)>.<at>.<nonce>`) is **provisional**:
-the kernel defines the layout, and until it does the directory answers 501 at
-`/v1/web/signout/challenge`, before any passkey prompt; the page then says
-signing every browser out is not available yet.
+The `wout.` text (`wout.<b64u(address)>.<at>.<nonce>`) is the kernel's
+layout (`kernel/src/roster.ts` `buildWout`). The directory accepts at most a
+few sign-outs per account a day, across every member and IP (security's D-W2
+on #962), and answers 429 `rate-limited` past that. A directory that cannot
+sign browsers out answers 501 at `/v1/web/signout/challenge`, before any
+passkey prompt; the page then says signing every browser out is not
+available yet.
 
 ## Phone approves this browser (route D): designed, not built
 
@@ -134,7 +152,7 @@ hostile bento/home cannot complete it alone. It needs:
 
 ## Headers (set by `src/worker.js` on every response, 404s included)
 
-- `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://id.bento.page; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'`
+- `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://id.bento.page; worker-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'`
 - `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`
 - **No COOP on the sign-in host; bento/home at most `same-origin-allow-popups`.** Measured in Chromium and Chrome:
   `same-origin` **and** `same-origin-allow-popups` on this page both cut
@@ -181,7 +199,8 @@ node check-hosting.mjs --home https://home.bento.page    # once bento/home is ho
 strict CSP, `X-Frame-Options` and `nosniff` on every response; no COOP that
 cuts the opener (here: none or `unsafe-none`; on bento/home: at most
 `same-origin-allow-popups`); no `/.well-known/webauthn` on this host or on
-`id.bento.page`; only the host's own paths; Trusted Types with no policy; and that there is no wildcard name under
+`id.bento.page`; only the host's own paths; `worker-src 'none'` stated, not
+left to fall back to `script-src 'self'`; Trusted Types with no policy; and that there is no wildcard name under
 `signin.id.bento.page` or `id.bento.page`. It exits non-zero on any failure.
 
 **By hand, every deploy:** DNS cannot list explicit names (there is no zone
