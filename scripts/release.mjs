@@ -5,7 +5,7 @@
 // the complete static site for bento.page into ./site/.
 //
 //   node scripts/release.mjs [--app slides|spaces|dash] [--no-build] [--key path] [--out dir]
-//                            [--home-web --frame-origin <url> [--home-web-out dir] [--home-web-dev] [--home-web-first]]
+//                            [--home-web --frame-origin <url> [--home-web-out dir] [--home-web-dev] [--home-web-first] [--home-web-identity]]
 //
 // ONE RELEASE BUILDS ONE APP, and `site/` is mirrored authoritatively — so the
 // site is SEEDED from the published tree first and this build overwrites only
@@ -43,7 +43,7 @@ import { fileURLToPath } from 'node:url'
 import { spliceDoc } from './guestbook-deck.mjs'
 import { gateShell } from './shell-gate.mjs'
 import { APPS, RELEASE_MARKER, tagFor } from './apps.mjs'
-import { homeWebOptions, homeWebKey, prepareHomeWebOut, publishedHistories, homeWebBuildArgs, servedListCheck, servedListArgs } from './home-web-release.mjs'
+import { homeWebOptions, homeWebKey, prepareHomeWebOut, publishedHistories, homeWebBuildArgs, servedListCheck, servedListArgs, identityCheck } from './home-web-release.mjs'
 import { releasePublicKey } from './sign-payload.mjs'
 import { SKILL_DIR, REFERENCES_SITE_DIR, buildSkillZip, publishReferences } from './skill-package.mjs'
 
@@ -114,6 +114,8 @@ try {
     if (process.env.BENTO_HOME_WEB_MUTANT) throw new Error('BENTO_HOME_WEB_MUTANT is set: a release never builds a home/web mutant')
     const esbuild = process.env.ESBUILD || join(root, 'slides/node_modules/.bin/esbuild')
     if (!existsSync(esbuild)) throw new Error(`home/web needs esbuild, not found at ${esbuild} (npm ci --prefix slides, or set ESBUILD)`)
+    // --home-web-identity: the kernel's pinned directory keys, or nothing is signed
+    await identityCheck({ root, opts: homeWeb })
   }
 } catch (e) {
   console.error(`✗ ${e.message}`)
@@ -136,6 +138,34 @@ if (args.includes('--print-notes')) {
   console.log(`${app.appId} v${version} — from ${changelogPath()}\n`)
   console.log(releaseNotesString(sections) ?? '(no notes — the changelog has no section for this version)')
   process.exit(0)
+}
+
+// RELEASE CHECK GATE. Pull requests merge on the quick check (scripts/check.mjs
+// --affected), which runs only what each diff reaches, fast tier. A release
+// ships files nobody can recall, so it waits for the release check, run here on
+// this machine: every step, in every tier, that the diff since this app's
+// previous release tag reaches (node scripts/sweep.mjs --release <app>), or a
+// whole full-tier run of the commit. The commit being released must have a
+// green one, and the tree must BE that commit (a tracked change since would
+// release something nothing checked). The conformance gate below runs on
+// every release regardless. A rehearsal (--out, scripts/test-release-channel.mjs)
+// signs with a throwaway key and publishes nothing, so it is not held.
+if (!args.includes('--out')) {
+  const head = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  const dirty = execFileSync('git', ['-C', root, 'status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim()
+  if (dirty) {
+    console.error(`✗ tracked files differ from HEAD (${head.slice(0, 9)}):\n${dirty}\n  The release check checked a commit; release that commit, from a clean checkout of its tag.`)
+    process.exit(1)
+  }
+  const { isGreen, readResult, summaryLine, SWEEPS } = await import('./sweep.mjs')
+  const scoped = readResult(head, SWEEPS, `release-${appKey}`)
+  if (!isGreen(head, SWEEPS, appKey)) {
+    console.error(`✗ ${head.slice(0, 9)} has no green release check for ${appKey} (${summaryLine(scoped ?? readResult(head)).replace(/^sweep: /, '')}).\n` +
+      `  Run it first, on this machine:  node scripts/sweep.mjs --release ${appKey} ${head}\n` +
+      '  A release waits for it because a shipped file cannot be recalled.')
+    process.exit(1)
+  }
+  console.log(`• ${summaryLine(scoped?.ok ? scoped : readResult(head))}`)
 }
 
 if (!args.includes('--no-build')) {
