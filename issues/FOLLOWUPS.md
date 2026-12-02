@@ -43,3 +43,5 @@ Numbered by the first run (2026-11-23 to 2026-11-25). **The full write-ups were 
 | FU-37 | Check deck: keyboard polish | F-10 | not started |
 | FU-38 | Compact bindings are safe | AI-08 | pushed, review owed |
 | FU-39 | Replace from JSON applies nothing unseen | AI-14 | pushed, review owed |
+| FU-40 | `scripts/test-shell-loader.ts` fails 76/78 on upstream `main` itself ("the relay join is skipped when sandboxed", "both primitives check sandboxed() first"): its source checks predate upstream's host-relay change. Small fix worth proposing upstream | main | not started (found 2026-12-02) |
+| FU-41 | F-11's stub gives `reason: {error:'format'}` for a compact block while the card says "compact document": a headless tool cannot tell the two apart | F-11 | not started (found 2026-12-02) |

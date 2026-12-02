@@ -24,7 +24,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | F-08 | f-08-validator-flags-silent-accepts | main | ready | |
 | F-09 | f-09-validator-sees-what-people-see | F-08 | ready | contrast mostly skipped on the starter: see FU-12 |
 | F-10 | f-10-check-deck-panel | F-07 + F-09 | ready | |
-| F-11 | f-11-unreadable-doc-block-recovery | main | rework | two existing rigs fail on it (found 2026-12-02): `test-slides-schema.ts` "main's parseDoc still applies exactly that condition" and `test-slides-theme.mjs` "no chrome surface is pinned to white". Strongest upstream proposal once fixed: all four new upstream apps use this exact contract |
+| F-11 | f-11-unreadable-doc-block-recovery | main | review | both failing rigs fixed 2026-12-02 (`e0e7d52b` restores the frozen `parseDoc` condition; `dd947f72` moves the card to theme tokens: it had stayed navy in the light interface); final review owed. Strongest upstream proposal: all four new upstream apps use this contract |
 | AI-01 | ai-01-skill-package-rebuild | AI-03 | carried | by FU-28a |
 | AI-02 | ai-02-generated-agent-reference | AI-03 | ready | merge MP-13's two new validator codes into its findings list |
 | AI-03 | ai-03-agent-docs-corrections | main | ready | |
