@@ -77,7 +77,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | FU-34 | fu-34-skill-zip-whole-folder | main | ready | |
 | FU-35 | fu-35-tidy-up-fits-and-settles | DS-10 | review | round 1 owed |
 | FU-36 | fu-36-load-report-advice-true | AI-12 | review | round 1 owed |
-| FU-38 | fu-38-compact-bindings-safe | AI-08 | review | round 1 owed; then merge into AI-09 and AI-09b |
+| FU-38 | fu-38-compact-bindings-safe | AI-08 | rework | round 1 FAILED 2026-12-02 with two blocking findings: [`reviews/FU-38-round-1.md`](reviews/FU-38-round-1.md); fix, then round 2; then merge into AI-09 and AI-09b. +2,812 B |
 | FU-39 | fu-39-replace-json-nothing-unseen | AI-14 | review | round 1 owed |
 
 ## Verification on the new base (2026-12-02)
