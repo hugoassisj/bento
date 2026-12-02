@@ -15,7 +15,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 
 | ID | Branch (`issue/…`) | Cut from | Status | Next |
 |---|---|---|---|---|
-| F-01 | f-01-layouts-follow-theme | main | rework | fresh review, round 3 |
+| F-01 | f-01-layouts-follow-theme | main | rework | `test-slides-connectors.ts` fails on it ("the Shape menu makes a Double arrow as {shape: arrow, heads: 2}"); fresh review, round 3 |
 | F-03 | f-03-text-boxes-size-themselves | main | ready | round 3 passed 11-25 |
 | F-04 | f-04-pasted-text-keeps-formatting | F-03 | ready | round 3 passed 11-25 |
 | F-05 | f-05-actions-become-commands | main | ready | |
@@ -24,7 +24,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | F-08 | f-08-validator-flags-silent-accepts | main | ready | |
 | F-09 | f-09-validator-sees-what-people-see | F-08 | ready | contrast mostly skipped on the starter: see FU-12 |
 | F-10 | f-10-check-deck-panel | F-07 + F-09 | ready | |
-| F-11 | f-11-unreadable-doc-block-recovery | main | ready? | strongest upstream proposal: all four new upstream apps use this exact contract |
+| F-11 | f-11-unreadable-doc-block-recovery | main | rework | two existing rigs fail on it (found 2026-12-02): `test-slides-schema.ts` "main's parseDoc still applies exactly that condition" and `test-slides-theme.mjs` "no chrome surface is pinned to white". Strongest upstream proposal once fixed: all four new upstream apps use this exact contract |
 | AI-01 | ai-01-skill-package-rebuild | AI-03 | carried | by FU-28a |
 | AI-02 | ai-02-generated-agent-reference | AI-03 | ready | merge MP-13's two new validator codes into its findings list |
 | AI-03 | ai-03-agent-docs-corrections | main | ready | |
@@ -65,7 +65,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | MP-14 | mp-14-pdf-export-options | main | ready | |
 | MP-15 | mp-15-present-from-beginning-and-here | main | ready | upstream #1005 now requires draw sequence "1,2" when a show starts partway: re-run its rig on the new base |
 | DT-02 | dt-02-chart-type-switch-keeps-data | main | ready? | |
-| DT-03 | dt-03-chart-from-table-numbers | main | rework | owner decision: store the link in `option.series[i].encode.y` |
+| DT-03 | dt-03-chart-from-table-numbers | main | rework | `slides/src/model.ts` imports `./countnumber` without `.ts`, which breaks ten node rigs; owner decision: store the link in `option.series[i].encode.y` |
 | DT-10 | dt-10-code-block-tab-paste-language | FH-02 | rework | fresh review, round 3 |
 | FH-01 | fh-01-placeholder-prompt-not-content | main | ready? | |
 | FH-02 | fh-02-tab-in-plain-text-box | FH-01 | ready? | |
@@ -73,12 +73,16 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | FH-05 | fh-05-empty-state-title-layout | FH-01 | ready | |
 | FH-06 | fh-06-drop-image-on-canvas | main | ready? | |
 | FH-10 | fh-10-toasts-announced | main | ready | |
-| FU-28a | fu-28a-skill-accuracy-pass | AI-01 | review | round 2 owed |
+| FU-28a | fu-28a-skill-accuracy-pass | AI-01 | review | round 2 owed; its own `test-skill-package.ts` cannot load (`compactload.ts` imports `./model` without an extension) |
 | FU-34 | fu-34-skill-zip-whole-folder | main | ready | |
 | FU-35 | fu-35-tidy-up-fits-and-settles | DS-10 | review | round 1 owed |
 | FU-36 | fu-36-load-report-advice-true | AI-12 | review | round 1 owed |
 | FU-38 | fu-38-compact-bindings-safe | AI-08 | review | round 1 owed; then merge into AI-09 and AI-09b |
 | FU-39 | fu-39-replace-json-nothing-unseen | AI-14 | review | round 1 owed |
+
+## Verification on the new base (2026-12-02)
+
+Every branch's added or changed rigs and upstream's quick check were run on the merged tips. 60 of 64 pass. Real failures, none caused by the merge: `F-11`, `F-01`, `DT-03`, `FU-28a` (see their rows). Timing-sensitive under load, pass when re-run alone: `test-slides-notes-pane-browser.mjs` (already FU-21) and the embed rig's "the allowed frame was actually requested".
 
 ## Not started
 
