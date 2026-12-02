@@ -1,6 +1,6 @@
 # validate, slides slice: bento/slides: typecheck, the single-file shell and its splice gate, and the slides rigs.
 #
-# Part of the REQUIRED `validate` check. .github/workflows/ci.yml runs this
+# Read by scripts/check.mjs (2026-11-28): `validate` runs the steps a diff reaches, the release full check runs them all. Until then, .github/workflows/ci.yml runs this
 # action as steps INSIDE that one job, on the same runner, after the slices
 # listed before it there — so what earlier slices installed and built is on
 # disk here. A failing step here fails `validate` and blocks the merge.
@@ -437,9 +437,9 @@ runs:
       # through both with the collector OFF and the outputs must be
       # byte-identical. Security-reviewed hunk (#486).
       shell: bento-step {0}
-      run: |
-        git fetch --no-tags --depth=1 origin main
-        node scripts/test-gate-parity.ts
+      # The rig fetches main itself, and only in a checkout CI made
+      # (scripts/lib/ci-fetch.mjs): check.mjs runs this step locally too.
+      run: node scripts/test-gate-parity.ts
 
     - name: Layers panel rig
       # editor/layerrows.ts, DOM-free: rows top-first, labels per type,
