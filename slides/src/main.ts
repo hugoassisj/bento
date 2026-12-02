@@ -159,15 +159,20 @@ function unreadableCard(why: DocParseError) {
           ? t('The document has no slides.')
           : t('None of the document’s slides could be read.')
 
+  // Chrome, not a deck's own dark card (the password gate, the player): it
+  // wears the reader's theme, as the return gate's card and buttons do.
   const gate = document.createElement('div')
-  gate.className = 'ed-player ed-unreadable'
+  gate.className = 'ed-unreadable'
   const card = document.createElement('div')
-  card.className = 'ed-playercard'
+  card.className = 'ed-gate-card'
   const h = document.createElement('h1')
+  h.className = 'ed-gate-h'
   h.textContent = t('This deck could not be opened')
   const p = document.createElement('p')
+  p.className = 'ed-gate-body'
   p.textContent = t('The document stored in this file could not be read. The file has not been changed.')
   const r = document.createElement('p')
+  r.className = 'ed-gate-body'
   r.textContent = reason
   card.append(h, p, r)
   if (why.error === 'syntax') {
@@ -184,7 +189,7 @@ function unreadableCard(why: DocParseError) {
   }
   const button = (label: string, secondary: boolean, fn: (b: HTMLButtonElement) => void) => {
     const b = document.createElement('button')
-    if (secondary) b.className = 'ed-playcopy'
+    b.className = secondary ? 'ed-btn ed-btn-block' : 'ed-btn ed-btn-primary'
     b.textContent = label
     b.addEventListener('click', () => fn(b))
     card.append(b)

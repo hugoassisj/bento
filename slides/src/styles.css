@@ -2827,22 +2827,35 @@ body.ed-col-resizing { cursor: col-resize; user-select: none; }
 }
 .ed-pwerr { color: #FF8A7A; font-size: 13px; min-height: 18px; }
 
-/* a document block that did not load (main.ts unreadableCard): the player's
-   card, scrollable when the excerpt makes it taller than the window */
-.ed-unreadable { overflow-y: auto; align-items: flex-start; }
-.ed-unreadable .ed-playercard { max-width: 460px; margin: auto; }
+/* a document block that did not load (main.ts unreadableCard). Chrome, so
+   every colour is a theme token and it reads in the light and the dark
+   interface: the return gate's card and the chrome's buttons, on the chrome
+   itself (there is no editor behind it), scrollable when the excerpt makes the
+   card taller than the window */
+.ed-unreadable {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  padding: 20px;
+  overflow-y: auto;
+  background: var(--chrome);
+}
+.ed-unreadable .ed-gate-card { width: min(460px, 100%); margin: auto; }
 .ed-unreadable pre {
-  max-width: 100%;
+  margin: 0;
   white-space: pre-wrap;
   word-break: break-all;
   text-align: start;
   font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
-  padding: 10px 12px;
+  padding: 8px 10px;
   border-radius: 8px;
-  background: rgb(255 255 255 / 0.06);
-  color: #fff;
+  border: 1px solid var(--line);
+  background: var(--chrome);
+  color: var(--ink);
 }
-.ed-unreadable mark { background: #ED8266; color: #0D1B2E; }
+.ed-unreadable mark { background: var(--accent); color: var(--accent-on); }
+.ed-unreadable .ed-btn { justify-content: center; white-space: normal; padding-block: 9px; }
 
 /* password dialog (set/change) */
 dialog.ed-pwdialog {
