@@ -5,6 +5,7 @@ This file is the durable record of the implementation run. **Whoever continues t
 ## Where things stand
 
 - **Base:** the fork's `main` was fast-forwarded on 2026-12-02 from `29b5c80` to `86fb9bc` (96 upstream commits; bento/slides is still 1.3.0). All 64 `issue/*` branches were cut from `29b5c80`.
+- **Base update, done 2026-12-02:** the new `main` was merged into all 64 branches, parents before children (a child received its parent's updated tip). Nothing was rebased or force-pushed. Each merged tip passed `build-i18n --check`, `test-ci-registered`, `test-mutant-anchors` and `tsc -b` before it was pushed. 61 merged by rule; `mp-06` and `f-10` needed one import line each in `editor.ts`; `mp-12` kept its own row of the morph rig (see its line below).
 - **First run:** 2026-11-23 to 2026-11-25, stopped by a usage limit with 13 subagents in flight. 266 commits on 64 branches, every one authored and committed as the owner.
 - **Counts:** 115 issues in the index. 58 have a branch (57 IDs plus the `AI-09b` split), plus 6 follow-up branches.
 
@@ -22,7 +23,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | F-07 | f-07-validator-field-tokens | main | ready | +128 B |
 | F-08 | f-08-validator-flags-silent-accepts | main | ready | |
 | F-09 | f-09-validator-sees-what-people-see | F-08 | ready | contrast mostly skipped on the starter: see FU-12 |
-| F-10 | f-10-check-deck-panel | F-07 + F-09 | ready | conflicts with new main in `editor.ts` (one import hunk) |
+| F-10 | f-10-check-deck-panel | F-07 + F-09 | ready | |
 | F-11 | f-11-unreadable-doc-block-recovery | main | ready? | strongest upstream proposal: all four new upstream apps use this exact contract |
 | AI-01 | ai-01-skill-package-rebuild | AI-03 | carried | by FU-28a |
 | AI-02 | ai-02-generated-agent-reference | AI-03 | ready | merge MP-13's two new validator codes into its findings list |
@@ -53,13 +54,13 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | DS-11 | ds-11-design-token-import-export | main | rework | fresh review, round 3 |
 | MP-02 | mp-02-build-order-list | MP-03 | ready | |
 | MP-03 | mp-03-step-badge-reorder | main | ready? | |
-| MP-06 | mp-06-present-only-export-notes-choice | main | ready? | conflicts with new main in `editor.ts` (one import hunk) |
+| MP-06 | mp-06-present-only-export-notes-choice | main | ready? | |
 | MP-07 | mp-07-black-screen-clicker | main | ready? | |
 | MP-08 | mp-08-in-show-help-sheet | MP-07 | ready | |
 | MP-09 | mp-09-jump-to-slide-audience | MP-08 | ready | |
 | MP-10 | mp-10-speaker-view-steps-notes-timer | main | ready | |
 | MP-11 | mp-11-laser-from-speaker-view | main | ready | round 2 passed 11-25; conflicts with MP-08 in `present.ts` `flashPresentMsg`: resolve as `(text, ms = 1400, root = overlay)` |
-| MP-12 | mp-12-play-slide-in-place | main | rework | round 2 failed (a touch tap no longer stops play); also conflicts with new main in `scripts/test-slides-ux-morph-browser.mjs`: keep the branch's section 5, and re-home upstream's drawn-sequence guard for #1005 |
+| MP-12 | mp-12-play-slide-in-place | main | rework | round 2 failed (a touch tap no longer stops play). The merge kept this branch's Play slide row of `scripts/test-slides-ux-morph-browser.mjs`; upstream's drawn-sequence row (the guard for #1005) was dropped with Play transition and **must be ported** to a show started from a later slide before this is proposed |
 | MP-13 | mp-13-hover-reveal-one-picker | main | review | round 3 owed |
 | MP-14 | mp-14-pdf-export-options | main | ready | |
 | MP-15 | mp-15-present-from-beginning-and-here | main | ready | upstream #1005 now requires draw sequence "1,2" when a show starts partway: re-run its rig on the new base |
