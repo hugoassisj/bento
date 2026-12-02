@@ -2,7 +2,8 @@
 // Copyright (c) 2026 The Bento authors
 // The sign-in host's OWN pages (server/signin/public: /setup, /reset, /account)
 // in a real browser: a mailed setup link completed with a new passkey, sign-in
-// on the host, a reset link completed, and sign out everywhere.
+// on the host, a reset link completed, sign out everywhere, and a member's
+// passkey stopping a waiting reset.
 //
 //   node scripts/test-signin-host-pages.mjs            # Playwright's headless shell, a CDP virtual authenticator
 //   node scripts/test-signin-host-pages.mjs --chrome   # the installed Google Chrome, the same rows
@@ -11,7 +12,7 @@
 // https://signin.id.bento.page is the REAL worker and files; https://id.bento.page
 // is the REAL directory worker and Roster object (server/directory/src) in this
 // process, against an in-memory store, for every route it has (challenge,
-// setup/start, setup, reset/start, reset), plus the contract stub
+// setup/start, setup, reset/start, reset, the roster read and reset/void), plus the contract stub
 // scripts/lib/id-signin-directory-stub.mjs for the routes it does not have yet
 // (/v1/web/signin*, /v1/web/signout*), which reads the real object's storage.
 // Mailed links are taken from the directory's own mail. https://home.bento.page
@@ -26,8 +27,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { siteHandler } from '../server/signin/local.mjs'
+import { offboxGuard } from './lib/offbox-guard.mjs'
 import { signinDirectory } from './lib/id-signin-directory-stub.mjs'
 import { parseRos } from '../kernel/src/roster.ts'
+import { directoryLogEnv } from './lib/directory-log-env.mjs'
 
 const pw = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const CHROME = process.argv.includes('--chrome'), WEBKIT = process.argv.includes('--webkit')
@@ -65,17 +68,40 @@ const MUTANTS = {
   'no-tt': [['src/worker.js', `  "require-trusted-types-for 'script'",\n`, '']],
   // the 501 the directory answers until it can sign browsers out, taken for any other refusal (after a passkey prompt for nothing)
   'no-501': [['public/account-client.js', "  if (c.status === 501) throw new Refused('not-implemented')\n", '']],
+  // W1 (security-ruling on #953): the sign-out views drop the 24-hour sentence
+  'no-24h': [['public/account.html', '    <p class="note" data-w1>From now on no browser can renew its sign-in. Anything a browser already signed can still be accepted for up to 24 hours.</p>\n    <p class="note">Each browser', '    <p class="note">Each browser'],
+    ['public/account.html', ' An email about it is on its way.</p>\n    <p class="note" data-w1>From now on no browser can renew its sign-in. Anything a browser already signed can still be accepted for up to 24 hours.</p>\n', ' An email about it is on its way.</p>\n']],
+  // the reset stop's text with two fields swapped: not the kernel's vrs.
+  'vrs-swapped': [['public/account-client.js', "['vrs', b64u(new TextEncoder().encode(address)), resetHash, nonce]", "['vrs', b64u(new TextEncoder().encode(address)), nonce, resetHash]"]],
+  // the reset stopped on the first press, with no confirmation naming the reset
+  'stop-unconfirmed': [['public/account.js', "  show('confirm-stop')\n})", "  show('working')\n  await stopReset(account, reset)\n  show('reset-stopped')\n})"]],
+  // account deletion: asked for the moment the page opens
+  'delete-on-open': [['public/account.js', '  home()\n}\n\nstart()', '  home()\n  if (savedAccount()) deleteAccount()\n}\n\nstart()']],
+  // account deletion with no confirmation screen
+  'delete-no-confirm': [['public/account.js', "  $('delete-ask').addEventListener('click', () => { if (!busy && savedAccount()) show('confirm-delete') })\n", "  $('delete-ask').addEventListener('click', deleteAccount)\n"]],
+  // the account page deleting because its opener asked
+  'listen-delete': [['public/account.js', 'function start() {\n', "function start() {\n  addEventListener('message', (e) => { if (e.data && e.data.t === 'delete-account') deleteAccount() })\n"]],
+  // a deletion route that is not live taken for any other refusal (W3: no prompt for a request that cannot be taken)
+  'del-no-501': [['public/account-client.js', "  if (c.status === 404 || c.status === 501) throw new Refused('deletion-not-live')\n", '']],
   // framing allowed
   'framed': [['src/worker.js', '  "frame-ancestors \'none\'",\n', ''], ['src/worker.js', "  'x-frame-options': 'DENY',\n", '']],
+  // W: a worker script the site serves, so the worker rows test the CSP and not a 404
+  // (an edit with no `from` writes a new file). Every worker run is this plus a mutant.
+  'worker-file': [['public/probe-worker.js', null, "if (typeof postMessage === 'function') postMessage('up')\n"],
+    ['src/worker.js', "  '/link.js': ['/link.js', 'text/javascript; charset=utf-8'],\n", "  '/link.js': ['/link.js', 'text/javascript; charset=utf-8'],\n  '/probe-worker.js': ['/probe-worker.js', 'text/javascript; charset=utf-8'],\n"]],
+  // W: the stated worker-src 'none' dropped (security ruling-996 n3): it falls back to script-src 'self'
+  'no-worker-src': [['src/worker.js', `  "worker-src 'none'",\n`, '']],
 }
 const tmp = mkdtempSync(join(tmpdir(), 'signin-pages-'))
 let tagN = 0
 async function site(mutant) {
   if (!mutant) return siteHandler(ROOT)
-  const dir = join(tmp, mutant + ++tagN)
+  const dir = join(tmp, mutant.replace(/\+/g, '_') + ++tagN)
   cpSync(ROOT, dir, { recursive: true })
-  for (const [file, from, to] of MUTANTS[mutant]) {
-    const f = join(dir, file), text = readFileSync(f, 'utf8')
+  for (const [file, from, to] of mutant.split('+').flatMap((m) => MUTANTS[m])) {
+    const f = join(dir, file)
+    if (from === null) { writeFileSync(f, to); continue }
+    const text = readFileSync(f, 'utf8')
     const n = text.split(from).length - 1
     if (n !== 1) throw new Error(`mutant ${mutant}: its edit occurs ${n} times in ${file}, not once; update the mutant`)
     writeFileSync(f, text.replace(from, () => to))
@@ -84,6 +110,12 @@ async function site(mutant) {
 }
 
 // ---- the directory: the real worker and object, and the stub beside them ---------------
+// The directory's clock (Date.now, in this process) runs `skew` ahead, so a row
+// can age an account past 14 days. Every row starts at 0 (reset()).
+const DAY = 86_400_000
+let skew = 0
+const realNow = Date.now
+Date.now = () => realNow() + skew
 const dirMod = await import('../server/directory/src/worker.js')
 function namespace(Klass, env) {
   const objs = new Map()
@@ -93,7 +125,7 @@ function namespace(Klass, env) {
     get(id) {
       if (!objs.has(id)) {
         const store = new Map()
-        const state = { storage: {
+        const state = { blockConcurrencyWhile: (f) => f(), storage: {
           async get(k) { return structuredClone(store.get(k)) },
           async put(k, v) { store.set(k, structuredClone(v)) },
           async delete(k) { for (const x of [].concat(k)) store.delete(x) },
@@ -118,9 +150,10 @@ const storageName = async (address) => hex(await crypto.subtle.digest('SHA-256',
 /** A fresh directory: { handler, mails, stub, store(address) }. */
 function world() {
   const mails = []
-  const env = { DIR_KID: 'dir-1', DIR_KEY_JWK, CHALLENGE_KEY: 'k'.repeat(48), MAILER: { send: (m) => { mails.push(m) } } }
+  const env = { ...directoryLogEnv(dirMod.RosterLog), DIR_KID: 'dir-1', DIR_KEY_JWK, CHALLENGE_KEY: 'k'.repeat(48), MAILER: { send: (m) => { mails.push(m) } } }
   env.ROSTER = namespace(dirMod.Roster, env)
   env.LEDGER = namespace(dirMod.Ledger, env)
+  env.OBINDEX = namespace(dirMod.ObIndex, env)
   const raw = (key) => env.ROSTER.objs.get(key)?.store
   const stub = signinDirectory({
     mail: (m) => mails.push(m),
@@ -153,7 +186,8 @@ const linkIn = (mails, kind, to) => {
 
 // ---- the browser ---------------------------------------------------------------------
 const type = WEBKIT ? pw.webkit : pw.chromium
-const browser = await type.launch({ headless: true, ...(CHROME ? { channel: 'chrome' } : {}) })
+const guard = await offboxGuard()
+const browser = await guard.launch(type, { headless: true, ...(CHROME ? { channel: 'chrome' } : {}) })
 console.log(`${WEBKIT ? 'WebKit' : CHROME ? 'Google Chrome' : 'Playwright headless shell'} ${browser.version()}${PASSKEYS ? ', CDP virtual authenticator' : ', no authenticator (passkey rows run in the Chromium engines)'}`)
 
 let handler = null, W = null, twist = null
@@ -189,6 +223,9 @@ await ctx.route(`${DIR}/**`, async (route) => {
     if (twist === 'other-address' && u.pathname === '/v1/web/signin' && status === 200) out = { address: 'mallory@example.com' }
     if (twist === 'not-yet' && u.pathname === '/v1/web/signout/challenge') { status = 501; out = { error: 'not-implemented' } }
     return route.fulfill({ status, headers: cors, body: JSON.stringify(out) })
+  }
+  if (twist === 'del-not-yet' && u.pathname === '/v1/roster/delete/challenge' && r.method() === 'POST') {
+    return route.fulfill({ status: 501, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ error: 'not-implemented' }) })
   }
   const res = await W.handler(new Request(r.url(), { method: r.method(), headers: { ...(origin ? { origin } : {}), 'content-type': 'text/plain' }, body: ['GET', 'HEAD'].includes(r.method()) ? undefined : r.postData() || '' }))
   return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) })
@@ -237,7 +274,7 @@ const plant = (p, v) => p.evaluate((x) => { if (x === null) localStorage.removeI
 const calls = async (p) => { const c = await p.evaluate(() => window.__calls).catch(() => null); if (c) signals.push(c.signal); return c }
 const click = async (p, sel, not) => { await p.click(sel, { timeout: 4000 }); return settled(p, not) }
 const reset = async (mutant = null) => {
-  handler = await site(mutant); W = world(); twist = null; dirReqs.length = 0
+  handler = await site(mutant); W = world(); twist = null; dirReqs.length = 0; skew = 0
   for (const x of ctx.pages()) await x.close().catch(() => {})
   auths.clear()
 }
@@ -340,6 +377,48 @@ try {
   fr = await framed('framed')
   ok(['signed-out', 'signed-in', 'loading'].includes(fr), `MUTANT framed: /account renders inside attacker.example (${fr})`)
 
+  console.log('\nW   no worker starts on the host: worker-src \'none\', and Trusted Types (security ruling-996 n3)')
+  // Each run serves a real worker script (worker-file), so a refusal is the CSP's, not a 404.
+  // A dedicated worker posts 'up' once it runs; a service worker registration resolves. The
+  // violations say which directive refused it. Chromium routes a service worker's first
+  // script fetch, but its later update checks bypass Playwright's routing and go to the real
+  // host, so where the CSP lets one register (the last run) Chromium does not register one;
+  // WebKit is that run's service-worker control, and unregisters it at once so no later
+  // section runs under it.
+  const workers = async (mutant, sw = true) => {
+    await reset('worker-file' + (mutant ? '+' + mutant : '')); const p = await fresh(); await p.goto(`${S}/account`); await settled(p)
+    return p.evaluate(async (sw) => {
+      const seen = []
+      addEventListener('securitypolicyviolation', (e) => seen.push(e.effectiveDirective))
+      const dedicated = await new Promise((done) => {
+        let w
+        try { w = new Worker('/probe-worker.js') } catch (e) { return done('threw ' + e.name) }
+        w.onmessage = (m) => done(m.data === 'up' ? 'started' : 'message ' + m.data)
+        w.onerror = () => done('error event')
+        setTimeout(() => done('nothing in 3 s'), 3000)
+      })
+      let service = 'no serviceWorker'
+      if (!sw) service = 'not tried'
+      else if (navigator.serviceWorker) {
+        try { const reg = await navigator.serviceWorker.register('/probe-worker.js'); service = 'registered'; await reg.unregister() } catch (e) { service = 'threw ' + e.name + ': ' + String(e.message).slice(0, 90) }
+      }
+      await new Promise((r) => setTimeout(r, 200))
+      const left = navigator.serviceWorker ? (await navigator.serviceWorker.getRegistrations()).length : 0
+      return { dedicated, service, left, directives: [...new Set(seen)] }
+    }, sw)
+  }
+  const wk = await workers()
+  ok(wk.dedicated !== 'started' && wk.service !== 'registered', `the honest host: no dedicated worker starts and no service worker registers (${wk.dedicated}; ${wk.service}; violations ${wk.directives.join(',') || 'none'})`)
+  const wkTt = await workers('no-tt')
+  ok(wkTt.dedicated !== 'started' && wkTt.service !== 'registered' && wkTt.directives.includes('worker-src'),
+    `Trusted Types off: worker-src 'none' alone still refuses both, as a worker-src violation (${wkTt.dedicated}; ${wkTt.service}; violations ${wkTt.directives.join(',') || 'none'})`)
+  const wkWs = await workers('no-worker-src')
+  info(`worker-src dropped, Trusted Types on: ${wkWs.dedicated}; ${wkWs.service}; violations ${wkWs.directives.join(',') || 'none'} (the hosting check refuses this CSP)`)
+  const wkBoth = await workers('no-tt+no-worker-src', WEBKIT)
+  ok(wkBoth.dedicated === 'started', `MUTANT no-tt+no-worker-src: the dedicated worker starts, so the rows above can see one (${wkBoth.dedicated})`)
+  if (WEBKIT) ok(wkBoth.service === 'registered' && wkBoth.left === 0, `MUTANT no-tt+no-worker-src: the service worker registers, so the rows above can see one, and is unregistered (${wkBoth.service}; ${wkBoth.left} left)`)
+  else info('the service worker control runs in WebKit (in Chromium a registered worker\'s update checks bypass routing)')
+
   console.log('\nA   the account page, no passkey needed')
   const acct = async (mutant, plantAs, hash = '') => {
     await reset(mutant); const p = await fresh()
@@ -363,14 +442,16 @@ try {
     await home.evaluate((u) => HM.open(u), `${S}/account`)
     const pop = await popP; await authenticator(pop); await pop.waitForLoadState(); await settled(pop)
     const before = await state(pop)
-    for (const m of [{ t: 'sign-out-everywhere' }, { t: 'signout', address: 'alice@example.com' }, 'sign-out-everywhere']) await home.evaluate((x) => HM.send(x), m)
+    for (const m of [{ t: 'sign-out-everywhere' }, { t: 'signout', address: 'alice@example.com' }, 'sign-out-everywhere', { t: 'delete-account' }, { t: 'delete', address: 'alice@example.com' }]) await home.evaluate((x) => HM.send(x), m)
     await sleep(600)
-    return { before, after: await state(pop), reqs: dirReqs.filter((d) => d.path.startsWith('/v1/web/signout')).length, c: await calls(pop) }
+    return { before, after: await state(pop), reqs: dirReqs.filter((d) => d.path.startsWith('/v1/web/signout') || d.path.startsWith('/v1/roster/delete') || d.path === '/v1/roster').length, c: await calls(pop) }
   }
   r = await asked()
   ok(r.before[0] === 'signed-in' && r.after[0] === 'signed-in' && r.reqs === 0 && r.c?.get === 0, `nothing happens: no request, no passkey prompt (${r.after}, ${r.reqs} requests)`)
   r = await asked('listen')
   ok(r.reqs > 0 || r.c?.get > 0 || r.after[0] !== 'signed-in', `MUTANT listen: the opener's message starts a sign-out (${r.reqs} requests, get ${r.c?.get}, ${r.after})`)
+  r = await asked('listen-delete')
+  ok(r.reqs > 0 || r.c?.get > 0 || r.after[0] !== 'signed-in', `MUTANT listen-delete: the opener's message starts a deletion (${r.reqs} requests, get ${r.c?.get}, ${r.after})`)
 
   if (PASSKEYS) {
     // ---- 1. setup, through the real directory ----------------------------------------
@@ -506,6 +587,24 @@ try {
     ok(W.stub.log[0].os === S && W.mails.some((x) => x.to === gina && /signed out/i.test(x.subject)), 'the request came from the sign-in host, and the address is mailed')
     ok((await stored(p)) === gina, 'this host stays signed in (it holds no browser key)')
 
+    console.log('\n4   W1: the confirm and done views say a browser\'s last signature can still be accepted for up to 24 hours')
+    const W1 = 'From now on no browser can renew its sign-in. Anything a browser already signed can still be accepted for up to 24 hours.'
+    const w1 = async (mutant) => {
+      await reset(mutant); const p = await fresh(); const e = addr('jo')
+      await setUp(p, e)
+      await p.goto(`${S}/account`); await settled(p)
+      const c = await click(p, '#signout-ask', ['loading', 'signed-in'])
+      const confirm = (await p.locator('[data-for=confirm-signout]').innerText()).replace(/\s+/g, ' ')
+      const d = await click(p, '#signout', ['loading', 'confirm-signout', 'working'])
+      const done = (await p.locator('[data-for=signed-out-all]').innerText()).replace(/\s+/g, ' ')
+      return { c: c[0], d: d[0], confirm, done }
+    }
+    r = await w1()
+    ok(r.c === 'confirm-signout' && r.confirm.includes(W1), `the confirm view says no browser can renew and a signature stays acceptable up to 24 hours (${r.c})`)
+    ok(r.d === 'signed-out-all' && r.done.includes(W1) && r.done.includes('Every browser is signed out'), `the done view says it too (${r.d})`)
+    r = await w1('no-24h')
+    ok(!(r.confirm.includes(W1) && r.done.includes(W1)), 'MUTANT no-24h: the views without the sentence turn the rows red')
+
     console.log('\n4   while the directory cannot sign browsers out yet (501), the page says so before any passkey prompt')
     const notYet = async (mutant) => {
       await reset(mutant); const p = await fresh(); const e = addr('ivy')
@@ -533,6 +632,102 @@ try {
     s = await click(q, '#signout', ['loading', 'confirm-signout', 'working'])
     ok(s[0] === 'failed' && s[1] === 'not-member' && W.stub.log.length === 0 && !W.stub.revoked.has(hal), `refused not-member, nothing revoked (${s})`)
 
+    // ---- 5. a member's passkey stops a waiting reset (G5; security's C5 on #944) ----------
+    console.log('\n5   a member stops a waiting reset, by a passkey on this host, through the real directory')
+    const stopRun = async (mutant, { old = true, noReset = false } = {}) => {
+      await reset(mutant); const p = await fresh(); const e = addr('kim')
+      await setUp(p, e) // p's authenticator holds the member's passkey
+      if (old) skew = 15 * DAY // the reset is asked for once the account is 15 days old
+      let pend = null
+      if (!noReset) {
+        const q = await fresh() // another authenticator makes the reset's passkey (fresh() empties this host's storage)
+        await q.goto(await mailedLink('reset', e)); await settled(q)
+        await click(q, '#make', ['loading', 'ready', 'working'])
+        await q.close()
+        pend = (await W.store(e)).get('pend')
+      }
+      await plant(p, e)
+      await p.goto(`${S}/account`); await settled(p)
+      const voids = () => dirReqs.filter((d) => d.path === '/v1/roster/reset/void').length
+      const before = (await calls(p)).get
+      const a = await click(p, '#stop-ask', ['loading', 'signed-in'])
+      const atAsk = { sent: voids(), gets: (await calls(p)).get - before }
+      const confirm = a[0] === 'confirm-stop' ? (await p.locator('[data-for=confirm-stop]').innerText()).replace(/\s+/g, ' ') : ''
+      const s = a[0] === 'confirm-stop' ? await click(p, '#stop', ['loading', 'confirm-stop', 'working']) : a
+      const st = await W.store(e)
+      const lg = [...st.entries()].filter(([k]) => k.startsWith('log:')).map(([, v]) => v).pop()
+      return { a, s, confirm, atAsk, gets: (await calls(p)).get - before, sent: voids(), pend, after: st.get('pend'), member: st.get('head').members[0].pub,
+        mails: W.mails.filter((m) => m.to === e), lg, text: await p.locator('#failed-text').textContent(), done: (await p.locator('[data-for=reset-stopped]').innerText()).replace(/\s+/g, ' ') }
+    }
+    const when = (t) => new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
+    r = await stopRun()
+    ok(r.pend?.kind === 'reset', `control: a reset of a 15-day-old account waits at the directory (${r.pend?.kind})`)
+    ok(r.a[0] === 'confirm-stop' && r.atAsk.sent === 0 && r.atAsk.gets === 0 && r.confirm.includes(when(r.pend?.requestedAt ?? 0)) && r.confirm.includes(when(r.pend?.ripensAt ?? 0)) && r.confirm.includes('first 14 days'),
+      `asked first: the reset's times from the directory, no passkey prompt and nothing sent yet (${r.a}, ${r.atAsk.sent} sent, ${r.atAsk.gets} get)`)
+    ok(r.s[0] === 'reset-stopped' && r.gets === 1 && r.sent === 1 && r.after === undefined && r.done.includes('will not take effect'),
+      `stopped: one passkey prompt, one request, and no change waits at the directory (${r.s}, ${r.gets} get, pend ${r.after?.kind})`)
+    ok(r.lg?.k === 'reset-stop' && r.lg?.by === r.member && r.lg?.os === S && r.mails.some((m) => /reset .*was stopped/i.test(m.subject || '')),
+      `the directory logged which member stopped it, from this host, and mailed the address (${r.lg?.k}, ${String(r.lg?.os)})`)
+    m = await stopRun('vrs-swapped')
+    ok(!(m.s[0] === 'reset-stopped' && m.after === undefined), `MUTANT vrs-swapped: the directory refuses the stop and the reset still waits (${m.s}, ${m.after?.kind})`)
+    m = await stopRun('stop-unconfirmed')
+    ok(!(m.a[0] === 'confirm-stop' && m.atAsk.sent === 0 && m.atAsk.gets === 0), `MUTANT stop-unconfirmed: the first press sends the stop (${m.a}, ${m.atAsk.sent} sent)`)
+
+    console.log('\n5   a reset asked for in the account\'s first 14 days: the page says only its email\'s link can stop it')
+    r = await stopRun(null, { old: false })
+    ok(r.a[0] === 'confirm-stop' && r.s[0] === 'failed' && r.s[1] === 'new-account' && r.after?.kind === 'reset' &&
+      r.text === 'This reset was asked for in the account’s first 14 days, so a passkey cannot stop it. The link in the email about the reset can. Nothing changed.',
+      `refused new-account, the reset still waits (${r.s}, ${r.after?.kind}, "${r.text}")`)
+
+    console.log('\n5   no reset waiting: nothing to stop, no passkey prompt')
+    r = await stopRun(null, { noReset: true })
+    ok(r.a[0] === 'failed' && r.a[1] === 'no-reset' && r.gets === 0 && r.sent === 0 && r.text === 'No reset is waiting on this account. Nothing changed.',
+      `"No reset is waiting", no prompt, nothing sent (${r.a}, ${r.gets} get, ${r.sent} sent)`)
+
+    // ---- 6. account deletion -------------------------------------------------------------
+    console.log('\n6   account deletion, by a member\'s passkey on this host, after a confirmation that names the account')
+    const delReqs = () => dirReqs.filter((d) => d.path.startsWith('/v1/roster/delete'))
+    const delRun = async (mutant) => {
+      await reset(mutant); const p = await fresh(); const e = addr('dora')
+      await setUp(p, e)
+      await p.goto(`${S}/account`); await settled(p); await sleep(400)
+      const opened = delReqs().length
+      // a mutant can leave no button to press: that is a red row, never a crash
+      const tryClick = async (sel, not) => { try { return await click(p, sel, not) } catch { return await state(p) } }
+      let s = await tryClick('#delete-ask', ['loading', 'signed-in'])
+      const confirm = s[0], before = delReqs().length
+      const named = await p.locator('[data-for=confirm-delete] [data-account]').textContent().catch(() => '')
+      if (s[0] === 'confirm-delete') s = await tryClick('#delete', ['loading', 'confirm-delete', 'working'])
+      const st = await W.store(e)
+      return { e, opened, confirm, before, named, s, pend: st?.get('pend'), at: await p.locator('#delete-at').textContent().catch(() => ''), mail: W.mails.filter((m) => m.to === e).pop(), reqs: delReqs() }
+    }
+    r = await delRun()
+    ok(r.opened === 0 && r.confirm === 'confirm-delete' && r.before === 0 && r.named === r.e, `opening the page and pressing Delete sends nothing; the confirmation names the account (${r.opened}, ${r.confirm}, ${r.before})`)
+    ok(r.s[0] === 'deletion-waiting' && r.pend?.kind === 'deletion' && r.pend?.mailed === true, `confirmed with the passkey: the real directory queued the deletion (${r.s}, ${r.pend?.kind})`)
+    ok(/^\d{4}-\d\d-\d\d \d\d:\d\d UTC$/.test(r.at) && Math.abs(Date.parse(r.at.replace(' UTC', 'Z').replace(' ', 'T')) - (r.pend?.ripensAt ?? 0)) < 60_000, `the page says when, the directory's time (${r.at})`)
+    ok(/DELETE/.test(String(r.mail?.body ?? '')) && /\/void#/.test(String(r.mail?.body ?? '')), 'the address is mailed a notice that says DELETE, with the link that stops it')
+    ok(r.reqs.length === 2 && r.reqs.every((d) => d.method === 'POST' && d.origin === S), `one challenge and one request, both from the sign-in host (${r.reqs.map((d) => d.path).join(', ')})`)
+    let dm = await delRun('delete-no-confirm')
+    ok(dm.confirm !== 'confirm-delete' || dm.before > 0, `MUTANT delete-no-confirm: the deletion goes without the confirmation (${dm.confirm}, ${dm.before})`)
+    dm = await delRun('delete-on-open')
+    ok(dm.opened > 0, `MUTANT delete-on-open: opening the page asks for the deletion (${dm.opened} requests)`)
+
+    console.log('\n6   while the deletion route is not live (501), the page says so before any passkey prompt')
+    const delNotYet = async (mutant) => {
+      await reset(mutant); const p = await fresh(); const e = addr('dov')
+      await setUp(p, e)
+      await p.goto(`${S}/account`); await settled(p)
+      await click(p, '#delete-ask', ['loading', 'signed-in'])
+      twist = 'del-not-yet'
+      const before = (await calls(p))?.get ?? 0
+      const s = await click(p, '#delete', ['loading', 'confirm-delete', 'working']).catch(() => state(p))
+      return { s, gets: ((await calls(p))?.get ?? 0) - before, pend: (await W.store(e))?.get('pend') }
+    }
+    r = await delNotYet()
+    ok(r.s[0] === 'failed' && r.s[1] === 'deletion-not-live' && r.gets === 0 && !r.pend, `"not available yet", no passkey prompt, nothing queued (${r.s}, ${r.gets} get)`)
+    r = await delNotYet('del-no-501')
+    ok(r.s[1] !== 'deletion-not-live', `MUTANT del-no-501: the page answers another refusal (${r.s})`)
+
     const sig = signals.reduce((x, y) => x + y, 0)
     ok(sig === 0, `no page called the WebAuthn Signal API (${sig})`)
   } else {
@@ -543,8 +738,10 @@ try {
   ok(sockets.length === 0, `no WebSocket was opened (${sockets.length})`)
   const strayHere = stray.filter((x) => !x.endsWith('/favicon.ico'))
   ok(strayHere.length === 0, `nothing was fetched outside the routed origins (${JSON.stringify(strayHere.slice(0, 3))})`)
+  await guard.check(browser, ok)
 } finally {
   await browser.close()
+  guard.close()
   rmSync(tmp, { recursive: true, force: true })
 }
 
