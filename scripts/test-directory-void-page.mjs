@@ -33,8 +33,9 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { buildRos } from '../kernel/src/roster.ts'
+import { buildAdel, buildRos } from '../kernel/src/roster.ts'
 import { sha256b64u } from '../kernel/src/statements.ts'
+import { directoryLogEnv } from './lib/directory-log-env.mjs'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const CHROME = process.argv.includes('--chrome')
@@ -71,8 +72,25 @@ const MUTANTS = {
   'busy-as-unknown': [["    if (j.error === 'busy') return again(", "    if (false) return again("]],
   // C6: the old advice
   'hint-benign': [['your passkey was used for something you did not intend. Choose Cancel: it is always safe.', 'the usual cause is a page that used your own passkey: choose Cancel.']],
+  // C8: a timed-out send shown as "could not send"
+  'timeout-as-refusal': [["    if (r.status === 503 && j.error === 'mail-timeout') return again(", '    if (false) return again(']],
+  // SD5: the incident lever's views shown as "no longer works"
+  'gone-as-unknown': [["    if (j.error === 'gone') return show('gone')\n", '']],
+  'incident-as-unknown': [["    if (j.error === 'incident' && typeof j.at === 'number') { $('incident-at').textContent = at(j.at); return show('incident') }\n", '']],
+  // SD5: the revert link shows no button
+  'no-revert-view': [["  else if (kind === 'v') show('revert')\n", '']],
+  // 986-N1: a member-stopped reset shown as unknown
+  'stopped-as-unknown': [["    if (j.error === 'stopped' && typeof j.at === 'number') { $('stopped-at').textContent = at(j.at); return show('stopped') }\n", '']],
   // C3: the restored removal not mentioned
   'no-back': [["      if (typeof j.removesAt === 'number') { $('back-at').textContent = at(j.removesAt); $('back').hidden = false }\n", '']],
+  // D-A1 / G4c: a deletion's Remove shown whatever the link says
+  'remove-del-always': [["    $('remove-del').hidden = kind !== 'd'\n", "    $('remove-del').hidden = false\n"]],
+  // a deletion link shown as a member change (the page never says DELETE)
+  'deletion-as-change': [["  else if (kind === 'd' || kind === 'e') {", "  else if (false) {"]],
+  // F2: a deletion that was carried out shown as unknown
+  'deleted-as-unknown': [["    if (j.error === 'deleted' && typeof j.at === 'number') { $('deleted-at').textContent = at(j.at); return show('deleted') }\n", '']],
+  // opening a deletion link acts
+  'post-on-open-del': [["  $('cancel-del').addEventListener('click', () => send('cancel'))\n", "  $('cancel-del').addEventListener('click', () => send('cancel'))\n  if (kind === 'd' || kind === 'e') send('cancel')\n"]],
 }
 const tmp = mkdtempSync(join(tmpdir(), 'void-page-'))
 async function directory(mutant) {
@@ -102,7 +120,7 @@ function namespace(Klass, env) {
     get(id) {
       if (!objs.has(id)) {
         const store = new Map()
-        const state = { storage: {
+        const state = { blockConcurrencyWhile: (f) => f(), storage: {
           async get(k) { return structuredClone(store.get(k)) },
           async put(k, v) { store.set(k, structuredClone(v)) },
           async delete(k) { for (const x of [].concat(k)) store.delete(x) },
@@ -123,9 +141,10 @@ const dirKp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-25
 const DIR_KEY_JWK = JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey))
 async function world(mod) {
   const mails = []
-  const env = { DIR_KID: 'dir-1', DIR_KEY_JWK, CHALLENGE_KEY: 'k'.repeat(48), MAILER: { send: (m) => { mails.push(m) } } }
+  const env = { ...directoryLogEnv(mod.RosterLog), DIR_KID: 'dir-1', DIR_KEY_JWK, CHALLENGE_KEY: 'k'.repeat(48), MAILER: { send: (m) => { mails.push(m) } } }
   env.ROSTER = namespace(mod.Roster, env)
   env.LEDGER = namespace(mod.Ledger, env)
+  env.OBINDEX = namespace(mod.ObIndex, env)
   return { env, mails, handler: (req) => mod.default.fetch(req, env) }
 }
 
@@ -144,21 +163,25 @@ async function plant(w, kind) {
   const A = await pubKey(), B = await pubKey(), N = await pubKey()
   const rp = kind === 'rp' // a reset waiting over a removal it set aside (C3); `token` is the reset's, `undo` the removal's
   if (rp) kind = 'r'
-  const members = kind === 'o' ? [pk(A)] : kind === 'u' || rp ? [pk(A), pk(B, true)] : [pk(A), pk(B)]
+  const members = kind === 'o' || kind === 'e' ? [pk(A)] : kind === 'u' || rp ? [pk(A), pk(B, true)] : [pk(A), pk(B)]
   const ros = buildRos({ address: email, seq: 0, prev: null, members, dirNonce: b64u(crypto.getRandomValues(new Uint8Array(16))), created: now })
   const hash = await sha256b64u(ros)
   const nextMembers = kind === 'r' ? [pk(N)] : kind === 'u' ? [pk(A)] : [...members, pk(N)]
   const next = buildRos({ address: email, seq: 1, prev: hash, members: nextMembers, dirNonce: b64u(crypto.getRandomValues(new Uint8Array(16))), created: now })
+  const del = kind === 'd' || kind === 'e'
+  const adel = del ? buildAdel({ address: email, headHash: hash, dirNonce: b64u(crypto.getRandomValues(new Uint8Array(16))) }) : null
   const pend = {
-    ros: next, hash: await sha256b64u(next), requestedAt: now, ripensAt: now + 72 * 3_600_000, mailed: true,
+    ros: adel ?? next, hash: await sha256b64u(adel ?? next), requestedAt: now, ripensAt: now + 72 * 3_600_000, mailed: true,
     voidTok: await sha256hex(`bento-dir/1/void\n${token}`), voidKind: kind,
     ...(kind === 'r' ? { kind: 'reset', change: { op: 'reset', pub: N }, reg: { credId: 'bmV3', signCount: 0, origin: 'https://signin.id.bento.page' }, how: 'browser' }
       : kind === 'u' ? { kind: 'removal', change: { op: 'remove', pub: B }, cause: hash }
+        : del ? { kind: 'deletion', headHash: hash, change: { op: 'delete', pub: A }, signer: A, signerKind: 'pk', credId: 'QQ', assertion: {}, proof: { assertion: {} }, how: 'browser' }
         : { kind: 'member', change: { op: 'add', pub: N }, signer: A, credId: 'QQ', assertion: {}, how: 'browser' }),
   }
   const { addressKey } = await import('../server/directory/src/address.js')
   w.env.ROSTER.get(await addressKey(email))
   const store = w.env.ROSTER.objs.get(await addressKey(email)).store
+  store.set('link:00000000', { ros, kind: 'setup', requestedAt: now, ripenedAt: now }) // the roster log names the account by its first link
   store.set('head', { ros, hash, seq: 0, members, ripenedAt: now, createdAt: now })
   for (const m of members) store.set(`pk:${m.pub}`, { credId: b64u(new TextEncoder().encode(m.pub.slice(0, 8))), signCount: 0, addedAt: now, how: 'setup' })
   const undo = b64u(crypto.getRandomValues(new Uint8Array(32)))
@@ -353,6 +376,34 @@ async function rows(mod, loud) {
     await c.close()
   })
 
+  // 5b. an account deletion's link (D-A1): its own view, Remove only for k=d, opening sends nothing
+  await block('block 5b', async () => {
+    const { c, seen } = await ctx(w)
+    const d = await plant(w, 'd')
+    const pd = await fresh(c, linkOf(d, 'd'))
+    await pd.waitForTimeout(200)
+    say(await visible(pd, '#deletion') && await visible(pd, '#remove-del') && await visible(pd, '#hint-d') && !(await visible(pd, '#change')) && /DELETE/.test(await pd.locator('#deletion').textContent()),
+      'k=d: the deletion view says DELETE, with Cancel and Remove and the advice')
+    say(!seen.some((r) => r.method === 'POST') && d.store.get('pend')?.kind === 'deletion', 'opening a deletion link sends no POST and changes nothing')
+    const e = await plant(w, 'e')
+    const pe = await fresh(c, linkOf(e, 'e'))
+    say(await visible(pe, '#deletion') && !(await visible(pe, '#remove-del')) && await visible(pe, '#hint-e'), 'k=e: Cancel only (the asker is the only live member)')
+    const pe2 = await fresh(c, linkOf(e, 'd'))
+    await pe2.click('#remove-del')
+    await pe2.waitForFunction(() => document.getElementById('msg').textContent !== '', null, { timeout: 3000 }).catch(() => {})
+    say(/not offered/.test(await pe2.locator('#msg').textContent()) && e.store.get('pend')?.kind === 'deletion', 'an edited link (e shown as d): Remove is refused by the directory, the deletion still waits')
+    await pd.click('#cancel-del')
+    await pd.locator('#cancelled').waitFor({ timeout: 3000 }).catch(() => {})
+    say(await visible(pd, '#cancelled') && /cannot ask for another change until/.test(await pd.locator('#cool').textContent()) && d.store.get('pend') === undefined,
+      'Cancel on a deletion: cancelled, and the page names the 72-hour bar on the key that asked')
+    const done = await plantEnded(w, 'deleted')
+    const pg = await fresh(c, linkOf(done, 'd'))
+    await pg.click('#cancel-del')
+    await pg.locator('#deleted').waitFor({ timeout: 3000 }).catch(() => {})
+    say(await visible(pg, '#deleted') && (await pg.locator('#deleted-at').textContent()).length > 0, 'a deletion link after the account was deleted: "This account was deleted", with when')
+    await c.close()
+  })
+
   // 6. no framing
   await block('block 6', async () => {
     const p = await plant(w, 'c')
@@ -385,6 +436,12 @@ async function rows(mod, loud) {
     const pre = await plantEnded(w, 'preempted')
     const pp = await press(pre, 'c', '#cancel')
     say(await visible(pp, '#preempted') && (await pp.locator('#preempted-at').textContent()).length > 0, 'a change a reset cancelled: the page says a reset cancelled it')
+    // 986-N1: a reset a member's passkey stopped: its own link says so, with when
+    const stp = await plantEnded(w, 'stopped')
+    const ps = await press(stp, 'r', '#cancel-reset')
+    const stt = await ps.locator('#stopped').textContent()
+    say(await visible(ps, '#stopped') && (await ps.locator('#stopped-at').textContent()).length > 0 && stt.includes('The reset of your bento/id account was stopped') && !/Nothing changed/.test(stt),
+      'a reset a member stopped: its link says a passkey stopped it, when, and which email names the passkey')
     const gone = await plant(w, 'c')
     gone.store.delete('pend')
     const pg = await press(gone, 'c', '#cancel')
@@ -395,6 +452,28 @@ async function rows(mod, loud) {
     const pb = await press(busy, 'c', '#cancel')
     say(/another tab or window/.test(await pb.locator('#msg').textContent()) && !(await pb.locator('#cancel').isDisabled()) && busy.store.get('pend')?.voidTok !== undefined,
       'while another press holds the roster: the page says wait and try again, the buttons come back, nothing was spent')
+    // C8 (security's P19 on #952): Remove's mail TIMED OUT, so it may still arrive: never "could not send"
+    {
+      const realSend = w.env.MAILER.send, realSet = globalThis.setTimeout
+      // only the mailer's own 30 s timer is shortened (Playwright's timers are left alone)
+      const shortMail = (fn, ms, ...a) => realSet(fn, ms === 30_000 && /mail\.js/.test(new Error().stack ?? '') ? 20 : ms, ...a)
+      const t8 = await plant(w, 'c')
+      w.env.MAILER.send = () => new Promise(() => {}) // never answers (it may yet deliver)
+      globalThis.setTimeout = shortMail
+      let pt
+      try { pt = await press(t8, 'c', '#remove') } finally { globalThis.setTimeout = realSet; w.env.MAILER.send = realSend }
+      const tt = await pt.locator('#msg').textContent()
+      say(/The email may still arrive\. If it says a passkey was suspended, it was not: this page is right\./.test(tt) && !/could not send/.test(tt) &&
+        t8.store.get('pend')?.kind === 'member' && !t8.store.get('hold') && !(await pt.locator('#remove').isDisabled()),
+        `a Remove whose mail timed out: the page says the email may still arrive and this page is right, never "could not send"; nothing changed (${tt.trim().slice(0, 70)})`)
+      const r8 = await plant(w, 'c')
+      w.env.MAILER.send = () => { throw new Error('refused') }
+      let pr8
+      try { pr8 = await press(r8, 'c', '#remove') } finally { w.env.MAILER.send = realSend }
+      const rt = await pr8.locator('#msg').textContent()
+      say(/could not send the email that confirms this, so nothing changed/.test(rt) && !/may still arrive/.test(rt) && r8.store.get('pend')?.kind === 'member',
+        `control: a Remove whose mail the mailer REFUSED says it could not send it (${rt.trim().slice(0, 60)})`)
+    }
     // C3: stopping a reset puts the removal it set aside back; undoing that removal re-times the reset
     const rp1 = await plant(w, 'rp')
     const pr = await press(rp1, 'r', '#cancel-reset')
@@ -404,6 +483,26 @@ async function rows(mod, loud) {
     const pv = await press({ ...rp2, token: rp2.undo }, 'u', '#undo-btn')
     say(await visible(pv, '#restored') && await visible(pv, '#reset-again') && rp2.store.get('pend')?.kind === 'reset',
       'the set-aside removal\'s undo while the reset waits: the passkey is back, and the page says when the reset now takes effect')
+    await c.close()
+  })
+  // 8. SD5: the incident lever's links: the revert view, a revert with nothing left to revert, a change the lever stopped
+  await block('block 8', async () => {
+    const { c } = await ctx(w)
+    const settleOn = (pg) => pg.waitForFunction(() => document.querySelector('[data-view]:not([hidden])')?.id !== 'revert' || document.getElementById('msg').textContent !== '', null, { timeout: 3000 }).catch(() => {})
+    const v = await plant(w, 'c')
+    v.store.delete('pend')
+    v.store.set(`rv:${await sha256hex(`bento-dir/1/void\n${v.token}`)}`, { id: 'inc-x', seq: 0, target: 'not-a-member', exp: Date.now() + 86_400_000 })
+    const pv = await fresh(c, linkOf(v, 'v'))
+    const txt = await pv.locator('#revert').textContent().catch(() => '')
+    say(await visible(pv, '#revert') && await visible(pv, '#revert-btn') && txt.includes(v.email) && /passkey that asked for the change is not affected/.test(txt),
+      'a k=v link shows "Revert this change?" for its address, and says the passkey that asked is not affected')
+    await pv.click('#revert-btn'); await settleOn(pv)
+    say(await visible(pv, '#gone') && !v.store.has(`rv:${await sha256hex(`bento-dir/1/void\n${v.token}`)}`), 'the passkey it added is no longer on the account: "Nothing to revert", and the link has ended')
+    const inc = await plantEnded(w, 'incident')
+    const pi = await fresh(c, linkOf(inc, 'c'))
+    await pi.click('#cancel'); await settleOn(pi)
+    await pi.waitForFunction(() => document.querySelector('[data-view]:not([hidden])')?.id !== 'change', null, { timeout: 3000 }).catch(() => {})
+    say(await visible(pi, '#incident') && (await pi.locator('#incident-at').textContent()).length > 0, 'a change the incident lever stopped: the page says so, and when')
     await c.close()
   })
   return failures - before
