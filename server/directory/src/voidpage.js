@@ -74,6 +74,14 @@ export const VOID_HTML = `<!doctype html>
 <p class="buttons"><button id="cancel" type="button">Cancel this change</button>
 <button id="remove" type="button" class="danger" hidden>Cancel, and remove the passkey that asked for it</button></p>
 </section>
+<section id="deletion" data-view hidden>
+<h1>Stop the deletion of this account?</h1>
+<p>Someone asked to DELETE the bento/id account for <strong data-address></strong>. When it takes effect, every passkey on it stops working and people can no longer check new work against it. The email that brought you here says when, and which key asked.</p>
+<p id="hint-d" hidden>If you did not ask for this, a key on your account was used for something you did not intend. Choose Cancel: it is always safe, and the key that asked cannot ask for anything again for 72 hours. Choose Remove only if you do not recognise the key that asked (the email names it).</p>
+<p id="hint-e" hidden>If you did not ask for this, choose Cancel.</p>
+<p class="buttons"><button id="cancel-del" type="button">Cancel this deletion</button>
+<button id="remove-del" type="button" class="danger" hidden>Cancel, and remove the key that asked for it</button></p>
+</section>
 <section id="reset" data-view hidden>
 <h1>Stop this reset?</h1>
 <p>A reset of the bento/id account for <strong data-address></strong> is waiting. When it takes effect, every passkey on the account is replaced by one new passkey.</p>
@@ -84,6 +92,24 @@ export const VOID_HTML = `<!doctype html>
 <h1>Put the passkey back?</h1>
 <p>A passkey on the bento/id account for <strong data-address></strong> was suspended, and will be removed. If it was the wrong passkey, put it back: it works again at once.</p>
 <p class="buttons"><button id="undo-btn" type="button">Put the passkey back</button></p>
+</section>
+<section id="revert" data-view hidden>
+<h1>Revert this change?</h1>
+<p>During a security incident, a change through bento/home added a passkey to the bento/id account for <strong data-address></strong>. The email that brought you here names it.</p>
+<p>If you did not ask for it, revert the change: that passkey is suspended at once and removed 72 hours later. The passkey that asked for the change is not affected.</p>
+<p class="buttons"><button id="revert-btn" type="button" class="danger">Revert this change</button></p>
+</section>
+<section id="reverted" data-view hidden>
+<h1>Reverted</h1>
+<p>The passkey the change added can no longer be used. It will be removed at <span id="revert-removes"></span>. We sent an email with a link that puts it back, in case it was the wrong one.</p>
+</section>
+<section id="gone" data-view hidden>
+<h1>Nothing to revert</h1>
+<p>The passkey this change added is no longer on the account, or is already suspended. Nothing changed.</p>
+</section>
+<section id="incident" data-view hidden>
+<h1>Stopped during a security incident</h1>
+<p>This change was stopped at <span id="incident-at"></span>, during a security incident. Nothing changed. The email “Security incident: what bento/id did on your account” says more.</p>
 </section>
 <section id="cancelled" data-view hidden>
 <h1>Cancelled</h1>
@@ -108,8 +134,16 @@ export const VOID_HTML = `<!doctype html>
 <p>It was used at <span id="used-at"></span>. The email sent then says what it did.</p>
 </section>
 <section id="preempted" data-view hidden>
-<h1>A reset cancelled this change</h1>
-<p>A reset of this account was asked for at <span id="preempted-at"></span>, and it cancelled this change. The email “A reset of your bento/id account is waiting” says more.</p>
+<h1>This was cancelled</h1>
+<p>A reset of this account was asked for at <span id="preempted-at"></span>, or the account changed, and it cancelled <span id="preempted-what">this change</span>. The latest email about your bento/id account says more.</p>
+</section>
+<section id="deleted" data-view hidden>
+<h1>This account was deleted</h1>
+<p>It was deleted at <span id="deleted-at"></span>. Nothing on this page can bring it back. You can set up a new account for this address; it starts new.</p>
+</section>
+<section id="stopped" data-view hidden>
+<h1>A passkey stopped this reset</h1>
+<p>A passkey on this account stopped the reset at <span id="stopped-at"></span>. Its new passkey was not added. The email “The reset of your bento/id account was stopped” names the passkey that stopped it.</p>
 </section>
 <section id="unknown" data-view hidden>
 <h1>This link no longer works</h1>
@@ -146,14 +180,19 @@ export const VOID_JS = `(() => {
   if (location.hash) history.replaceState(null, '', location.pathname)
   const keys = [...f.keys()]
   const valid = keys.length === 4 && new Set(keys).size === 4 && ['v', 'e', 't', 'k'].every((k) => f.has(k)) &&
-    f.get('v') === '1' && /^[A-Za-z0-9_-]{43}$/.test(f.get('t')) && ['c', 'o', 'r', 'u'].includes(f.get('k')) &&
+    f.get('v') === '1' && /^[A-Za-z0-9_-]{43}$/.test(f.get('t')) && ['c', 'o', 'r', 'u', 'v', 'd', 'e'].includes(f.get('k')) &&
     f.get('e').length > 0 && f.get('e').length <= 254
   if (!valid) return show('bad')
   const email = f.get('e'), token = f.get('t'), kind = f.get('k')
   for (const el of document.querySelectorAll('[data-address]')) el.textContent = email
   if (kind === 'r') show('reset')
   else if (kind === 'u') show('undo')
-  else {
+  else if (kind === 'v') show('revert')
+  else if (kind === 'd' || kind === 'e') {
+    show('deletion')
+    $(kind === 'd' ? 'hint-d' : 'hint-e').hidden = false
+    $('remove-del').hidden = kind !== 'd'
+  } else {
     show('change')
     $(kind === 'c' ? 'hint-c' : 'hint-o').hidden = false
     $('remove').hidden = kind !== 'c'
@@ -164,6 +203,8 @@ export const VOID_JS = `(() => {
     ? 'This account was reset at ' + at(j.at) + '. The email “Your bento/id account was reset” lists its passkeys now.'
     : kind === 'r' ? 'The reset took effect at ' + at(j.at) + '. The email “Your bento/id account was reset” lists its passkeys now.'
       : kind === 'u' ? 'The passkey was removed at ' + at(j.at) + '. The email “Your bento/id passkeys changed” lists the passkeys now.'
+        : kind === 'v' ? 'This link expired at ' + at(j.at) + '. Nothing changed.'
+        : kind === 'd' || kind === 'e' ? 'The deletion was settled at ' + at(j.at) + '. The latest email about your bento/id account says how.'
         : 'This change took effect at ' + at(j.at) + '. The email “Your bento/id passkeys changed” lists the passkeys now.'
   let busy = false
   async function send(choice) {
@@ -182,6 +223,7 @@ export const VOID_JS = `(() => {
       if (typeof j.removesAt === 'number') { $('back-at').textContent = at(j.removesAt); $('back').hidden = false }
       return show('cancelled')
     }
+    if (r && r.ok && j.done === 'reverted') { $('revert-removes').textContent = at(j.removesAt); return show('reverted') }
     if (r && r.ok && j.done === 'suspended') { $('removes').textContent = at(j.removesAt); return show('suspended') }
     if (r && r.ok && j.done === 'restored') {
       if (typeof j.resetAt === 'number') { $('reset-at').textContent = at(j.resetAt); $('reset-again').hidden = false }
@@ -190,18 +232,33 @@ export const VOID_JS = `(() => {
     // the request may have arrived, so the page cannot say nothing changed
     if (!r) return again('Could not reach bento/id, or its answer was lost. Press the button again: if it already worked, this page will say so.')
     if (j.error === 'busy') return again('This link is being used in another tab or window right now. Wait a moment, then press the button again.')
+    // C8: the mailer did not answer in time, so its mail may still arrive and say something that did not happen
+    if (r.status === 503 && j.error === 'mail-timeout') return again('Sending the email that confirms this took too long, so nothing changed. The email may still arrive. If it says a passkey was suspended, it was not: this page is right. Try again in a few minutes, or choose Cancel.')
     if (r.status === 503) return again('We could not send the email that confirms this, so nothing changed. Try again in a few minutes, or choose Cancel.')
     if (r.status === 429) return again('Too many tries from this network. Try again later. Nothing changed.')
     if (j.error === 'choice') return again('That choice is not offered for this link. Nothing changed.')
+    if (j.error === 'pending') return again('Another change to this account is waiting. Try again once it has taken effect or been stopped. Nothing changed.')
+    if (j.error === 'last-live') return again('That passkey is the only usable one on this account, so it cannot be removed from here. If you do not recognise it, reset the account. Nothing changed.')
+    if (j.error === 'gone') return show('gone')
+    if (j.error === 'incident' && typeof j.at === 'number') { $('incident-at').textContent = at(j.at); return show('incident') }
     // a link whose life has ended: the directory says how, and the page says it plainly
     if (j.error === 'late' && typeof j.at === 'number') { $('late-text').textContent = late(j); return show('late') }
     if (j.error === 'used' && typeof j.at === 'number') { $('used-at').textContent = at(j.at); return show('used') }
-    if (j.error === 'preempted' && typeof j.at === 'number') { $('preempted-at').textContent = at(j.at); return show('preempted') }
+    if (j.error === 'preempted' && typeof j.at === 'number') {
+      $('preempted-at').textContent = at(j.at)
+      if (kind === 'd' || kind === 'e') $('preempted-what').textContent = 'this deletion. The account was not deleted'
+      return show('preempted')
+    }
+    if (j.error === 'stopped' && typeof j.at === 'number') { $('stopped-at').textContent = at(j.at); return show('stopped') }
+    if (j.error === 'deleted' && typeof j.at === 'number') { $('deleted-at').textContent = at(j.at); return show('deleted') }
     show('unknown')
   }
   $('cancel').addEventListener('click', () => send('cancel'))
   $('remove').addEventListener('click', () => send('remove'))
   $('cancel-reset').addEventListener('click', () => send('cancel'))
+  $('cancel-del').addEventListener('click', () => send('cancel'))
+  $('remove-del').addEventListener('click', () => send('remove'))
   $('undo-btn').addEventListener('click', () => send('undo'))
+  $('revert-btn').addEventListener('click', () => send('revert'))
 })()
 `
