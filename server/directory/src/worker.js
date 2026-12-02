@@ -20,23 +20,40 @@
 // mailed confirmation is a link that completes only on the sign-in host (G13).
 // A typed code on the same host contradicts that, and nothing could make a
 // binding for the others to serve, so every one of those routes answers 410
-// and the object that held bindings is gone. Account deletion comes back as a
-// mailed link to the sign-in host or a member's assertion.
+// and the object that held bindings is gone. Account deletion is back as a
+// member's request at /v1/roster/delete (deletion.js), on new paths.
 
 import { addressKey, normalize } from './address.js'
+import { SNS_PATH, snsRoute } from './sns.js'
 import { issueChallenge, openChallenge } from './challenge.js'
 import { Roster } from './roster.js'
 import { HOME_ORIGIN, SIGNIN_ORIGIN } from './passkey.js'
 import { STATUS_ROUTE } from './seam.js'
 import { browserOrigin, browserRoute, deviceStatus } from './browsers.js'
 import { PAGE_HEADERS, VOID_CSS, VOID_HTML, VOID_JS, VOID_PATHS } from './voidpage.js'
+import { ObIndex } from './obindex.js'
+import { LEVER_ROUTE, leverRoute } from './lever.js'
+import { DEV_ROUTE, devRoute } from './devdrill.js'
+import { devClock } from './devclock.js'
+import { RosterLog } from './rosterlog.js'
+
+/**
+ * The roster transparency log's public routes (rosterlog.js), GET only. The log
+ * is WRITE-ONLY at launch: these publish its checkpoints and its public
+ * configuration, and nothing else. No route returns a leaf, an index or a
+ * proof; any other /v1/log/ path, and any other method, answers 404.
+ */
+export const LOG_ROUTES = Object.freeze({ checkpoint: '/v1/log/checkpoint', info: '/v1/log/info', prefix: '/v1/log/' })
+const LOG_ARCHIVED = /^\/v1\/log\/checkpoint\/([1-9][0-9]{0,11})$/
 
 export const LIMITS = {
   // per IP per hour. challengeAddr (an enrolment's challenge), challengeAddrHome
-  // (a renewal's) and checkin are per IP per hour FOR ONE ADDRESS (browsers.js):
+  // (a renewal's), checkin, challengeAddrRetire and retire (a retirement's,
+  // retire.js) are per IP per hour FOR ONE ADDRESS (browsers.js):
   // never a count shared by every caller, which a stranger could fill to starve
   // the owner's browsers. A check-in is counted only once its signature verifies
-  ip: { complete: 60, lookup: 300, challenge: 120, request: 60, setup: 10, enrol: 60, void: 60, reset: 10, checkin: 120, challengeAddr: 20, challengeAddrHome: 20 },
+  // logRead: a public roster-log read this isolate has not kept (each is a call to the log object)
+  ip: { complete: 60, lookup: 300, challenge: 120, request: 60, setup: 10, enrol: 60, void: 60, reset: 10, checkin: 120, challengeAddr: 20, challengeAddrHome: 20, challengeAddrRetire: 20, retire: 20, logRead: 120 },
 }
 const DAY = 86_400_000
 
@@ -70,7 +87,7 @@ const only = (origin) => Object.freeze({ ...BASE, 'access-control-allow-origin':
 const WEB = only(SIGNIN_ORIGIN), HOME = only(HOME_ORIGIN)
 const headersFor = (path) => {
   const o = browserOrigin(path)
-  return o === SIGNIN_ORIGIN ? WEB : o === HOME_ORIGIN ? HOME : PUBLIC.includes(path) ? ANY : BASE
+  return o === SIGNIN_ORIGIN ? WEB : o === HOME_ORIGIN ? HOME : PUBLIC.includes(path) || LOG_ARCHIVED.test(path) ? ANY : BASE
 }
 const json = (status, body, headers = ANY) => new Response(JSON.stringify(body), { status, headers })
 const page = (text, type) => new Response(text, { status: 200, headers: { ...PAGE_HEADERS, 'content-type': type } })
@@ -114,8 +131,9 @@ export const RETIRED = Object.freeze([
 ])
 /** Every route anyone's page may call (CORS `*`): the ones below, and the retired ones' 410. */
 const PUBLIC = Object.freeze([
+  LOG_ROUTES.checkpoint, LOG_ROUTES.info,
   '/v1/keys', '/v1/roster', '/v1/roster/challenge', '/v1/roster/setup/start', '/v1/roster/setup', '/v1/roster/request', '/v1/void',
-  '/v1/roster/reset/start', '/v1/roster/reset', '/v1/roster/reset/void', STATUS_ROUTE, ...RETIRED,
+  '/v1/roster/reset/start', '/v1/roster/reset', '/v1/roster/reset/void', '/v1/roster/delete/challenge', '/v1/roster/delete', STATUS_ROUTE, ...RETIRED,
 ])
 
 export default {
@@ -125,6 +143,7 @@ export default {
    * its own error page on id.bento.page without them (security's D3).
    */
   async fetch(req, env) {
+    devClock(env) // local development only (devclock.js)
     try {
       return await route(req, env)
     } catch (e) {
@@ -144,9 +163,10 @@ async function route(req, env) {
     const h = headersFor(url.pathname)
     if (h === BASE) return json(404, { error: 'not-found' }, BASE) // no route, no CORS
     const browser = browserOrigin(url.pathname) !== null
+    const log = url.pathname.startsWith(LOG_ROUTES.prefix)
     return new Response(null, {
       status: 204,
-      headers: { ...h, 'access-control-allow-methods': browser ? 'POST, OPTIONS' : 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' },
+      headers: { ...h, 'access-control-allow-methods': browser ? 'POST, OPTIONS' : log ? 'GET, OPTIONS' : 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' },
     })
   }
   const ip = req.headers.get('cf-connecting-ip') || '0.0.0.0'
@@ -161,7 +181,17 @@ async function route(req, env) {
     body,
   }
 
+  // SES's bounce and complaint events, from Amazon SNS (sns.js): no CORS, any method answered
+  if (p === SNS_PATH) {
+    return snsRoute(req, env, {
+      json: (status, b) => json(status, b, BASE),
+      stop: async (email, rec) => { const r = await call(await rosterStub(env, email), 'mailStop', rec); if (r.status !== 200) throw new Error('mail stop not stored') },
+    })
+  }
+
   if (p === STATUS_ROUTE && req.method === 'GET') return deviceStatus(env, ip, url, k)
+
+  if (p.startsWith(LOG_ROUTES.prefix)) return logRoute(req, env, p, ip)
 
   if (p === '/v1/keys' && req.method === 'GET') {
     return json(200, { keys: JSON.parse(env.DIR_PUBKEYS || '[]') })
@@ -189,8 +219,13 @@ async function route(req, env) {
   if (req.method !== 'POST') return json(404, { error: 'not-found' }, headersFor(p))
 
   if (browserOrigin(p) !== null) return browserRoute(req, env, ip, p, k)
+  // the incident lever (lever.js): a command signed by the maintainer's offline key; no CORS, in no public list
+  if (p === LEVER_ROUTE) return leverRoute(req, env, (status, b) => json(status, b, BASE))
   const b = await body(req)
   if (!b) return json(400, { error: 'bad-request' }, headersFor(p))
+  // local development only (devdrill.js): the lever drill's mail read-back, signed by the drill key; after the body is
+  // read, so every refusal is the unknown route's answer to the same body
+  if (p === DEV_ROUTE) return devRoute(b, req, env, (status, j) => json(status, j, headersFor(p)))
 
   // --- the passkey roster (option G) ---
   const origin = req.headers.get('origin') || ''
@@ -236,6 +271,8 @@ async function route(req, env) {
     if (!c) return json(400, { error: 'nonce' })
     const r = await call(await rosterStub(env, email), 'request', {
       ros: b.ros, credId: b.credId, assertion: b.assertion, reg: b.reg, rq: b.rq, nonce: c.nonce, issued: c.issued, os: origin,
+      // a consent key's request (consent.js): its key, its cns. and signature; any member's co-sign; an added consent key's own proof
+      signer: b.signer, cns: b.cns, sig: b.sig, cosign: b.cosign, newKey: b.newKey,
     })
     return json(r.status, r.body)
   }
@@ -276,28 +313,99 @@ async function route(req, env) {
   }
 
   if (p === '/v1/roster/reset/void') {
-    // a member stopping a reset with its passkey (G5): refused at the last step until the kernel defines what it signs
+    // a member stopping a reset with its passkey (G5): the kernel's vrs.<b64u(address)>.<reset hash>.<dirNonce>
     const email = normalize(b.email ?? '')
-    if (!email || typeof b.dirNonce !== 'string') return json(400, { error: 'invalid' })
+    if (!email || typeof b.text !== 'string' || b.text.length > 4096) return json(400, { error: 'invalid' })
     if (!(await ledger(env, ip, 'request'))) return json(429, { error: 'rate-limited' })
-    const c = await openChallenge(env.CHALLENGE_KEY, 'roster', await addressKey(email), b.dirNonce, Date.now())
+    const dirNonce = b.text.split('.')[3]
+    const c = await openChallenge(env.CHALLENGE_KEY, 'roster', await addressKey(email), dirNonce, Date.now())
     if (!c) return json(400, { error: 'nonce' })
-    const r = await call(await rosterStub(env, email), 'resetVoid', { credId: b.credId, assertion: b.assertion, nonce: c.nonce, issued: c.issued, os: origin })
+    const r = await call(await rosterStub(env, email), 'resetVoid', { text: b.text, dirNonce, credId: b.credId, assertion: b.assertion, nonce: c.nonce, issued: c.issued, os: origin })
+    return json(r.status, r.body)
+  }
+
+  if (p === '/v1/roster/delete/challenge') {
+    // a deletion request's challenge: its own audience, so no other request's challenge can carry one
+    const email = normalize(b.email ?? '')
+    if (!email) return json(400, { error: 'bad-address' })
+    if (!(await ledger(env, ip, 'challenge'))) return json(429, { error: 'rate-limited' })
+    return json(200, { challenge: await issueChallenge(env.CHALLENGE_KEY, DELETE_AUDIENCE, await addressKey(email), Date.now()) })
+  }
+
+  if (p === '/v1/roster/delete') {
+    // a member asks to delete the account (deletion.js): queued 72 hours, with a void link mailed to the address
+    const email = normalize(b.email ?? '')
+    if (!email || typeof b.text !== 'string') return json(400, { error: 'invalid' })
+    if (!(await ledger(env, ip, 'request'))) return json(429, { error: 'rate-limited' })
+    const dirNonce = b.text.split('.')[3]
+    const c = await openChallenge(env.CHALLENGE_KEY, DELETE_AUDIENCE, await addressKey(email), dirNonce, Date.now())
+    if (!c) return json(400, { error: 'nonce' })
+    const r = await call(await rosterStub(env, email), 'deleteRequest', {
+      text: b.text, credId: b.credId, assertion: b.assertion, signer: b.signer, sig: b.sig, cns: b.cns, rq: b.rq,
+      challenge: dirNonce, nonce: c.nonce, issued: c.issued, os: origin,
+    })
     return json(r.status, r.body)
   }
 
   return json(404, { error: 'not-found' }, headersFor(p))
 }
 
-export { Roster }
+/**
+ * How often the public log routes may reach the log object. That one object
+ * also takes every leaf, and every setup, request, ripening, deletion and
+ * lever record fails closed without it, so an anonymous GET must never be a
+ * way to keep it busy. Each answer is kept in the isolate for its own max-age
+ * (an archived checkpoint's too: it gains its cosignatures, and is signed again
+ * at the same size after an idle hour), and a read that is not kept costs the
+ * caller's per-IP logRead budget before the object is asked. Only
+ * finished answers are kept, never a call in flight: a request must not wait on
+ * another request's call, which ends if that caller goes away.
+ */
+export const LOG_READS = Object.freeze({ ttlMs: 60_000, max: 256 })
+const logReads = new WeakMap() // env -> Map(route key -> { until, b })
+
+/** The roster log's three GET routes (LOG_ROUTES); everything else under the prefix is 404. */
+async function logRoute(req, env, p, ip) {
+  const archived = LOG_ARCHIVED.exec(p)
+  if (req.method !== 'GET' || (p !== LOG_ROUTES.checkpoint && p !== LOG_ROUTES.info && !archived)) return json(404, { error: 'not-found' }, headersFor(p))
+  if (!env.ROSTER_LOG) return json(500, { error: 'log' })
+  const ask = archived ? { op: 'archived', size: Number(archived[1]) } : { op: p === LOG_ROUTES.info ? 'info' : 'checkpoint' }
+  let reads = logReads.get(env)
+  if (!reads) logReads.set(env, (reads = new Map()))
+  const key = archived ? `archived:${ask.size}` : ask.op, now = Date.now()
+  let hit = reads.get(key)
+  if (!hit || hit.until <= now) {
+    if (!(await ledger(env, ip, 'logRead'))) return json(429, { error: 'rate-limited' })
+    const r = await env.ROSTER_LOG.get(env.ROSTER_LOG.idFromName('log')).fetch('https://log/op', { method: 'POST', body: JSON.stringify(ask) })
+    if (r.status !== 200) return json(500, { error: 'log' }) // a failure is never kept
+    hit = { until: now + LOG_READS.ttlMs, b: await r.json() }
+    if (reads.size >= LOG_READS.max) reads.clear()
+    reads.set(key, hit)
+  }
+  const b = hit.b
+  if (ask.op === 'info') return json(200, b)
+  if (typeof b.note !== 'string') return json(404, { error: 'not-found' })
+  return new Response(b.note, { status: 200, headers: { ...ANY, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'max-age=60' } })
+}
+
+/** The sealed audience of a deletion request's challenge (challenge.js). */
+const DELETE_AUDIENCE = 'adel'
+
+export { Roster, ObIndex, RosterLog }
 
 // --- the per-IP ledger ----------------------------------------------------------------
 // Keys on HMAC(daySalt, ip); the salt is minted in storage per UTC day and
 // yesterday's is deleted with its counters, so no raw IP is ever stored and
-// one day's hashes cannot be linked to the next.
+// one day's hashes cannot be linked to the next. RETENTION: a day's salt and
+// counters are deleted a minute after that day ends (UTC). Minting a day's
+// salt only ever brings the alarm FORWARD (a later setAlarm would replace the
+// pending purge of the day before, and keep it a whole day longer), and each
+// purge re-arms for the newest day still held.
 
 const dayOf = (t) => new Date(t).toISOString().slice(0, 10)
 const hourOf = (t) => new Date(t).toISOString().slice(0, 13)
+/** When a day's salt and counters are deleted: a minute after the day ends (UTC). */
+const purgeAt = (day) => Date.parse(day) + DAY + 60_000
 
 export class Ledger {
   constructor(state) { this.state = state }
@@ -311,7 +419,7 @@ export class Ledger {
     if (!salt) {
       salt = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('')
       await s.put(`salt:${day}`, salt)
-      await s.setAlarm(Date.parse(day) + DAY + 60_000)
+      await this.schedule(purgeAt(day))
     }
     const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(salt), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
     const h = [...new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(String(ip))))].slice(0, 16).map((b) => b.toString(16).padStart(2, '0')).join('')
@@ -323,13 +431,22 @@ export class Ledger {
     return Response.json({ ok: true })
   }
 
+  /** Bring the alarm forward to `t` if it is set later or not at all; never push it back. */
+  async schedule(t) {
+    const at = await this.state.storage.getAlarm()
+    if (at === null || at === undefined || at > t) await this.state.storage.setAlarm(t)
+  }
+
   async alarm() {
     const today = dayOf(Date.now())
-    const dead = []
+    const dead = [], held = []
     for (const k of (await this.state.storage.list()).keys()) {
       const stamp = k.startsWith('salt:') ? k.slice(5) : k.split(':')[1]?.slice(0, 10)
       if (stamp && stamp < today) dead.push(k)
+      else if (k.startsWith('salt:')) held.push(stamp)
     }
     for (let i = 0; i < dead.length; i += 128) await this.state.storage.delete(dead.slice(i, i + 128))
+    // the days still held (today's): their purge, a minute after each ends
+    for (const day of held) await this.schedule(purgeAt(day))
   }
 }
