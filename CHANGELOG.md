@@ -16,6 +16,43 @@ pre-1.0.
   button beside Slideshow shows and hides them, and carries a dot when the
   slide in front of you has notes. Once you open or fold them, the editor
   remembers your choice.
+- **The People panel says who vouched for someone, where the app you opened
+  the file in can tell.** In an app that vouches for people (bento/home and
+  the native apps, as they gain bento/id), a collaborator whose key is
+  proven shows "✓ via id.bento.page", with "(passkey sign-in)", "new
+  account", "account changed on <date>" or "unconfirmed since <date>" where
+  they apply, and no ✓ at all for a sign-in that was revoked. If that app
+  cannot pass on everything it was told, the row says "couldn’t check"
+  instead of a ✓. Opened as a plain file or on bento.page, nothing changes.
+- **A show started partway through no longer flashes the first slide.**
+  Presenting from the current slide, or playing a slide's transition, showed
+  the deck's first slide for a moment before the right one. The show now opens
+  on the slide it starts from.
+- **Saved files never carry a raw NUL character.** Document text that holds one
+  (it can arrive through Replace from JSON or a shared session) is written into
+  the saved title and first-page preview as U+FFFD, the character a browser shows
+  for it anyway, so the file is still recognised as a genuine release. The
+  document itself keeps the character.
+- **In the People panel, a ✓ now comes from the person's own bento/id
+  identity, and the name beside it is their address.** A collaborator gets a
+  ✓ only for an identity they prove in this session, checked from the
+  certificates they carry; one who names an identity without proving it reads
+  "not verified". The name shown is the address the account was set up with,
+  never a label someone chose for a device. A ✓ says who someone is, not what
+  they may do: readers get one too, and it never adds a role or a remove
+  control; a role nobody has proven reads "(unconfirmed)" beside it. Your
+  own identity is offered only once you go live, once per file you open, and
+  only where the app you opened it in has bento/id; until you agree to use it
+  there, others read "couldn't check". Opened as a plain file or on
+  bento.page, nothing changes.
+- **The People panel says "account deleted" for your own deleted account.**
+  When the app you opened the file in has seen your bento/id account deleted,
+  your other devices in the session show "account deleted", with no ✓,
+  instead of "this sign-in was revoked". Other people's rows never show it.
+- **A live deck can join its session inside an app that allows it.** An
+  embedded view keeps a deck off the network. When the app showing it names
+  the one relay its deck may use, a live deck now joins its session there,
+  and nothing else is let through. Anywhere that names none, nothing changes.
 - **What you draw inside a frame goes into it.** A rectangle, ellipse, text
   box or frame drawn starting inside an auto-layout frame joins that frame
   and lines up with what is already there, whatever is selected; in nested
