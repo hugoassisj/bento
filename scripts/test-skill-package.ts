@@ -63,7 +63,7 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 // @ts-ignore: a plain module, no types
 import { buildSkillZip } from './skill-package.mjs'
-import { parseDoc, builtinLayouts, newDoc, readableInk, FONT_STACK } from '../slides/src/model.ts'
+import { parseDoc, builtinLayouts, newDoc, readableInk, FONT_STACK, syncLinkedChart } from '../slides/src/model.ts'
 import { MODEL_KEYS } from '../slides/src/modelkeys.generated.ts'
 import { expandDocWithStats, layoutRoles, LAYOUT_ALIASES } from '../slides/src/compact.ts'
 import { parseDocInputReport } from '../slides/src/compactload.ts'
@@ -378,12 +378,12 @@ for (const [alias, id] of Object.entries(LAYOUT_ALIASES)) ok(new RegExp(`\`${id}
 
 console.log('\nthe essentials table names real keys\n')
 const ess = tableRows(section(body, /^## 6\. Element essentials$/m))
-ok(same(ess.map((r) => ticks(r[0])[0]), Object.keys(MODEL_KEYS.element).filter((t) => t !== 'embed')), 'the table covers every element type but embed')
+ok(same(ess.map((r) => ticks(r[0])[0]), Object.keys(MODEL_KEYS.element)), 'the table covers every element type, embed included')
 for (const r of ess) {
   const type = ticks(r[0])[0] as keyof typeof MODEL_KEYS.element
   const keys = MODEL_KEYS.element[type] as readonly string[]
   const shapeKinds = unionOf(/export type ShapeKind = ([^\n]+)/)
-  const named = ticks(r[1]).filter((k) => !k.includes(':') && !k.startsWith('theme.') && !shapeKinds.includes(k) && !(type === 'shape' && (MODEL_KEYS.frameLayout as readonly string[]).includes(k)))
+  const named = ticks(r[1]).filter((k) => !/[:/<" ]/.test(k) && k !== 'web' && k !== 'true' && !k.startsWith('theme.') && !shapeKinds.includes(k) && !(type === 'shape' && (MODEL_KEYS.frameLayout as readonly string[]).includes(k)))
   const bad = named.filter((k) => !keys.includes(k))
   ok(!bad.length, `${type}: every key named is a ${type} key${bad.length ? ` (not: ${bad.join(', ')})` : ''}`)
   if (type === 'shape') ok(same(ticks(r[1]).filter((k) => shapeKinds.includes(k)), shapeKinds), 'shape: every shape kind is listed')
@@ -964,6 +964,27 @@ console.log('\ndrive.cjs: every entry of its report names the fix (round 2, chec
   ok(losses.some((l) => l.code === 'role-keys-replaced' && /`id`, `color`, `fx`/.test(l.message) && l.element === 'ltc-title'), 'the styled title is reported with the keys the slot replaced (id, color, fx)')
   ok(drive.roleLosses({ ...input, compact: undefined }, built(input)).length === 0, 'a full document places nothing by role, so nothing is reported')
   ok(/plus two of the script's own, read from the built slides: `role-element-removed` \(an element placed by `role` is not on the slide\) and `role-keys-replaced`/.test(flat(app)), 'app.md documents the report and both of the script\'s codes')
+}
+
+console.log('\nembed and table-linked charts (round 2, item 4)\n')
+{
+  const embedRow = ess.find((r) => ticks(r[0])[0] === 'embed')?.[1] ?? ''
+  const keysOf = (t: string) => MODEL_KEYS.element[t as keyof typeof MODEL_KEYS.element] as readonly string[]
+  const ownEmbed = keysOf('embed').filter((k) => Object.keys(MODEL_KEYS.element).every((t) => t === 'embed' || !keysOf(t).includes(k)))
+  ok(same(ticks(embedRow).filter((k) => keysOf('embed').includes(k)), ownEmbed), `SKILL.md's embed row names exactly the keys only an embed has (${show(ownEmbed)})`)
+  ok(/if \(el\.live !== true \|\| el\.app !== 'web'\) return false/.test(renderSrc) && /opts\.liveMedia && liveFrameAllowed\(el\)/.test(renderSrc) && /for a `web` page, `url` \(http\(s\)\) and `live` set to `true` lay a sandboxed live frame over the view in the show while online/.test(embedRow), 'a live frame needs app web, live true and an http(s) url, and only in the show, as the row says')
+  // source.tableId: the editor re-derives the chart from the table on the open slide when the document changes
+  ok(/source\?: \{ tableId: string \}/.test(modelSrc) && /store\.on\('doc', \(\) => this\.syncLinkedCharts\(\)\)/.test(editorSrc) && /const slide = this\.store\.slide\n\s+const linked = slide\.elements\.filter/.test(editorSrc) && /const tables = slide\.elements\.filter/.test(editorSrc), 'a linked chart follows a table on the open slide, on a document change, in the editor only')
+  ok(!/\.source\b/.test(renderSrc) && !/\bsource\b.*tableId/.test(presentSrc), 'the renderer and the show draw option as stored and never read source')
+  const tableEl = { id: 't', type: 'table', x: 0, y: 0, w: 400, h: 200, rotation: 0, opacity: 1, header: true, columns: [{ w: 1 }, { w: 1 }, { w: 1 }],
+    rows: [{ cells: [{ html: 'Year' }, { html: 'Rev' }, { html: 'Note' }] }, { cells: [{ html: '2024' }, { html: '1,200' }, { html: 'a' }] }, { cells: [{ html: '2025' }, { html: '1,900' }, { html: 'b' }] }] }
+  const chartEl = { id: 'c', type: 'chart', preset: 'bar', source: { tableId: 't' }, option: { color: ['#123456'], xAxis: { data: ['x', 'y'] }, series: [{ type: 'bar', data: [0, 0] }] } }
+  syncLinkedChart(chartEl as never, tableEl as never)
+  ok(JSON.stringify(chartEl.option.xAxis.data) === '["2024","2025"]' && JSON.stringify(chartEl.option.series[0].data) === '[1200,1900]' && chartEl.option.color[0] === '#123456', `the first column becomes the categories and the numeric column the series, the rest of option kept (${JSON.stringify(chartEl.option.series[0].data)})`)
+  const pie = { id: 'p', type: 'chart', preset: 'pie', source: { tableId: 't' }, option: { series: [{ type: 'pie', data: [] }] } }
+  syncLinkedChart(pie as never, tableEl as never)
+  ok(JSON.stringify(pie.option.series[0].data) === '[{"name":"2024","value":1200},{"name":"2025","value":1900}]', 'a pie series gets { name, value } items')
+  ok(/carries `"source": \{ "tableId": "<table id>" \}`/.test(flat(da)) && /The show and every other reader draw `option` as the file has it/.test(flat(da)) && /point `tableId` at the table on that slide \(or remove `source`\)/.test(flat(da)), 'data.md documents source.tableId, the stored option, and the copy rule')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

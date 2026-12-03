@@ -281,6 +281,7 @@ each type's own content and styling keys:
 | `code` | `content`, `grammarName`, `fontSize`, `color`, `align`, `valign`, `lineHeight`; no `fontFamily`, so `theme.codeFontFamily` applies |
 | `media` | `kind`, `src`, `poster`, `controls`, `autoplay`, `loop`, `muted` |
 | `svg` | `markup` or `asset` |
+| `embed` | `app` (the app that made it, or `web` for a page) and `view` (inline svg markup or an `asset:<key>`: the picture every viewer sees); optional `doc` (the source); for a `web` page, `url` (http(s)) and `live` set to `true` lay a sandboxed live frame over the view in the show while online |
 
 Text `html` keeps `b strong i em u s code br span a p div h1 h2 ul ol li` and
 strips every attribute except an `http(s)` `href` on `a`. A slide is `id`,

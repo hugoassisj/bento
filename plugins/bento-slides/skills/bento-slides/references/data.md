@@ -56,6 +56,17 @@ What charts-lite reads:
   in a table or text beside the chart.
 - Consecutive slides sharing a chart's id with `"transition": "morph"` tween
   its data.
+- **A chart linked to a table** carries `"source": { "tableId": "<table id>" }`.
+  The editor copies that table's values into `option`: the first column
+  becomes `xAxis.data` and each mostly numeric column after it one series'
+  `data`, in order (a pie series gets `{ "name", "value" }` items); the rest
+  of `option` stays. It does this only while the slide is open in the editor,
+  when the document changes, and only from a table on the same slide. The
+  show and every other reader draw `option` as the file has it. So write
+  `option` with the table's values, and when you copy a linked chart to
+  another slide, point `tableId` at the table on that slide (or remove
+  `source`): a link to a table that is not on the slide keeps the old
+  numbers.
 - `validate()`'s `chart-key-ignored` names an unknown key at the top level, on
   a series, an axis or the legend only. It passes some keys charts-lite does
   not draw (an axis `type`, a bar's `barWidth`, `legend.show`): the table
