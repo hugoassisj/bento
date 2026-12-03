@@ -474,23 +474,43 @@ saved full). In it, reuse what the deck defines instead of copying values:
 - name a palette slot or a token as the value — `"fill": "accent1"`,
   `"color": "tx1 -20%"`, `"background": "bg2"`, `"fill": "$color.card"`,
   `"radius": "$radius.md"` — and the literal and its `themeRefs` binding are
-  written together, so a later palette or token change moves the element;
+  written together, so a later palette or token change moves the element.
+  A slot may stand in an element's `fill`, `stroke` and `color` and a
+  slide's `background`; a `$token` there and in `radius`, `opacity`,
+  `fontSize`, `fontFamily`, `fontWeight`, `letterSpacing`, `lineHeight`,
+  `strokeWidth`, `shadow` and `blur`. Both also work inside a nested value:
+  the colours of a table's `style` (`"style": { …, "headerBg": "accent1",
+  "color": "tx1" }`; a `$token` also on its `radius`, font and padding), a
+  shadow's `color`, gradient stops, the layers of `fills` and `strokes`, a
+  `textStroke`. A table `style` is taken whole, so write all of its keys;
+- a table cell's own `color`/`bg`, a chart's `option` colours and the theme's
+  own `table` and `chartPalette` cannot be linked to the theme: a name there
+  is written as its literal, and `dropped` says so;
 - `{ "use": "<component id or name>", "x": …, "y": …, "over": { "<member>": { "html": "…" } } }`
-  places a copy of a component that follows its main;
+  places a copy of a component that follows its main. A value in `over` is
+  the copy's own: a literal there (`"over": { "bg": { "fill": "#CC0000" } }`)
+  stays that literal even where the main follows a slot or a token, and a
+  name there binds the copy to it;
 - `"like": "<slide id>"` starts a slide from an earlier one (background,
   transition, recurring furniture);
 - leave a text's `fontFamily` out and none is written, so it renders in
   `theme.fontFamily` (it used to be filled with the editor's system font
   stack); leave its `color` out on a theme-background slide and it is the
-  theme's text colour, bound to `tx1`, and a table's omitted `style` binds
-  its text, zebra and rules the same way; leave a shape's `fill` out and it
+  theme's text colour, bound to `tx1` (only where it reads at 4.5:1 on the
+  slide; a theme with no `color` gets one that reads on its background), and
+  a table's omitted `style` binds its text, zebra and rules the same way; leave a shape's `fill` out and it
   is the deck's accent (bound to `accent1`);
-- text on a card is bound for the slide background, not the card: on a card
-  whose fill does not follow the theme, colour the text yourself with the
-  card's paired token or slot.
+- an omitted text colour is chosen for the slide background, never for a
+  shape under the text: text on any filled shape (a card, a frame, a shape
+  on its default accent fill) needs a colour chosen for that fill — its
+  paired slot or token (`"color": "tx2"` on a `bg2` card), else a literal
+  that reads on it.
 
 A name that does not resolve is listed in the load report's `dropped`, with the
-names that exist. The repository's `AGENTS.md` has the full compact reference.
+names that exist, and the property takes its default. So is a bare word that
+is not a CSS colour (`"fill": "primary"`): it is never kept and painted black.
+A `themeRefs` entry written beside a literal it disagrees with is reported
+there too. The repository's `AGENTS.md` has the full compact reference.
 
 ## Layouts and `role`
 
