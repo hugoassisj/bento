@@ -149,9 +149,9 @@ try {
   ok(!JSON.stringify(r3?.findings ?? []).includes('missing-asset'), 'no picture reference is left dangling (no missing-asset finding)')
   ok(Array.isArray(r3?.findings) && r3.findings.every((f) => /^added-/.test(f.slide)) && r3.before?.stillThere > 10 && r3.before.gone === 0, `the starter's own findings are set apart: the ${r3?.findings?.length} listed are on the added slides, ${r3?.before?.stillThere} were already there`)
   const all = report(run(starter, '--all'))
-  ok((all?.findings ?? []).length === r3.before.stillThere + r3.findings.length, `--all lists every finding (${(all?.findings ?? []).length} = ${r3.before.stillThere} + ${r3.findings.length})`)
+  ok((all?.findings ?? []).length === (r3?.before?.stillThere ?? NaN) + (r3?.findings?.length ?? NaN), `--all lists every finding (${(all?.findings ?? []).length} = ${r3?.before?.stillThere} + ${r3?.findings?.length})`)
   const shownIds = savedStarter.slides.filter((sl) => !sl.stateOf && !sl.hidden).map((sl) => sl.id)
-  ok(JSON.stringify((r3?.pictures ?? []).map((p) => p.slide)) === JSON.stringify(shownIds) && r3.pictures[0].file === join('shots-starter', 'slide-01.png') && r3.pictures.every((p) => (savedStarter.slides[p.n - 1] ?? {}).id === p.slide), `pictures maps each file to its slide id and its number in the deck (${r3?.pictures?.length})`)
+  ok(JSON.stringify((r3?.pictures ?? []).map((p) => p.slide)) === JSON.stringify(shownIds) && r3?.pictures?.[0]?.file === join('shots-starter', 'slide-01.png') && (r3?.pictures ?? []).every((p) => (savedStarter.slides[p.n - 1] ?? {}).id === p.slide), `pictures maps each file to its slide id and its number in the deck (${r3?.pictures?.length})`)
   // an empty app's block has no assets, so nothing is handed on from its starter deck
   const fresh = join(dir, 'Fresh.bento.html')
   copyFileSync(shell, fresh)
