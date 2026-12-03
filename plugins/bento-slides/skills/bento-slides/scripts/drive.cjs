@@ -67,7 +67,7 @@ function dropFix(reason) {
 }
 
 // ---- what role placement lost, read from the result -------------------------
-const text = (h) => String(h == null ? '' : h).replace(/<[^>]*>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/[*_`~#>]|^\s*[-+] /gm, '').replace(/\s+/g, ' ').trim()
+const text = (h) => String(h == null ? '' : h).replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]*>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/[*_`~#>•]|^\s*[-+] /gm, '').replace(/\s+/g, ' ').trim()
 const same = (a, b) => String(JSON.stringify(a)).toLowerCase() === String(JSON.stringify(b)).toLowerCase()
 const flatEls = (els) => (Array.isArray(els) ? els.flatMap((e) => (Array.isArray(e) ? flatEls(e) : [e])) : [])
 const hasBox = (e) => ['x', 'y', 'w', 'h'].every((k) => typeof e[k] === 'number')

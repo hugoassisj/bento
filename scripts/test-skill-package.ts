@@ -963,6 +963,10 @@ console.log('\ndrive.cjs: every entry of its report names the fix (round 2, chec
   ok(losses.some((l) => l.code === 'role-element-removed' && l.path === '/slides/0/elements/1' && l.element === 'c1'), 'the chart placed by role is reported removed, at its own path')
   ok(losses.some((l) => l.code === 'role-keys-replaced' && /`id`, `color`, `fx`/.test(l.message) && l.element === 'ltc-title'), 'the styled title is reported with the keys the slot replaced (id, color, fx)')
   ok(drive.roleLosses({ ...input, compact: undefined }, built(input)).length === 0, 'a full document places nothing by role, so nothing is reported')
+  const mdIn = { format: 'bento/slides', compact: true, slides: [{ id: 'a', layout: 'two-col', elements: [{ role: 'title', html: 'Fish &amp; chips' },
+    { role: 'left', md: '- one point\n- see [the source](https://example.com)' }, { role: 'right', md: '**Bold** and `code`' }] }] }
+  const mdLoss = drive.roleLosses(mdIn, built(mdIn))
+  ok(mdLoss.length === 0, `text written as md (a list, a link, bold, code) or with entities is matched to what was built, so no loss is reported (${mdLoss.map((l) => l.message).join('; ')})`)
   ok(/plus two of the script's own, read from the built slides: `role-element-removed` \(an element placed by `role` is not on the slide\) and `role-keys-replaced`/.test(flat(app)), 'app.md documents the report and both of the script\'s codes')
 }
 
