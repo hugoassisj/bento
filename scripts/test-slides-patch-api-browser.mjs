@@ -298,6 +298,28 @@ try {
       ok(/\{color=tx2 \+4% \/a\}/.test(bind.line ?? ''), `the outline prints the mark (${(bind.line ?? '').slice(-24)})`)
       ok(bind.plain.committed && bind.after.themeRefs.color === 'tx2 +4%' && /^#/.test(bind.after.color) && (bind.plain.notes ?? []).some((x) => /opacity/.test(x)), `without " /a" the colour is the plain slot, and a note says the opacity went (${(bind.plain.notes ?? [])[0]})`)
       ok(await snap(page) === j0, 'all undone')
+
+      console.log('\nnotes are only said when true (real sanitizers)')
+      const nt = await page.evaluate(() => {
+        const b = window.bento
+        const once = (ops) => { const r = b.patch(ops); if (r.committed) b.undo(); return { committed: r.committed, notes: r.notes ?? [], loads: r.loads ?? [] } }
+        const clean = [
+          [{ op: 'edits', id: '1/sd-title', text: '- one\n  - sub\n- two' }],
+          [{ op: 'edits', id: '1/sd-title', text: 'a  b' }],
+          [{ op: 'edits', id: '1/sd-title', text: ' edge ' }],
+          [{ op: 'edits', id: '1/sd-title', text: 'a\tb' }],
+          [{ op: 'edits', id: '1/sd-title', text: 'one\r\ntwo' }],
+          [{ op: 'set', id: '1/sd-title', html: 'one<br/>two <B>three</B> &amp; <a href="https://example.com/?a=1&amp;b=2">four</a>' }],
+          [{ op: 'cells', id: '11/sd-table', row: 1, col: 1, text: '**Q1**  total' }],
+          [{ op: 'insert', slide: 2, type: 'svg', x: 0, y: 0, w: 10, h: 10, markup: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="5" height="5"/><circle cx="5" cy="5" r="2" fill="red"/></svg>' }],
+        ].map(once)
+        const dirty = once([{ op: 'set', id: '1/sd-title', html: 'hi <img src=x onerror="window.__pwn=7"> <font color="red">red</font>' }, { op: 'insert', slide: 2, type: 'svg', id: 'ns-art', x: 0, y: 0, w: 10, h: 10, markup: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><script>window.__pwn=8</script><rect width="5" height="5"/></svg>' }])
+        return { clean, dirty }
+      })
+      const noisy = nt.clean.filter((x) => !x.committed || x.notes.length || x.loads.some((u) => u !== 'example.com'))
+      ok(noisy.length === 0, `bullets, double and edge spaces, a tab, CRLF, html as stored, a cell and an svg with its xmlns: ${nt.clean.length} clean writes, no note and no load (${JSON.stringify(noisy).slice(0, 200)})`)
+      ok(nt.dirty.notes.some((x) => /1\/sd-title html: markup the format does not keep was removed/.test(x)) && nt.dirty.notes.some((x) => /2\/ns-art markup:/.test(x)) && nt.dirty.loads.length === 0, `markup that was removed is said, and a namespace is not a load (${JSON.stringify(nt.dirty)})`)
+      ok(await snap(page) === j0 && await page.evaluate(() => window.__pwn === undefined), 'undone, and nothing ran')
     }
     ok(errors.length === 0, `no page errors (${errors.slice(0, 2).join(' | ')})`)
     await ctx.close()

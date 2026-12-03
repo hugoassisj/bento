@@ -588,6 +588,35 @@ console.log('\npatch: no binding is dropped without a word')
   ok(fresh.skipped.length === 1 && /\/a/.test(fresh.skipped[0].reason) && fresh.skipped[0].i === 1, `" /a" on a size is refused; on a new element with no opacity of its own it is the plain slot (${fresh.skipped[0]?.reason})`)
 }
 
+console.log('\npatch: a note is only said when it is true')
+{
+  const d = starterDoc()
+  // what the browser's sanitizer does to clean markup: it re-serialises it
+  // (an NBSP as &nbsp;, a self-closed svg tag as a pair). That is not a removal.
+  const dom = { ...env.san, html: (h: string) => inline(h).replace(/ /g, '&nbsp;'), svg: (m: string) => m.replace(/<(\w+)([^>]*)\/>/g, '<$1$2></$1>').replace(/<script[\s\S]*?<\/script>/gi, '').replace(/\son\w+="[^"]*"/gi, '') }
+  const runDom = (ops: unknown) => rep(patchDoc(d, ops, {}, { ...env, san: dom }))
+  const quiet: Array<[string, Obj]> = [
+    ['bullets', { op: 'edits', id: '1/sd-title', text: '- one\n  - sub\n- two' }],
+    ['an NBSP', { op: 'edits', id: '1/sd-title', text: 'a b' }],
+    ['two spaces', { op: 'edits', id: '1/sd-title', text: 'a  b' }],
+    ['spaces at the edges', { op: 'edits', id: '1/sd-title', text: ' edge ' }],
+    ['a tab', { op: 'edits', id: '1/sd-title', text: 'a\tb' }],
+    ['bold and a link', { op: 'edits', id: '1/sd-title', text: '**bold** and [a link](https://example.com/x)' }],
+    ['html as stored', { op: 'set', id: '1/sd-title', html: 'one<BR>two <B>three</B>' }],
+    ['a clean svg', { op: 'insert', slide: 2, type: 'svg', x: 0, y: 0, w: 10, h: 10, markup: '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10"><rect width="5" height="5"/></svg>' }],
+  ]
+  const noisy = quiet.map(([n, op]) => [n, runDom([op])] as const).filter(([, R]) => !R.committed || (R.notes ?? []).length || (R.loads ?? []).some((u) => /w3\.org/.test(u))).map(([n, R]) => `${n}: ${JSON.stringify(R.notes ?? R.loads ?? R.skipped)}`)
+  ok(noisy.length === 0, `no "markup was removed" note and no w3.org load for ${quiet.length} clean writes: bullets, spaces, a tab, bold, html as stored, an svg with its xmlns (noted: ${noisy.join(' | ') || 'none'})`)
+  const loud = runDom([
+    { op: 'set', id: '1/sd-title', html: 'hi <img src=x onerror="x()"> <b onclick="y()">bold</b>' },
+    { op: 'insert', slide: 2, type: 'svg', id: 'art', x: 0, y: 0, w: 10, h: 10, markup: '<svg viewBox="0 0 10 10"><script>x()</script><rect width="5" height="5" onclick="y()"/><image href="https://tracker.example/p.gif"/></svg>' },
+  ])
+  ok((loud.notes ?? []).some((x) => /1\/sd-title html: markup the format does not keep was removed/.test(x)) && (loud.notes ?? []).some((x) => /2\/art markup: /.test(x)), `markup that really was removed is still said (${JSON.stringify(loud.notes)})`)
+  ok(JSON.stringify(loud.loads) === '["tracker.example/p.gif"]', `loads names the picture the svg fetches, and nothing else (${JSON.stringify(loud.loads)})`)
+  const ns = [...remoteUrls({ markup: '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink=\'http://www.w3.org/1999/xlink\'><a xlink:href="https://real.example/a"><image href="https://pic.example/b.png"/></a></svg>' })]
+  ok(ns.join() === 'real.example/a,pic.example/b.png', `a namespace is not a host the deck loads from; a link and a picture beside it are (${ns.join(', ')})`)
+}
+
 console.log('\nwhat it costs an agent (bytes / 4 ≈ tokens)')
 {
   const d = starterDoc()

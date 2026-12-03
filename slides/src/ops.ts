@@ -279,7 +279,7 @@ export interface OpsOutcome {
   /** text boxes written without a height — the browser measures them */
   autoHeight: ExpandStats['autoHeight']
   stacks: ExpandStats['stacks']
-  /** remote hosts the patch introduced (a picture the deck will now fetch) */
+  /** remote addresses the patch introduced: a picture the deck will now fetch, a link it now points to */
   loads: string[]
 }
 
@@ -917,19 +917,27 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
   return { slides: next, replies, notes, autoHeight, stacks, loads: [...loads] }
 }
 
-/** Clean the markup an element's patch wrote (only values that changed). */
+/** The elements and attributes of markup, its text aside. A sanitizer that
+ *  parses and writes markup back spells clean input its own way (an NBSP as
+ *  `&nbsp;`, `<br/>` as `<br>`, a self-closed svg tag as a pair): only a
+ *  change here is something REMOVED, and only that is worth a note. */
+const shape = (h: string) => (h.match(/<[^/!][^>]*>|<!/g) ?? []).map((t) => (/^<[\w:-]*/.exec(t)![0] + (t.match(/\s[\w:-]+(?=\s*=)/g) ?? []).join('')).toLowerCase()).join('')
+
+/** Clean the markup an element's patch wrote (only values that changed);
+ *  returns the fields that lost markup. */
 function clean(el: El, was: El | undefined, san: Sanitizers): string[] {
   const did: string[] = []
-  if (el.type === 'text' && str(el.html) && el.html !== was?.html) { const c = san.html(el.html); if (c !== el.html) { el.html = c; did.push('html') } }
+  const lost = (a: string, b: string, k: string) => { if (shape(a) !== shape(b) && !did.includes(k)) did.push(k); return b }
+  if (el.type === 'text' && str(el.html) && el.html !== was?.html) el.html = lost(el.html, san.html(el.html), 'html')
   if (el.type === 'table' && Array.isArray(el.rows)) {
     const wr = Array.isArray(was?.rows) ? (was!.rows as unknown as Obj[]) : []
     ;(el.rows as unknown as Obj[]).forEach((r, ri) => (Array.isArray(r.cells) ? (r.cells as Obj[]) : []).forEach((c, ci) => {
       const old = (wr[ri]?.cells as Obj[] | undefined)?.[ci]?.html
-      if (str(c.html) && c.html !== old) { const x = san.html(c.html); if (x !== c.html) { c.html = x; if (!did.includes('cells')) did.push('cells') } }
+      if (str(c.html) && c.html !== old) c.html = lost(c.html, san.html(c.html), 'cells')
     }))
   }
   if (el.type === 'svg') {
-    if (str(el.markup) && el.markup !== was?.markup) { const c = san.svg(el.markup); if (c !== el.markup) { el.markup = c; did.push('markup') } }
+    if (str(el.markup) && el.markup !== was?.markup) el.markup = lost(el.markup, san.svg(el.markup), 'markup')
     if (str(el.css) && el.css !== was?.css) { const c = san.svgCss(el.css); if (c !== el.css) { el.css = c; did.push('css') } }
   }
   if (el.link !== undefined && el.link !== was?.link && !(isWebUrl(el.link) || (str(el.link) && LINK_ID.test(el.link)))) { delete el.link; did.push('link') }
@@ -942,8 +950,9 @@ function clean(el: El, was: El | undefined, san: Sanitizers): string[] {
 export function remoteUrls(v: unknown, out = new Set<string>()): Set<string> {
   if (str(v)) {
     // anywhere in a string: a src, but also an <image href> inside svg
-    // markup, a css url(), a link inside text html
-    for (const m of v.matchAll(/https?:\/\/[^\s"'<>()\\]{1,2040}/gi)) {
+    // markup, a css url(), a link inside text html. A namespace (xmlns=…)
+    // is a name, not a place anything is loaded from.
+    for (const m of v.replace(/\sxmlns(:[\w-]+)?\s*=\s*("[^"]*"|'[^']*')/gi, '').matchAll(/https?:\/\/[^\s"'<>()\\]{1,2040}/gi)) {
       try { const u = new URL(m[0].replace(/&amp;/g, '&')); out.add(u.host + (u.pathname === '/' ? '' : u.pathname)) } catch { /* not a URL */ }
     }
   } else if (Array.isArray(v)) { for (const x of v) remoteUrls(x, out) }
@@ -984,7 +993,7 @@ export interface PatchReport {
   fixed: number
   /** what the patch did on its own: markup cleaned, a role placed in another slot */
   notes?: string[]
-  /** remote hosts the deck will now load from */
+  /** remote addresses the patch introduced (a picture the deck will now fetch, a link it now points to) */
   loads?: string[]
   /** the slide count, after */
   slides: number
