@@ -211,23 +211,36 @@ const sameRgb = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 1)
  * After a load that changed a theme colour, every place in the new document
  * still holding the old colour, in any notation and at any alpha:
  * chartPalette, theme.table, chart option colours and gradients, unbound
- * literals, colour tokens. Bound uses were recoloured by the app already.
+ * literals, colour tokens, the deck's layouts. A key bound by themeRefs was
+ * recoloured by the app, so it is skipped; an unbound copy is reported even
+ * when another slot now holds the old colour (a swap, an accent moved).
  */
 function staleColours(oldTheme, doc, drawings = {}) {
   const before = themeColours(oldTheme), after = themeColours(doc && doc.theme)
   const changed = Object.entries(before).map(([k, v]) => [k, v, typeof v === 'string' ? coloursIn(v)[0] : null, typeof after[k] === 'string' ? coloursIn(after[k])[0] : null])
     .filter(([, , o, n]) => o && n && !sameRgb(o.rgb, n.rgb))
-    // a colour the new theme still has, in any slot, is not stale: swapping light and dark moves colours between slots
-    .filter(([, , o]) => !Object.values(after).some((v) => typeof v === 'string' && coloursIn(v).some((c) => sameRgb(c.rgb, o.rgb))))
   if (!changed.length) return []
   const out = []
-  const hits = (text) => { const found = []; for (const c of coloursIn(text)) for (const [k, v, o] of changed) if (sameRgb(c.rgb, o.rgb)) found.push([k, v, c.text]); return found }
-  const look = (value, path, at) => {
+  // where the old colour lives in the new theme, if anywhere (an accent moved to accent2, a light and dark swap)
+  const nowIn = (rgb) => Object.entries(after).filter(([, v]) => typeof v === 'string' && coloursIn(v).some((c) => sameRgb(c.rgb, rgb))).map(([k]) => k)
+  const hits = (text) => { const found = []; for (const c of coloursIn(text)) for (const [k, v, o] of changed) if (sameRgb(c.rgb, o.rgb)) found.push([k, v, c.text, o.rgb]); return found }
+  // a key bound by themeRefs (the element's or the slide's) was recoloured by the app from its slot or token,
+  // whatever colour that is now: only unbound copies are stale. A ref on a key binds what lies under it too.
+  const isBound = (refs, path) => {
+    if (!refs || typeof refs !== 'object' || Array.isArray(refs)) return false
+    const dotted = path.replace(/\[(\d+)\]/g, '.$1')
+    return Object.keys(refs).some((k) => typeof refs[k] === 'string' && (dotted === k || dotted.startsWith(k + '.')))
+  }
+  const look = (value, path, at, refs) => {
+    if (isBound(refs, path)) return
     if (typeof value === 'string') {
-      for (const [k, v, as] of hits(value)) out.push({ severity: 'warning', code: 'stale-colour', ...at, path,
-        message: `${path} is still ${as}${as.toLowerCase() === v.toLowerCase() ? '' : ` (the colour of ${v})`}, the old theme ${k}; the theme now says ${after[k]}.` })
-    } else if (Array.isArray(value)) value.forEach((x, i) => look(x, `${path}[${i}]`, at))
-    else if (value && typeof value === 'object') for (const [k, x] of Object.entries(value)) if (k !== 'themeRefs') look(x, path ? `${path}.${k}` : k, at)
+      for (const [k, v, as, rgb] of hits(value)) {
+        const moved = nowIn(rgb)
+        out.push({ severity: 'warning', code: 'stale-colour', ...at, path,
+          message: `${path} is still ${as}${as.toLowerCase() === v.toLowerCase() ? '' : ` (the colour of ${v})`}, the old theme ${k}; the theme now says ${after[k]}${moved.length ? `, and ${moved.join(' and ')} now holds the old colour: if this copy is meant to follow ${moved.join(' or ')}, bind it there with themeRefs` : ''}.` })
+      }
+    } else if (Array.isArray(value)) value.forEach((x, i) => look(x, `${path}[${i}]`, at, refs))
+    else if (value && typeof value === 'object') for (const [k, x] of Object.entries(value)) if (k !== 'themeRefs') look(x, path ? `${path}.${k}` : k, at, refs)
   }
   const theme = (doc && doc.theme) || {}
   const { background, color, accent, palette, tokens, ...rest } = theme
@@ -242,9 +255,19 @@ function staleColours(oldTheme, doc, drawings = {}) {
     }
   }
   for (const s of (doc && doc.slides) || []) {
-    look(s.background, 'background', { slide: s.id })
-    for (const e of s.elements || []) { const { id, ...keys } = e; look(keys, '', { slide: s.id, element: id }) }
+    look(s.background, 'background', { slide: s.id }, s.themeRefs)
+    for (const e of s.elements || []) { const { id, ...keys } = e; look(keys, '', { slide: s.id, element: id }, e.themeRefs) }
   }
+  // the deck's own layouts: a slide made from one later takes its literals
+  ;((doc && doc.layouts) || []).forEach((l, li) => {
+    if (!l || typeof l !== 'object') return
+    look(l.background, `layouts[${li}].background`, {}, l.themeRefs && { [`layouts.${li}.background`]: l.themeRefs.background })
+    ;(Array.isArray(l.elements) ? l.elements : []).forEach((e, ei) => {
+      if (!e || typeof e !== 'object') return
+      const { id, ...keys } = e, at = `layouts[${li}].elements[${ei}]`
+      look(keys, at, { element: id }, e.themeRefs && Object.fromEntries(Object.entries(e.themeRefs).map(([k, v]) => [`${at.replace(/\[(\d+)\]/g, '.$1')}.${k}`, v])))
+    })
+  })
   // an svg drawing that paints in the old colour: often a logo meant to keep it, so only noted
   for (const [key, markup] of Object.entries(drawings)) {
     const found = hits(markup)

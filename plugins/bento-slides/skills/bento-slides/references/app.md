@@ -42,8 +42,13 @@ command sets `validate()`'s side margin (in 1280-wide units), and
     place still holding the old colour, compared by red, green and blue in
     any notation (`#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, `hsl()`)
     and at any alpha: `theme.chartPalette`, chart colours and gradient stops,
-    `theme.table`, colour tokens, unbound literals; an svg drawing that paints in it is
-    noted at `info`, since a logo may be meant to keep it). `counts` totals them by severity.
+    `theme.table`, colour tokens, unbound literals on slides and in the
+    deck's `layouts`. A key bound by `themeRefs` (the element's or the
+    slide's) is skipped, since the app recoloured it; an unbound copy is
+    reported even when another slot now holds the old colour (a light and
+    dark swap, an accent moved to `accent2`), and the message names that
+    slot. An svg drawing that paints in it is noted at `info`, since a logo
+    may be meant to keep it). `counts` totals them by severity.
   - After a load, `findings` lists only what the load added: the deck's own
     findings from before it are counted under `before` (`stillThere`,
     `gone`, `byCode`), matched by code, slide, element and path. `--all`

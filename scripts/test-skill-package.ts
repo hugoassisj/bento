@@ -1262,7 +1262,35 @@ console.log('\nstale-colour leaves a colour the theme still has (a light and dar
   const d = JSON.parse(JSON.stringify(st)); const { background, color } = d.theme; d.theme.background = color; d.theme.color = background
   const o = parseDoc(JSON.stringify(d))!; derive(o, deriveMemory(o))
   const found = drive.staleColours(st.theme, o)
-  ok(found.length === 0, `swapping the starter's background and color leaves no stale colour: both are still theme colours (${found.length})`)
+  ok(found.length === 0, `swapping the starter's background and color leaves no stale colour: every use of the two is bound and was recoloured (${found.length})`)
+}
+
+console.log('\nstale-colour skips only what themeRefs binds, never an unbound copy (FU-63 round 2, finding 1)\n')
+{
+  const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as { staleColours: (t: unknown, d: unknown) => Array<Record<string, any>> }
+  const el = (id: string, o: Record<string, unknown>) => ({ id, type: 'text', x: 96, y: 96, w: 400, h: 60, html: id, fontSize: 24, fontWeight: 400, color: '#111111', align: 'left', valign: 'top', lineHeight: 1.2, rotation: 0, opacity: 1, ...o })
+  // the review's first repro: a light and dark swap, a text box whose ink is an unbound literal
+  const light = { format: 'bento/slides', theme: { background: '#FFFFFF', color: '#111111', accent: '#E4572E', fontFamily: 'x' },
+    layouts: [{ id: 'L', name: 'L', background: '#FFFFFF', themeRefs: { background: 'bg1' }, transition: 'fade', notes: '', elements: [el('lt', { role: 'title' }), el('lb', { role: 'body', themeRefs: { color: 'tx1' } })] }],
+    slides: [{ id: 's', background: '#FFFFFF', themeRefs: { background: 'bg1' }, transition: 'none', notes: '', elements: [el('loose', {}), el('bound', { themeRefs: { color: 'tx1' } }), el('tint', { color: 'rgba(17,17,17,0.5)', themeRefs: { color: 'tx1 /a' } }),
+      { id: 'card', type: 'shape', shape: 'rect', x: 0, y: 0, w: 100, h: 100, fill: '#FFFFFF', stroke: 'none', strokeWidth: 0, radius: 0, rotation: 0, opacity: 1, shadow: { x: 0, y: 4, blur: 8, color: 'rgba(17,17,17,0.2)' }, themeRefs: { shadow: 'tx1' } }] }] }
+  const dark = JSON.parse(JSON.stringify(light)); dark.theme.background = '#111111'; dark.theme.color = '#FFFFFF'
+  const swapped = loadOpen(dark).doc
+  const sw = drive.staleColours(light.theme, swapped).map((f) => `${f.element ?? f.slide ?? ''}:${f.path}`).sort()
+  ok(sw.join(' ') === 'card:fill loose:color lt:layouts[0].elements[0].color', `after a swap the unbound #111111 text, the unbound white card and the layout's unbound title are reported; the bound text, the bound tint, the bound shadow and the bound slide and layout backgrounds are not (${sw.join(' ')})`)
+  const looseMsg = drive.staleColours(light.theme, swapped).find((f) => f.element === 'loose')?.message ?? ''
+  ok(/color is still #111111, the old theme color; the theme now says #FFFFFF, and background now holds the old colour/.test(looseMsg), `the message says the old colour moved to another slot (${looseMsg})`)
+  // the second repro: the accent changes to teal and the old coral becomes accent2; unbound coral copies stay reported
+  const CORAL = '#FF9E8A', TEAL = '#2A9D8F'
+  const deck = (accent: string, accent2?: string) => ({ format: 'bento/slides', theme: { background: '#FFFFFF', color: '#111111', accent, fontFamily: 'x', chartPalette: [CORAL, '#5E7699'], ...(accent2 ? { palette: { accent2 } } : {}) },
+    slides: [{ id: 's', background: '#FFFFFF', transition: 'none', notes: '', elements: [
+      { id: 'c', type: 'chart', x: 96, y: 96, w: 600, h: 400, rotation: 0, opacity: 1, preset: 'bar', option: { color: [CORAL], series: [{ type: 'bar', data: [1, 2], areaStyle: { color: { type: 'linear', colorStops: [{ offset: 0, color: 'rgba(255,158,138,0.35)' }] } } }] } },
+      el('loose', { color: CORAL }), el('bound', { color: CORAL, themeRefs: { color: 'accent1' } })] }] })
+  const moved = drive.staleColours(deck(CORAL).theme, loadOpen(deck(TEAL, CORAL)).doc)
+  const mv = moved.map((f) => `${f.element ?? ''}:${f.path}`).sort()
+  ok(mv.join(' ') === ':theme.chartPalette[0] c:option.color[0] c:option.series[0].areaStyle.color.colorStops[0].color loose:color', `an accent moved to accent2 leaves every unbound coral copy reported, the bound text not (${mv.join(' ')})`)
+  ok(/A key bound by `themeRefs` \(the element's or the slide's\) is skipped, since the app recoloured it; an unbound copy is reported even when another slot now holds the old colour \(a light and dark swap, an accent moved to `accent2`\)/.test(flat(app)) && /lists every unbound place that still holds an old theme colour, compared by its red, green and blue in any notation, as `stale-colour`, even when another slot now holds that colour/.test(flat(gotchas)), 'app.md and gotcha 1 say bound keys are skipped and unbound copies always reported')
+  ok(moved.every((f) => /palette\.accent2 now holds the old colour: if this copy is meant to follow palette\.accent2, bind it there with themeRefs/.test(f.message)), 'each says accent2 holds the old colour now and how to keep it on purpose')
 }
 
 console.log('\nthe review notes: fresh decks bind, layout-only frames, light and dark, one asset, path (FU-63 round 1)\n')
