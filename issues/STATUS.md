@@ -78,7 +78,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | FU-35 | fu-35-tidy-up-fits-and-settles | DS-10 | review | round 1 owed |
 | FU-36 | fu-36-load-report-advice-true | AI-12 | review | round 1 owed |
 | FU-38 | fu-38-compact-bindings-safe | AI-08 | ready | round 2 PASSED 2026-12-03 (AI-08 + FU-38 together, tip `2e3f551f`): [`reviews/FU-38-round-2.md`](reviews/FU-38-round-2.md). Seven small notes to settle before upstream; the table-colour fix must move to FU-42. Unblocks AI-09 and AI-09b (merge this tip into them). +4,743 B |
-| FU-39 | fu-39-replace-json-nothing-unseen | AI-14 | review | round 1 findings fixed 2026-12-03 (tip `10421fda`): summary covers order, title, size, theme, assets, fonts; tick visible at laptop height. Round 2 (final) owed. +8,908 B over main with AI-14. Commit message `bdc96aad` quotes the old "live session" phrase: squash when proposing |
+| FU-39 | fu-39-replace-json-nothing-unseen | AI-14 | rework | round 2 FAILED 2026-12-03 with four blocking findings: two existing rigs broken, keys reach the deck behind the dialog, summary untrue for component mains and bound values ([`reviews/FU-39-round-2.md`](reviews/FU-39-round-2.md)). One round left. +8,908 B |
 
 ## Verification on the new base (2026-12-02)
 
