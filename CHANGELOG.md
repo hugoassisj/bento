@@ -80,7 +80,9 @@ pre-1.0.
   the left one no longer swaps them, and a role the layout does not have no
   longer pushes one column's text into the other and drops the rest:
   everything written arrives once, in its place, and the load report says
-  where anything unusual went and which roles the layout has.
+  where anything unusual went and which roles the layout has. In the editor,
+  applying Two columns again to a slide whose empty left column was deleted
+  no longer moves the right column's text to the left.
 - **Four new layouts: Statistics, Big number, Timeline and Chart + figures.**
   They join the layout picker and use your theme's colours and font, with
   numbers and step names in your text colour so they stay readable on any

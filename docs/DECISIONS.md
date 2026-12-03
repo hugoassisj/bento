@@ -18403,3 +18403,21 @@ every built-in layout) and `scripts/test-slides-compact-layout-roles-browser.mjs
 
 Guarded by `scripts/test-slides-compact-layouts.ts` and
 `scripts/test-slides-compact-layout-roles-browser.mjs`.
+
+## 2026-12-03 — slides: a layout slot's own id is matched before any role
+
+- **`applyLayout` settles every id match first, then the role fallbacks.**
+  Slot by slot, an earlier slot's role fallback could take the donor that
+  carries a later slot's id: on Two columns a lone `right` (compact input,
+  which hands each slot's first element over under the slot's id) or a
+  right text whose left placeholder was deleted (the editor's Apply layout)
+  landed in the left column. The editor case is the same defect on `main`.
+- **Named content keeps its slot in compact input**: bodies are placed after
+  every named role and stack after what a slot already holds, wherever the
+  author wrote them (`[body, right, left]` keeps RIGHT in the right column
+  and stacks the body under it).
+
+Guarded by `scripts/test-slides-compact-layouts.ts` (a property over every
+order of `left`/`right` as text, missing or a chart, with 0–3 bodies) and
+`scripts/test-slides-compact-layout-roles-browser.mjs` (the editor case, by
+real input).

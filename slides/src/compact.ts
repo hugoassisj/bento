@@ -489,13 +489,13 @@ function layOut(layout: Slide, els: Obj[], raw: Obj[], slideId: string, si: numb
   })
   // Each `body` fills the next body slot nothing has claimed (on Two columns
   // the second body is the right column); more bodies than body slots stack
-  // into the last one, after what is already there.
+  // into the last one, AFTER what is already there, wherever the author wrote
+  // them: content named for a slot keeps it. (Named lists are already in the
+  // author's order, and bodies come in theirs.)
   for (const el of bodies) {
     const free = bodySlots.find((s) => fits(s, el) && !(named.get(s) ?? []).some((d) => fits(s, d)))
     push(named, free ?? (fits(bodySlots[bodySlots.length - 1], el) ? bodySlots[bodySlots.length - 1] : bodySlots[0]), el)
   }
-  // within a slot, the author's order
-  for (const list of named.values()) list.sort((a, b) => index.get(a)! - index.get(b)!)
   const firsts: Obj[] = []
   const rests = new Map<string, Obj[]>()
   for (const slotEl of layout.elements) {
