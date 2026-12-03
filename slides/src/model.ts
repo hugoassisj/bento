@@ -1494,7 +1494,8 @@ export function builtinLayouts(size?: { width: number; height: number }): Slide[
         flow('lst-row', { x: 120, y: 260, w: 1360, h: 440 }, { dir: 'row', gap: 64, pad: [0, 0, 0, 0], align: 'stretch' }),
         ...items(3, (i) => [
           flow(`lst-item${i}`, { x: 120 + (i - 1) * 475, y: 260, w: 411, h: 440 }, { dir: 'col', gap: 12, pad: [0, 0, 0, 0], align: 'stretch' }, { parentId: 'lst-row', sizing: { w: 'fill' } }),
-          tph(`lst-stat${i}`, 'Number', { x: 120 + (i - 1) * 475, y: 260, w: 411, h: 170 }, { fontSize: 112, fontWeight: 700, lineHeight: 1, valign: 'bottom', role: `stat${i}`, parentId: `lst-item${i}` }),
+          // 88 keeps a seven-character figure ("99.97%", "100,000") on one line in its 411 px column, in wide faces too
+          tph(`lst-stat${i}`, 'Number', { x: 120 + (i - 1) * 475, y: 260, w: 411, h: 170 }, { fontSize: 88, fontWeight: 700, lineHeight: 1, valign: 'bottom', role: `stat${i}`, parentId: `lst-item${i}` }),
           tph(`lst-label${i}`, 'What it counts', { x: 120 + (i - 1) * 475, y: 442, w: 411, h: 120 }, { fontSize: 26, lineHeight: 1.4, role: `label${i}`, parentId: `lst-item${i}` }),
         ]),
       ],

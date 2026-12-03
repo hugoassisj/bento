@@ -13,6 +13,8 @@
 // Apply layout (clicks) puts a slide's chart into the chart slot of Chart +
 // figures, applying Title + content after that keeps the chart, and two undos
 // take both back. Stats are drawn in the text colour, readable on the slide.
+// Last, the agent-deck fixture of the four layouts in the editor's own font:
+// every text inside its box, every number on one line.
 //
 // The network is closed: http(s) aborted, WebSockets answered by a closed mock.
 //
@@ -129,6 +131,28 @@ try {
   await p.evaluate(() => window.bento.undo()); await p.waitForTimeout(300)
   await p.evaluate(() => window.bento.undo()); await p.waitForTimeout(300)
   ok((await doc()).slides[3].elements.some((e) => e.id === 'mychart'), 'two undos put the slide back')
+
+  console.log('\nthe sample deck fits its slots, in the editor\'s own font\n')
+  // the agent-deck fixture of the four layouts, on a 1280×720 deck with no font
+  // of its own: every text is drawn inside its box, and a number is never
+  // broken across lines ("99.97%" in the statistics row used to wrap to
+  // "99.97" over "%" and climb out of its box)
+  const sample = readFileSync(fileURLToPath(new URL('./fixtures/agent-decks/stats-timeline.json', import.meta.url)), 'utf8')
+  await p.evaluate((j) => window.bento.loadDoc(j), sample); await p.waitForTimeout(600)
+  const sd = await doc()
+  for (let i = 0; i < sd.slides.length; i++) {
+    await thumb(i)
+    const boxes = await p.evaluate(() => [...document.querySelectorAll('.ed-stage-scale [data-el-id]')].filter((n) => n.textContent.trim() && n.querySelector('div')).map((n) => {
+      const box = n.getBoundingClientRect(), inner = n.querySelector('div').getBoundingClientRect()
+      const tops = new Set(), w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT)
+      let right = -Infinity
+      for (let t; (t = w.nextNode());) { if (!t.textContent.trim()) continue; const r = document.createRange(); r.selectNodeContents(t); for (const q of r.getClientRects()) { tops.add(Math.round(q.top)); right = Math.max(right, q.right) } }
+      return { id: n.dataset.elId, inside: inner.top >= box.top - 1 && inner.bottom <= box.bottom + 1 && right <= box.right + 1, lines: tops.size }
+    }))
+    const out = boxes.filter((b) => !b.inside).map((b) => b.id)
+    const broken = boxes.filter((b) => /stat\d|figure/.test(b.id) && b.lines > 1).map((b) => b.id)
+    ok(boxes.length > 0 && !out.length && !broken.length, `${sd.slides[i].id}: all ${boxes.length} texts inside their boxes, every number on one line${out.length ? ` (outside: ${out.join(', ')})` : ''}${broken.length ? ` (broken: ${broken.join(', ')})` : ''}`)
+  }
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } finally {
   await browser.close()
