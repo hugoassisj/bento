@@ -4,6 +4,8 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "{a}, {b}": "{a}, {b}",
+  "{a}; {b}": "{a}; {b}",
   "Pictures and other assets — {list}": "Immagini e altre risorse — {list}",
   "Fonts — {list}": "Caratteri — {list}",
   "added: {x}": "inserimenti: {x}",

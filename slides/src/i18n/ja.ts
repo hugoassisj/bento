@@ -4,6 +4,8 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "{a}, {b}": "{a}、{b}",
+  "{a}; {b}": "{a}／{b}",
   "Pictures and other assets — {list}": "画像などのアセット — {list}",
   "Fonts — {list}": "フォント — {list}",
   "added: {x}": "追加: {x}",

@@ -73,7 +73,10 @@
 //      Document properties); pictures and other assets on one line and fonts
 //      on one line, each part from the catalog, each list of families in its
 //      own isolate. Every sentence of the dialog keeps its catalog's register
-//      (tú, tu, Sie, vous, você).
+//      (tú, tu, Sie, vous, você). Lists use the catalog's separators: names
+//      set apart by 、 and the parts of a line by ／ (Japanese) or ； (Chinese),
+//      " ; " in French; the count of warnings uses the word each warning
+//      starts with (Spanish "Avisos" over "Aviso").
 //  15. No key reaches the deck behind a kernel dialog (FU-49). Tab reaches
 //      the report, a named region; ArrowDown/Up, PageDown/Up and Space scroll
 //      it (scrollTop and the first line's getBoundingClientRect) while the
@@ -872,6 +875,9 @@ try {
       await run(async () => {
         const cat = lang === 'en' ? {} : Object.values(await import(new URL(`../slides/src/i18n/${lang}.ts`, import.meta.url).href))[0]
         const say = (k) => { if (lang !== 'en' && !(k in cat)) throw new Error(`no "${k}" in ${lang}`); return cat[k] ?? k }
+        // the catalog's separators: between names in a list, between the parts of a line
+        const sep = (k) => say(k).slice(say(k).indexOf('{a}') + 3, say(k).indexOf('{b}'))
+        const comma = sep('{a}, {b}'), semi = sep('{a}; {b}')
         const lc = await browser.newContext({ viewport: { width: 1440, height: 900 } })
         await lc.addInitScript((lang) => { try { localStorage.setItem('bento-slideshow-started', '1'); localStorage.setItem('bento-offline', 'on'); localStorage.setItem('bento-lang', lang) } catch {} }, lang)
         await lc.route(/^https?:/, (r) => r.abort())
@@ -900,16 +906,23 @@ try {
         ok(!ids.some((id) => all.includes(id)), `${lang}: no slide is named by its id`)
         const line = (k) => s.lines.find((x) => shape(say(k)).test(x)) ?? ''
         const total = d0.slides.length
-        ok(line('Slides removed ({n}): {ids}') === fill(say('Slides removed ({n}): {ids}'), { n: 2, ids: [total - 2, total - 1].map((i) => slideName(d0, i, say)).join(', ') })
+        ok(line('Slides removed ({n}): {ids}') === fill(say('Slides removed ({n}): {ids}'), { n: 2, ids: [total - 2, total - 1].map((i) => slideName(d0, i, say)).join(comma) })
           && line('Slides moved ({n}): {ids}') === fill(say('Slides moved ({n}): {ids}'), { n: 1, ids: slideName(d0, 3, say) })
           && line('Slides added ({n}): {ids}') === fill(say('Slides added ({n}): {ids}'), { n: 1, ids: slideName(reply, reply.slides.length - 1, say) })
-          && line('Slides changed ({n}): {ids}') === fill(say('Slides changed ({n}): {ids}'), { n: 2, ids: [0, 1].map((i) => slideName(d0, i, say)).join(', ') }),
+          && line('Slides changed ({n}): {ids}') === fill(say('Slides changed ({n}): {ids}'), { n: 2, ids: [0, 1].map((i) => slideName(d0, i, say)).join(comma) }),
         `${lang}: removed, moved and changed slides are named as the deck numbers them, the new one as the reply does ("${line('Slides removed ({n}): {ids}')}" · "${line('Slides added ({n}): {ids}')}")`)
+        // Japanese and Chinese set the names of a list apart with 、, not with a comma
+        const cjk = { ja: ['、', '／'], 'zh-Hans': ['、', '；'], 'zh-Hant': ['、', '；'] }[lang]
+        if (cjk) {
+          const two = slideName(d0, total - 2, say) + '、' + slideName(d0, total - 1, say)
+          ok(comma === cjk[0] && semi === cjk[1] && line('Slides removed ({n}): {ids}').endsWith(two) && line('Fonts — {list}').includes(cjk[1]) && s.tick.includes(cjk[1]) && !s.lines.concat(s.tick).some((x) => /[,;] /.test(x.replace(/\(\d+\)/g, ''))),
+            `${lang}: names in a list are set apart by ${cjk[0]} and the parts of a line by ${cjk[1]}, never by ", " or "; " ("${line('Slides removed ({n}): {ids}')}" · "${s.tick}")`)
+        }
         // settings by the names the editor shows them under; assets and fonts each on one line
         const part = (k, x) => fill(say(k), { x })
         const fam0 = [...new Set(d0.fonts.map((f) => f.family))]
-        const assetsLine = fill(say('Pictures and other assets — {list}'), { list: [part('added: {x}', 1), part('changed: {x}', 1), part('removed: {x}', 1), part('still in use: {x}', 1)].join('; ') })
-        const fontsLine = fill(say('Fonts — {list}'), { list: [part('added: {x}', 'Rig Face'), part('changed: {x}', d0.fonts[0].family), part('removed: {x}', fam0.filter((f) => f !== d0.fonts[0].family).join(', ')), part('still in use: {x}', 1)].join('; ') })
+        const assetsLine = fill(say('Pictures and other assets — {list}'), { list: [part('added: {x}', 1), part('changed: {x}', 1), part('removed: {x}', 1), part('still in use: {x}', 1)].join(semi) })
+        const fontsLine = fill(say('Fonts — {list}'), { list: [part('added: {x}', 'Rig Face'), part('changed: {x}', d0.fonts[0].family), part('removed: {x}', fam0.filter((f) => f !== d0.fonts[0].family).join(comma)), part('still in use: {x}', 1)].join(semi) })
         ok(line('Theme settings changed ({n}): {ids}') === fill(say('Theme settings changed ({n}): {ids}'), { n: 1, ids: say('Code colors') })
           && line('Other deck settings changed ({n}): {ids}') === fill(say('Other deck settings changed ({n}): {ids}'), { n: 1, ids: say('Document properties') }),
         `${lang}: a theme setting and a deck setting by the names the editor shows ("${line('Theme settings changed ({n}): {ids}')}" · "${line('Other deck settings changed ({n}): {ids}')}")`)
@@ -930,7 +943,7 @@ try {
           ok(!off.length, `${lang}: every sentence of the dialog keeps the catalog’s register${off.length ? ' — not: ' + off.join(' | ') : ''}`)
         }
         const fontsAt = s.lines.indexOf(line('Fonts — {list}'))
-        ok(fontsAt >= 0 && JSON.stringify(s.isolated[fontsAt]) === JSON.stringify(['Rig Face', d0.fonts[0].family, fam0.filter((f) => f !== d0.fonts[0].family).join(', ')]), `${lang}: each list of families is set apart in its own isolate (${JSON.stringify(s.isolated[fontsAt])})`)
+        ok(fontsAt >= 0 && JSON.stringify(s.isolated[fontsAt]) === JSON.stringify(['Rig Face', d0.fonts[0].family, fam0.filter((f) => f !== d0.fonts[0].family).join(comma)]), `${lang}: each list of families is set apart in its own isolate (${JSON.stringify(s.isolated[fontsAt])})`)
         ok(line('Pictures and other assets — {list}') === assetsLine && line('Fonts — {list}') === fontsLine, `${lang}: assets on one line and fonts on one line, every part from the catalog ("${line('Pictures and other assets — {list}')}" · "${line('Fonts — {list}')}")`)
         if (lang === 'en') {
           ok(s.thumbs.length === total && s.thumbs[3] === '4' && line('Slides moved ({n}): {ids}').endsWith(': Slide ' + s.thumbs[3]) && line('Slides removed ({n}): {ids}').endsWith('Slide ' + s.thumbs[total - 1]), `the numbers are the ones on the thumbnails (moved: ${s.thumbs[3]}, last removed: ${s.thumbs[total - 1]} of ${total} slides)`)
@@ -939,10 +952,13 @@ try {
         const found = s.items.filter((x) => !x.startsWith('/'))
         const kinds = [say('Warning'), say('Error')]
         ok(found.length > 0 && found.every((x) => kinds.some((k) => x.startsWith(k + ': ') || x.startsWith(k + ' · '))) && !found.some((x) => /^(warning|error):/.test(x)), `${lang}: each of ${found.length} findings says what it is in this language ("${(found[0] ?? '').slice(0, 60)}…")`)
+        // the count of warnings and each warning listed under it use the one word ("Avisos: 3" over "Aviso: …")
+        const stem = say('Warning').toLowerCase().slice(0, 4)
+        ok(say('Warnings: {n}').toLowerCase().startsWith(stem) && line('Warnings: {n}').toLowerCase().startsWith(stem), `${lang}: the count of warnings uses the word each warning starts with ("${line('Warnings: {n}')}" · "${say('Warning')}")`)
         const placed = found.filter((x) => kinds.some((k) => x.startsWith(k + ' · ')))
         const names = reply.slides.map((_, i) => slideName(reply, i, say))
         ok(placed.length > 0 && placed.every((x) => names.some((nm) => x.includes(' · ' + nm + ': '))), `${lang}: and where it is, by the slide’s number in the reply`)
-        const list = [fill(say('{n} of {total} slides'), { n: 2, total }), fill(say('pictures or other assets still in use: {n}'), { n: 1 }), fill(say('fonts still in use: {n}'), { n: 1 })].join('; ')
+        const list = [fill(say('{n} of {total} slides'), { n: 2, total }), fill(say('pictures or other assets still in use: {n}'), { n: 1 }), fill(say('fonts still in use: {n}'), { n: 1 })].join(semi)
         ok(s.tick === fill(say('I understand, this removes: {list}'), { list }), `${lang}: the tick names all that goes ("${s.tick}")`)
         await q.click('[role=dialog] .ed-replace-confirm input')
         await q.waitForTimeout(150)

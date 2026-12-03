@@ -1691,9 +1691,20 @@ export class Editor {
         list.append(li)
         report.push('- ' + text)
       }
+      // The language's own separators: between the names of a list (、 in
+      // Japanese and Chinese), and between the parts of one line. Taken out
+      // of a catalog pair, so no name is ever put through t() (a name holding
+      // "{b}" would be filled in); English's own if a catalog lost the order.
+      const sepIn = (s: string, en: string) => {
+        const a = s.indexOf('\u0002'), b = s.indexOf('\u0003')
+        return a >= 0 && b > a ? s.slice(a + 1, b) : en
+      }
+      const comma = sepIn(t('{a}, {b}', { a: '\u0002', b: '\u0003' }), ', ')
+      const semi = sepIn(t('{a}; {b}', { a: '\u0002', b: '\u0003' }), '; ')
+      const nameList = (xs: string[], name = (x: string) => x) => [...xs.slice(0, 8).map(name), ...(xs.length > 8 ? ['…'] : [])].join(comma)
       // a line that ends in a list of names (theme keys, families, slides)
       const slidesLine = (line: (v: Record<string, string>) => string, xs: string[], err = false, name = (x: string) => x) => {
-        if (xs.length) say(line({ n: String(xs.length), ids: '\u0001' }), err, xs.slice(0, 8).map(name).join(', ') + (xs.length > 8 ? ', …' : ''))
+        if (xs.length) say(line({ n: String(xs.length), ids: '\u0001' }), err, nameList(xs, name))
       }
       // A slide is named the way the slide list and the pickers name it
       // ("Slide 4", with its name where it has one), never by its id: in
@@ -1756,13 +1767,13 @@ export class Editor {
       const parts = (added: string, changed: string, removed: string, used: number, gone: boolean) => [
         added && t('added: {x}', { x: added }), changed && t('changed: {x}', { x: changed }), removed && t('removed: {x}', { x: removed }),
         gone ? t('still in use: {x}', { x: String(used) }) : '',
-      ].filter(Boolean).join('; ')
+      ].filter(Boolean).join(semi)
       const count = (n: number) => n ? String(n) : ''
       if (assets.added || assets.changed || assets.removed) {
         say(t('Pictures and other assets — {list}', { list: parts(count(assets.added), count(assets.changed), count(assets.removed), assets.used, assets.removed > 0) }), assets.used > 0)
       }
       // a family list is names: each goes in its own isolate (say)
-      const fams = [fonts.added, fonts.changed, fonts.removed].filter((xs) => xs.length).map((xs) => xs.slice(0, 8).join(', ') + (xs.length > 8 ? ', …' : ''))
+      const fams = [fonts.added, fonts.changed, fonts.removed].filter((xs) => xs.length).map((xs) => nameList(xs))
       const mark = (xs: string[]) => xs.length ? '\u0001' : ''
       if (fams.length) say(t('Fonts — {list}', { list: parts(mark(fonts.added), mark(fonts.changed), mark(fonts.removed), fonts.used, fonts.removed.length > 0) }), fonts.used > 0, fams)
       slidesLine((v) => t('Other deck settings changed ({n}): {ids}', v), sum.other, false, otherLabel)
@@ -1783,7 +1794,7 @@ export class Editor {
         fonts.used ? t('fonts still in use: {n}', { n: String(fonts.used) }) : '',
       ].filter(Boolean)
       if (gone.length) {
-        tickText.textContent = t('I understand, this removes: {list}', { list: gone.join('; ') })
+        tickText.textContent = t('I understand, this removes: {list}', { list: gone.join(semi) })
         confirmRow.hidden = false
       }
       reviewed = ta.value

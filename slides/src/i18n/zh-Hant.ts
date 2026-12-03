@@ -4,6 +4,8 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "{a}, {b}": "{a}、{b}",
+  "{a}; {b}": "{a}；{b}",
   "Pictures and other assets — {list}": "圖片和其他素材 — {list}",
   "Fonts — {list}": "字型 — {list}",
   "added: {x}": "新增：{x}",

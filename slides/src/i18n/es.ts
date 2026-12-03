@@ -4,6 +4,8 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "{a}, {b}": "{a}, {b}",
+  "{a}; {b}": "{a}; {b}",
   "Pictures and other assets — {list}": "Imágenes y otros recursos — {list}",
   "Fonts — {list}": "Fuentes — {list}",
   "added: {x}": "adiciones: {x}",
@@ -45,7 +47,7 @@ export const es: Catalog = {
   "Slides changed ({n}): {ids}": "Diapositivas modificadas ({n}): {ids}",
   "Elements changed: {n}": "Elementos modificados: {n}",
   "Fields dropped: {n}": "Campos descartados: {n}",
-  "Warnings: {n}": "Advertencias: {n}",
+  "Warnings: {n}": "Avisos: {n}",
   "Apply changes": "Aplicar cambios",
   "Report copied": "Informe copiado",
   "View": "Vista",
