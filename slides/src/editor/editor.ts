@@ -10,7 +10,7 @@ import {
   applyChartPalette, applyLayout, builtinLayouts, defaultChart, defaultCode, defaultImage, defaultMedia, defaultShape, defaultTable, defaultText,
   instantiateLayout, isLightBg, layoutElementIds, newDocId, parseDoc, readableInk, syncLinkedChart, uid,
   paginates, inLinearFlow,
-  type ChartElement, type ShapeKind, type ShapeElement, type Slide, type SlideElement, type TableElement } from '../model'
+  type ChartElement, type ShapeKind, type ShapeElement, type Slide, type SlideElement, type BentoDoc, type TableElement } from '../model'
 import { THEME_CHOICES, setTheme, themeChoice } from '../../../kernel/src/theme.ts'
 import type { InPlaceOutcome } from '../update'
 import { APP_VERSION, applyUpdate, applyUpdateInPlace, autoCheckEnabled, canUpdateInPlace, checkForUpdates, compareVersions, offlineEnabled, sandboxed, setAutoCheck, setOffline } from '../update'
@@ -192,6 +192,16 @@ function menuLabel(label: string, desc: string, row: HTMLElement): HTMLSpanEleme
 
 /** Does a layout carry palette bindings (the theme-following built-ins do)? */
 const paletteBound = (ly: Slide): boolean => !!ly.themeRefs || ly.elements.some((e) => !!e.themeRefs)
+
+/** A layout as this deck draws it, for the picker's preview: a bound layout's
+ *  colours resolved against the deck's palette, as inserting it does (a dark
+ *  deck previews dark). A copy; the layout itself is not touched. */
+const inDeckColours = (ly: Slide, doc: BentoDoc): Slide => {
+  if (!paletteBound(ly)) return ly
+  const copy = JSON.parse(JSON.stringify(ly)) as Slide
+  resolveThemeRefs({ ...doc, slides: [copy], layouts: [] })
+  return copy
+}
 
 export class Editor {
   private canvas!: SlideCanvas
@@ -2296,7 +2306,7 @@ export class Editor {
       const grid = div('ed-layoutpick-grid')
       for (const ly of layouts) {
         const item = div('ed-layoutpick-item')
-        item.appendChild(renderThumbnail(ly, doc, 104))
+        item.appendChild(renderThumbnail(inDeckColours(ly, doc), doc, 104))
         const name = div('ed-layoutpick-name')
         name.textContent = ly.name ?? t('Untitled')
         item.appendChild(name)
@@ -2359,12 +2369,17 @@ export class Editor {
     this.store.commit(() => {
       const s = this.store.slide
       s.elements = applyLayout(s, layout, known)
+      // the background is the layout's now, binding and all: one the layout
+      // does not bind must not stay behind, or the next palette pass (at the
+      // latest the next open) paints the old slot back over it
       s.background = layout.background
-      if (paletteBound(layout)) {
-        const bg = layout.themeRefs?.background
-        if (bg) (s.themeRefs ??= {}).background = bg
-        resolveThemeRefs(this.store.doc)
+      const bg = layout.themeRefs?.background
+      if (bg) (s.themeRefs ??= {}).background = bg
+      else if (s.themeRefs && 'background' in s.themeRefs) {
+        delete s.themeRefs.background
+        if (!Object.keys(s.themeRefs).length) delete s.themeRefs
       }
+      if (paletteBound(layout)) resolveThemeRefs(this.store.doc)
     })
     this.store.select([])
   }

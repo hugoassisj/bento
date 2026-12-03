@@ -15,8 +15,15 @@
 // Apply layout (clicks) puts a slide's chart into the chart slot of Chart +
 // figures, applying Title + content after that keeps the chart, and two undos
 // take both back. Stats are drawn in the text colour, readable on the slide.
-// Last, the agent-deck fixture of the four layouts in the editor's own font:
-// every text inside its box, every number on one line.
+// Then the agent-deck fixture of the four layouts in the editor's own font:
+// every text inside its box, every number on one line; the same for realistic
+// figures ("€482,900", "1,234,567", "99.97%", "−12.5%") and two-line step
+// labels in the bundled faces and the common fallbacks, on light and dark
+// decks. A second stat1 stacks under the first, above its label. On a dark
+// deck the picker previews the four in the deck's colours; one real
+// double-click types into a slot inside their frames (and still only steps
+// into a frame holding plain text); and Apply layout from Statistics to Quote
+// leaves no stale bg1 binding, after save and reopen too.
 //
 // The network is closed: http(s) aborted, WebSockets answered by a closed mock.
 //
@@ -150,19 +157,141 @@ try {
   const sample = readFileSync(fileURLToPath(new URL('./fixtures/agent-decks/stats-timeline.json', import.meta.url)), 'utf8')
   await p.evaluate((j) => window.bento.loadDoc(j), sample); await p.waitForTimeout(600)
   const sd = await doc()
+  // every text box on the canvas: is its text inside the box, on how many lines
+  const boxesNow = () => p.evaluate(() => [...document.querySelectorAll('.ed-stage-scale [data-el-id]')].filter((n) => n.textContent.trim() && n.querySelector('div')).map((n) => {
+    const box = n.getBoundingClientRect(), inner = n.querySelector('div').getBoundingClientRect()
+    const tops = new Set(), w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT)
+    let right = -Infinity, left = Infinity
+    for (let t; (t = w.nextNode());) { if (!t.textContent.trim()) continue; const r = document.createRange(); r.selectNodeContents(t); for (const q of r.getClientRects()) { tops.add(Math.round(q.top)); right = Math.max(right, q.right); left = Math.min(left, q.left) } }
+    return { id: n.dataset.elId, text: n.textContent, inside: inner.top >= box.top - 1 && inner.bottom <= box.bottom + 1 && right <= box.right + 1 && left >= box.left - 1, lines: tops.size, top: box.top, bottom: box.bottom, left: box.left, right: box.right }
+  }))
   for (let i = 0; i < sd.slides.length; i++) {
     await thumb(i)
-    const boxes = await p.evaluate(() => [...document.querySelectorAll('.ed-stage-scale [data-el-id]')].filter((n) => n.textContent.trim() && n.querySelector('div')).map((n) => {
-      const box = n.getBoundingClientRect(), inner = n.querySelector('div').getBoundingClientRect()
-      const tops = new Set(), w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT)
-      let right = -Infinity
-      for (let t; (t = w.nextNode());) { if (!t.textContent.trim()) continue; const r = document.createRange(); r.selectNodeContents(t); for (const q of r.getClientRects()) { tops.add(Math.round(q.top)); right = Math.max(right, q.right) } }
-      return { id: n.dataset.elId, inside: inner.top >= box.top - 1 && inner.bottom <= box.bottom + 1 && right <= box.right + 1, lines: tops.size }
-    }))
+    const boxes = await boxesNow()
     const out = boxes.filter((b) => !b.inside).map((b) => b.id)
     const broken = boxes.filter((b) => /stat\d|figure/.test(b.id) && b.lines > 1).map((b) => b.id)
     ok(boxes.length > 0 && !out.length && !broken.length, `${sd.slides[i].id}: all ${boxes.length} texts inside their boxes, every number on one line${out.length ? ` (outside: ${out.join(', ')})` : ''}${broken.length ? ` (broken: ${broken.join(', ')})` : ''}`)
   }
+
+  console.log('\nrealistic figures fit, in the bundled faces and the common fallbacks\n')
+  // "€482,900" used to break into "€482,90" over "0" in the Statistics row,
+  // and a two-line Timeline label climbed 6–8 px out of its step box
+  const FACES = ['', "'Instrument Sans', sans-serif", 'Fraunces, serif', "'DejaVu Sans', sans-serif", "'Liberation Sans', Arial, sans-serif", 'Inter, sans-serif']
+  const chartOpt = { xAxis: { type: 'category', data: ['a', 'b'] }, yAxis: { type: 'value' }, series: [{ type: 'bar', data: [1, 2] }] }
+  const real = (face, dark) => ({
+    compact: true,
+    theme: { ...(face ? { fontFamily: face } : {}), ...(dark ? { background: '#0F1720', color: '#F5F7FA', accent: '#5CC8A0' } : {}) },
+    fonts: [{ family: 'Fraunces', asset: 'builtin:fraunces-900', weight: '900' }, { family: 'Instrument Sans', asset: 'builtin:instrument-sans', weight: '400 700' }],
+    slides: [
+      { id: 'money', layout: 'stats', elements: [{ role: 'title', html: 'Quarter' }, { role: 'stat1', html: '€482,900' }, { role: 'label1', html: 'revenue' }, { role: 'stat2', html: '1,234,567' }, { role: 'label2', html: 'downloads' }, { role: 'stat3', html: '99.97%' }, { role: 'label3', html: 'uptime' }] },
+      { id: 'down', layout: 'stats', elements: [{ role: 'title', html: 'Costs' }, { role: 'stat1', html: '−12.5%' }, { role: 'label1', html: 'cost per seat' }, { role: 'stat2', html: '$12.4M' }, { role: 'label2', html: 'saved' }, { role: 'stat3', html: '100,000' }, { role: 'label3', html: 'seats' }] },
+      { id: 'road', layout: 'timeline', elements: [{ role: 'title', html: 'Roadmap' }, { role: 'step1', html: 'Open beta for every team' }, { role: 'stepbody1', html: 'Everyone' }, { role: 'step2', html: 'Private beta in Europe' }, { role: 'stepbody2', html: 'Ten teams' }, { role: 'step3', html: 'Public launch' }, { role: 'stepbody3', html: 'Press' }, { role: 'step4', html: 'Q4' }, { role: 'stepbody4', html: 'Review' }] },
+      { id: 'cf', layout: 'chart-figures', elements: [{ role: 'title', html: 'Growth' }, { type: 'chart', role: 'chart', option: chartOpt }, { role: 'stat1', html: '€482,900' }, { role: 'label1', html: 'revenue' }, { role: 'stat2', html: '1,234,567' }, { role: 'label2', html: 'downloads' }, { role: 'stat3', html: '−12.5%' }, { role: 'label3', html: 'churn' }] },
+      { id: 'hero', layout: 'big-number', elements: [{ role: 'kicker', html: 'DOWNLOADS' }, { role: 'figure', html: '1,234,567' }, { role: 'caption', html: 'in the first year' }] },
+    ],
+  })
+  for (const [fi, face] of FACES.entries()) {
+    await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify(real(face, fi % 2 === 1)))
+    await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(500)
+    const rd = await doc()
+    const bad = []
+    let figures = 0, steps = 0
+    for (let i = 0; i < rd.slides.length; i++) {
+      await thumb(i)
+      for (const b of await boxesNow()) {
+        if (!b.inside) bad.push(`${rd.slides[i].id}/${b.id} "${b.text}" outside its box`)
+        if (/stat\d|figure/.test(b.id)) { figures++; if (b.lines !== 1) bad.push(`${rd.slides[i].id}/${b.id} "${b.text}" on ${b.lines} lines`) }
+        if (/ltl-step\d$/.test(b.id) && b.text.length > 15) { steps++; if (b.lines !== 2) bad.push(`${b.id} "${b.text}" on ${b.lines} lines (two expected)`) }
+      }
+    }
+    ok(figures === 10 && steps === 2 && !bad.length, `${face || 'the default font stack'} (${fi % 2 ? 'dark' : 'light'} deck): all ${figures} figures on one line and inside their boxes, both two-line step labels inside theirs${bad.length ? ' — ' + bad.join('; ') : ''}`)
+  }
+
+  console.log('\na second figure for one slot stacks inside its item\n')
+  await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify({ compact: true, slides: [{ id: 'two1', layout: 'chart-figures', elements: [
+    { role: 'title', html: 'T' }, { role: 'stat1', html: '1' }, { role: 'label1', html: 'L1' }, { role: 'stat1', html: '2' }, { role: 'stat2', html: 'S2' }, { role: 'label2', html: 'L2' }] }] }))
+  await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(500)
+  await thumb(0)
+  const [s1, s12, l1, it1] = [await rect('lcf-stat1'), await rect('lcf-stat1-2'), await rect('lcf-label1'), await rect('lcf-item1')]
+  const sb = async (id) => p.evaluate((id) => { const r = document.querySelector(`.ed-stage-scale [data-el-id="${id}"]`).getBoundingClientRect(); return { top: r.top, bottom: r.bottom } }, id)
+  const [y1, y12, yl1] = [await sb('lcf-stat1'), await sb('lcf-stat1-2'), await sb('lcf-label1')]
+  ok(s1?.text === '1' && s12?.text === '2' && l1?.text === 'L1' && y1.bottom <= y12.top + 1 && y12.bottom <= yl1.top + 1 && Math.abs(s12.x - it1.x) < 2, `"1", then "2", then "L1", top to bottom in the first item, none overlapping (tops ${Math.round(y1.top)}, ${Math.round(y12.top)}, ${Math.round(yl1.top)}; was 1 / L1 / 2)`)
+
+  console.log('\nthe picker previews and inserts in the deck\'s colours; one double-click types into a slot (real input)\n')
+  const DARK = { compact: true, theme: { background: '#101820', color: '#F5F7FA', accent: '#FF9E8A' }, slides: [{ id: 'first', layout: 'title', elements: [{ role: 'title', html: 'Dark deck' }] },
+    { id: 'framed', elements: [
+      { id: 'fr', type: 'shape', shape: 'rect', x: 100, y: 100, w: 500, h: 300, fill: 'transparent', layout: { dir: 'col', gap: 10, pad: [10, 10, 10, 10], align: 'stretch' } },
+      { id: 'plain', type: 'text', parentId: 'fr', x: 110, y: 110, w: 480, h: 80, html: 'Plain text in a frame' }] }] }
+  await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify(DARK)); await p.waitForTimeout(500)
+  await thumb(0)
+  await p.locator('.ed-sidebar .ed-add-slide').click(); await p.waitForTimeout(300)
+  const previews = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.ed-layoutpick-item')].map((it) => {
+    const surface = it.querySelector('.bento-thumb-surface > *')
+    const title = it.querySelector('[data-el-id$="-title"] .bento-text-inner, [data-el-id="lbn-figure"] .bento-text-inner')
+    return [it.querySelector('.ed-layoutpick-name').textContent, { bg: surface && getComputedStyle(surface).backgroundColor, ink: title && getComputedStyle(title).color }]
+  })))
+  const four = ['Statistics', 'Big number', 'Timeline', 'Chart + figures']
+  ok(four.every((n) => previews[n]?.bg === 'rgb(16, 24, 32)' && previews[n]?.ink === 'rgb(245, 247, 250)'), `on a dark deck the four previews are drawn in the deck's colours, as inserting gives (${four.map((n) => `${n}: ${previews[n]?.bg} / ${previews[n]?.ink}`).join('; ')})`)
+  await p.keyboard.press('Escape'); await p.mouse.click(5, 500); await p.waitForTimeout(200)
+  await p.locator('.ed-layoutpick').evaluate((n) => n.remove()).catch(() => {})
+  const editing = () => p.evaluate(() => !!document.querySelector('.ed-stage-scale [contenteditable="true"]'))
+  const dbl = async (id) => { const b = await p.locator(`.ed-stage-scale [data-el-id="${id}"]`).boundingBox(); await p.mouse.dblclick(b.x + Math.min(40, b.width / 2), b.y + b.height / 2); await p.waitForTimeout(250) }
+  const typed = {}
+  for (const [layoutName, slot, text] of [['Statistics', 'lst-stat1', '€482,900'], ['Timeline', 'ltl-step1', 'Private beta in Europe'], ['Big number', 'lbn-figure', '1,234,567'], ['Chart + figures', 'lcf-stat2', '−12.5%']]) {
+    await p.locator('.ed-sidebar .ed-add-slide').click(); await p.waitForTimeout(300)
+    await p.locator('.ed-layoutpick-item', { hasText: layoutName }).click(); await p.waitForTimeout(500)
+    await p.mouse.click(5, 500); await p.waitForTimeout(150) // nothing selected
+    const before = (await doc()).slides.at(-1) // inserted at the end
+    await dbl(slot)
+    const opened = await editing()
+    if (opened) { await p.keyboard.type(text); await p.keyboard.press('Escape'); await p.waitForTimeout(300) }
+    const d = await doc()
+    const sl = d.slides[d.slides.length - 1]
+    const el = sl.elements.find((e) => e.id === slot)
+    const b = (await boxesNow()).find((x) => x.id === slot)
+    typed[layoutName] = { opened, html: el?.html, b, h0: before.elements.find((e) => e.id === slot)?.h, h: el?.h }
+  }
+  ok(four.every((n) => typed[n].opened && typed[n].html), `one double-click opens a slot inside the frames of every new layout, and typing fills it (${four.map((n) => `${n}: ${typed[n].opened ? 'editing' : 'not editing'}, "${typed[n].html ?? ''}"`).join('; ')})`)
+  const tl1 = typed.Timeline
+  ok(tl1.html === 'Private beta in Europe' && tl1.b?.lines === 2 && tl1.b?.inside && tl1.h === tl1.h0, `a two-line label typed into a Timeline step fits the step box at the layout's own height (${tl1.b?.lines} lines, inside: ${tl1.b?.inside}, h ${tl1.h0} → ${tl1.h})`)
+  const st1 = typed.Statistics
+  ok(st1.html === '€482,900' && st1.b?.lines === 1 && st1.b?.inside, `"€482,900" typed into Statistics stays on one line, inside its box (${st1.b?.lines} lines)`)
+  // a frame's other content still steps in one level per double-click
+  await thumb(1)
+  await p.mouse.click(5, 500); await p.waitForTimeout(150)
+  const pb = await p.locator('.ed-stage-scale [data-el-id="plain"]').boundingBox()
+  await p.mouse.click(pb.x + 30, pb.y + pb.height / 2); await p.waitForTimeout(250)
+  const selFirst = await p.evaluate(() => window.bento.selection.join())
+  await dbl('plain')
+  const selAfter = await p.evaluate(() => window.bento.selection.join()), openedPlain = await editing()
+  ok(selFirst === 'fr' && selAfter === 'plain' && !openedPlain, `plain text in a frame: a click picks the frame, a double-click steps in to the text without opening it, as before (${selFirst} → ${selAfter}, editing: ${openedPlain})`)
+  await p.keyboard.press('Escape')
+
+  console.log('\nApply layout takes the background binding with the background\n')
+  // Statistics is bound to bg1; Quote is not, and leaves its white with no binding
+  await p.locator('.ed-sidebar .ed-add-slide').click(); await p.waitForTimeout(300)
+  await p.locator('.ed-layoutpick-item', { hasText: 'Statistics' }).click(); await p.waitForTimeout(500)
+  await p.mouse.click(5, 500); await p.waitForTimeout(150)
+  const nStats = (await doc()).slides.length - 1
+  ok((await doc()).slides[nStats].themeRefs?.background === 'bg1', 'a Statistics slide is bound to bg1')
+  if (!(await applyBtn.isVisible())) { await p.locator('.ed-props .ed-section', { hasText: /^Layout$/ }).first().click(); await p.waitForTimeout(250) }
+  await applyBtn.click(); await p.waitForTimeout(300)
+  await p.locator('.ed-layoutpick-item', { hasText: 'Quote' }).click(); await p.waitForTimeout(500)
+  const quote = (await doc()).slides[nStats]
+  const quoteBg = await p.evaluate(() => window.bento.doc.layouts?.find((l) => l.id === 'layout-quote')?.background ?? null)
+  ok(!quote.themeRefs?.background && quote.background.toUpperCase() === (quoteBg ?? '#FFFFFF').toUpperCase(), `Statistics → Quote: the slide takes Quote's background and no stale bg1 binding (${quote.background}, refs ${JSON.stringify(quote.themeRefs ?? {})})`)
+  const savedQ = join(scratch, 'quote.bento.html')
+  writeFileSync(savedQ, await p.evaluate(() => window.bento.serialize()))
+  const rq = await ctx.newPage()
+  await rq.goto('file://' + savedQ)
+  await rq.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-topbar'), null, { timeout: 30000 })
+  await rq.waitForTimeout(500)
+  const back = await rq.evaluate((i) => window.bento.doc.slides[i], nStats)
+  await rq.locator('.ed-sidebar .ed-thumb').nth(nStats).click(); await rq.waitForTimeout(300)
+  const drawn = await rq.evaluate(() => getComputedStyle(document.querySelector('.ed-stage-scale .bento-slide')).backgroundColor)
+  ok(back.background === quote.background && !back.themeRefs?.background && drawn === 'rgb(255, 255, 255)', `after save and reopen it is still ${back.background}, unbound, and drawn white (${drawn}; turned dark again before)`)
+  await rq.close()
+
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } finally {
   await browser.close()

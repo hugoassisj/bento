@@ -420,6 +420,10 @@ export class SlideCanvas {
     }, true)
 
     this.stage.addEventListener('dblclick', (ev) => {
+      // a layout's placeholder inside its frames opens in one double-click, as
+      // on any other layout (not one level of frame per double-click)
+      const slot = this.framedPlaceholderAt(ev.clientX, ev.clientY)
+      if (slot) { this.store.select([slot]); this.editElement(slot); return }
       if (this.enterFrameAt(ev.clientX, ev.clientY)) return
       // Look for TextElement, and then CodeElement
       const selectors = [
@@ -1063,6 +1067,28 @@ export class SlideCanvas {
     this.enteredFrame = sel[0]
     this.store.select([chain[i - 1]])
     return true
+  }
+
+  /** The layout placeholder under the pointer when the selection is a frame
+   *  that holds it, else null. Statistics, Timeline, Big number and Chart +
+   *  figures put their text slots in frames, and a click picks the outermost
+   *  frame: stepping in one level per double-click took three to reach a
+   *  number. A placeholder (a text that carries a layout prompt) is what a
+   *  double-click there means to open; any other content in a frame still
+   *  steps in one level at a time. */
+  private framedPlaceholderAt(clientX: number, clientY: number): string | null {
+    const hit = this.topElementAt(clientX, clientY)
+    const sel = this.store.selection
+    if (!hit || sel.length !== 1 || sel[0] === hit) return null
+    const byId = new Map(this.store.slide.elements.map((e) => [e.id, e]))
+    const el = byId.get(hit)
+    if (el?.type !== 'text' || !el.placeholder || el.locked) return null
+    const seen = new Set([hit])
+    for (let q = el.parentId; q && byId.has(q) && !seen.has(q); q = byId.get(q)?.parentId) {
+      if (q === sel[0]) return hit
+      seen.add(q)
+    }
+    return null
   }
 
   /** Grow a selection to whole groups: any member pulls in its groupId kin —
