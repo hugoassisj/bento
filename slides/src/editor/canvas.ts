@@ -13,7 +13,7 @@ import { estimatedFrames, fencedElements, splitFences, toggleCodeOnSelection, ty
 import { cssColor, renderSlide, sanitizeHtml } from '../render'
 import { autoformatAtCaret, autolinkAtCaret, clearAutoformat, markdownToHtml, stripMarkerEscapes, undoAutoformat } from './markdown'
 import { enterInEmptyNested, itemToLine, shiftLines } from './typedlist'
-import { inList, shiftList, shiftListHtml, undoIndent } from './listindent'
+import { inList, shiftList, shiftListHtml, touchesGlyphs, undoIndent } from './listindent'
 import { bulletsToLists } from './bullets'
 import { clipboardToHtml } from './paste'
 import { freshGroups } from './clipboard'
@@ -2275,8 +2275,9 @@ export class SlideCanvas {
         const range = sel?.rangeCount ? sel.getRangeAt(0) : null
         if (!range) return
         const dir = ev.shiftKey ? -1 : 1
-        if (!(range.collapsed && inList(inner, range)) && shiftLines(inner, dir)) return
-        if (inList(inner, range) && !shiftList(inner, range, dir, true) && dir < 0) itemToLine(inner)
+        if (range.collapsed ? inList(inner, range) : touchesGlyphs(inner, range)) {
+          if (!shiftList(inner, range, dir, true) && dir < 0) itemToLine(inner)
+        } else shiftLines(inner, dir)
         return
       }
       // ` on a selection wraps each selected line as code (on code: unwraps);

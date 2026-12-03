@@ -15,7 +15,7 @@
  * null and keep the glyph path in markdown.ts, which commit still converts
  * (bullets.ts), as it does pasted text and decks saved before this.
  */
-import { indentItem, nodeAtPath, offsetOf, outdentItem, placeAt, pointAt, rememberStep, shiftList, touchesGlyphs } from './listindent.ts'
+import { indentItem, nodeAtPath, offsetOf, outdentItem, placeAt, pointAt, rememberStep, shiftList, spotsOf, touchesGlyphs } from './listindent.ts'
 
 const BLOCK = new Set(['DIV', 'P', 'UL', 'OL', 'LI', 'H1', 'H2', 'H3', 'PRE', 'TABLE'])
 const isZw = (n: Node) => n.nodeType === Node.TEXT_NODE && /^[​]*$/.test((n as Text).data)
@@ -183,16 +183,15 @@ function dissolveIfBlank(el: HTMLElement) {
 }
 
 /** A <br> inside an inline wrapper (bold, a span, a link) still ends the
- *  line, so the wrapper is split there: `<b>One<br>Two</b>` becomes
- *  `<b>One</b><br><b>Two</b>`, which looks the same and lets each line move
- *  on its own. Text nodes are moved, never remade, so a selection in them
- *  holds. */
+ *  line, so every wrapper on n's line that holds one is split there:
+ *  `<b>One<br>Two</b>` becomes `<b>One</b><br><b>Two</b>`, which looks the
+ *  same and lets each line move on its own. Text nodes are moved, never
+ *  remade, so a selection in them holds. */
 function liftBreaks(root: HTMLElement, n: Node) {
   const host = hostOf(root, n)
-  const top = topIn(host, n)
-  if (!(top instanceof HTMLElement)) return
-  for (const br of [...top.querySelectorAll('br')]) {
-    if (hostOf(root, br) !== host) continue
+  for (;;) {
+    const br = lineAt(root, n).nodes.flatMap((c) => (c instanceof HTMLElement ? [...c.querySelectorAll('br')] : [])).find((b) => hostOf(root, b) === host)
+    if (!br) return
     let wrap = br.parentNode as HTMLElement
     while (wrap !== host) {
       const up = wrap.parentNode as HTMLElement
@@ -347,27 +346,6 @@ function restore(root: HTMLElement, pins: Pin[], offsets: number[], backward: bo
   if (!sel || !a || !b) { placeAt(root, offsets[0]); return }
   if (backward) sel.setBaseAndExtent(b.node, b.off, a.node, a.off)
   else sel.setBaseAndExtent(a.node, a.off, b.node, b.off)
-}
-
-/** The selection as child-index paths from root, for an exact ⌘Z; null when
- *  the box would not parse back to the same nodes (adjacent text nodes, say),
- *  and ⌘Z then falls back to text offsets. */
-function spotsOf(root: HTMLElement, before: string, sel: Selection): { anchor: number[]; focus: number[] } | null {
-  const path = (n: Node | null, off: number): number[] | null => {
-    const out = [off]
-    for (; n && n !== root; n = n.parentNode) out.unshift(indexIn(n))
-    return n === root ? out : null
-  }
-  const anchor = path(sel.anchorNode, sel.anchorOffset)
-  const focus = path(sel.focusNode, sel.focusOffset)
-  if (!anchor || !focus) return null
-  const copy = document.createElement('div')
-  copy.innerHTML = before
-  const same = (p: number[], n: Node) => {
-    const m = nodeAtPath(copy, p)
-    return !!m && m.nodeType === n.nodeType && m.nodeName === n.nodeName && (m.textContent ?? '') === (n.textContent ?? '')
-  }
-  return same(anchor, sel.anchorNode!) && same(focus, sel.focusNode!) ? { anchor, focus } : null
 }
 
 /** A selection boundary as a point in a text node, for telling which

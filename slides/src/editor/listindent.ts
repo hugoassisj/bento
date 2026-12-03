@@ -153,6 +153,7 @@ export function shiftList(root: HTMLElement, range: Range, dir: 1 | -1, keepCare
   const sel = document.getSelection()
   const a = sel && sel.rangeCount ? { node: sel.anchorNode!, off: sel.anchorOffset, focus: sel.focusNode!, foff: sel.focusOffset } : null
   const caret = a && root.contains(a.node) ? offsetOf(root, a.node, a.off) : 0
+  const spots = keepCaret && sel ? spotsOf(root, before, sel) : null
   let moved = false
   if (items.length) {
     // indent in document order (each joins the list its predecessor opened);
@@ -176,9 +177,30 @@ export function shiftList(root: HTMLElement, range: Range, dir: 1 | -1, keepCare
   if (keepCaret && a && sel) {
     // the moved text nodes are the same nodes, only re-parented
     try { sel.setBaseAndExtent(a.node, a.off, a.focus, a.foff) } catch { placeAt(root, caret) }
-    last = { root, before, after: root.innerHTML, caret }
+    last = { root, before, after: root.innerHTML, caret, spots }
   }
   return true
+}
+
+/** The selection as child-index paths from root, for an exact ⌘Z; null when
+ *  the box would not parse back to the same nodes (adjacent text nodes, say),
+ *  and ⌘Z then falls back to text offsets. */
+export function spotsOf(root: HTMLElement, before: string, sel: Selection): { anchor: number[]; focus: number[] } | null {
+  const path = (n: Node | null, off: number): number[] | null => {
+    const out = [off]
+    for (; n && n !== root; n = n.parentNode) out.unshift(Array.prototype.indexOf.call(n.parentNode?.childNodes ?? [], n))
+    return n === root ? out : null
+  }
+  const anchor = path(sel.anchorNode, sel.anchorOffset)
+  const focus = path(sel.focusNode, sel.focusOffset)
+  if (!anchor || !focus) return null
+  const copy = document.createElement('div')
+  copy.innerHTML = before
+  const same = (p: number[], n: Node) => {
+    const m = nodeAtPath(copy, p)
+    return !!m && m.nodeType === n.nodeType && m.nodeName === n.nodeName && (m.textContent ?? '') === (n.textContent ?? '')
+  }
+  return same(anchor, sel.anchorNode!) && same(focus, sel.focusNode!) ? { anchor, focus } : null
 }
 
 /** Let ⌘Z take back a list step made elsewhere (Tab on a plain line or on a
