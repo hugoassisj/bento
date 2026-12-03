@@ -64,8 +64,11 @@ pre-1.0.
   moved, and whatever else differs in the deck (title, slide size, theme,
   pictures and other assets, fonts, other settings), with the fields that
   were dropped and any warnings listed underneath and Copy report to paste
-  them back to the chatbot. "Nothing in the deck would change" appears only
-  when that is true. Nothing changes until you press Apply changes with that
+  them back to the chatbot. The summary describes the deck as it will be:
+  the slides that follow a changed component or theme colour are counted,
+  and a value its theme binding would put back is not listed. Theme and
+  other settings carry the names the editor shows them under. "Nothing in
+  the deck would change" appears only when that is true. Nothing changes until you press Apply changes with that
   summary in front of you. A reply that would remove slides, or pictures,
   assets or fonts the remaining slides still use, says how many and asks you
   to tick a confirmation first; the tick and the buttons stay on screen on a
@@ -74,9 +77,11 @@ pre-1.0.
   (or you undo something), the dialog says the deck changed and Apply reviews
   again first, so their slide is counted and needs your confirmation before
   it could be removed. A finger or a mouse button put down before the summary
-  appeared does not apply it when lifted. ⌘Z still undoes the whole
-  replacement in one step, and the deck keeps its own identity and live
-  collaboration.
+  appeared does not apply it when lifted. While this dialog (or Compress
+  pictures, or Export slides as images) is open, the arrow keys and Page
+  Down scroll it and no editor shortcut reaches the slides behind it. ⌘Z
+  still undoes the whole replacement in one step, and the deck keeps its own
+  identity and live collaboration.
 
 ## [1.3.0] — 2026-11-22
 

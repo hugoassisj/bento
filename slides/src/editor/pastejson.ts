@@ -192,7 +192,7 @@ interface DocLike {
   layouts?: SlideLike[]
   title?: string
   size?: { width: number; height: number }
-  theme?: object
+  theme?: { palette?: object }
   assets?: Record<string, string>
   fonts?: { family: string }[]
 }
@@ -227,7 +227,8 @@ export interface ReplaceSummary {
   title: string | null
   /** 'W×H → W×H', when the slide size differs */
   size: string
-  /** the theme's settings that differ, by key */
+  /** the theme's settings that differ, by key; a palette slot as
+   *  `palette.<slot>` (a person edits the slots one by one) */
   theme: string[]
   /** `assets` by key; `used`: removed ones the new deck still refers to */
   assets: { added: number; removed: number; changed: number; used: number }
@@ -303,7 +304,10 @@ export function summarizeReplace(live: DocLike, next: DocLike): ReplaceSummary {
   if ((live.title ?? '') !== (next.title ?? '')) sum.title = next.title ?? ''
   const px = (z?: { width: number; height: number }) => z ? z.width + '×' + z.height : '?'
   if (!same(live.size, next.size)) sum.size = px(live.size) + ' → ' + px(next.size)
-  sum.theme = differ(live.theme, next.theme)
+  sum.theme = differ(live.theme, next.theme).flatMap((k) => {
+    const slots = k === 'palette' ? differ(live.theme?.palette, next.theme?.palette) : []
+    return slots.length ? slots.map((x) => 'palette.' + x) : [k]
+  })
   const la = live.assets ?? {}
   const na = next.assets ?? {}
   const refs = referencedAssetKeys(next as unknown as Parameters<typeof referencedAssetKeys>[0])

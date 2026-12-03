@@ -25,7 +25,7 @@ import { derive, deriveMemory, type DeriveMemory } from '../derive'
 import { TokensPane } from './tokenspane'
 import { SlideCanvas } from './canvas'
 import { PropsPanel } from './panels'
-import { fitTabNames, iconTab, ownsArrows, slidingPill, tabBarNeed } from './inspector/controls'
+import { fitTabNames, iconTab, ownsArrows, slidingPill, slotLabel, tabBarNeed } from './inspector/controls'
 import { openCtxMenu, type CtxItem } from './ctxmenu'
 import { mountNotesPane } from './notespane'
 import { mountHints } from './hints'
@@ -90,6 +90,40 @@ const MODAL = '.ed-about-overlay, .bkd-overlay, .ed-gate-overlay, .ed-ctxmenu, .
 /** A kernel dialog's scrim (kernel/src/ui/dialog.ts createDialog). While one
  *  is open every key is the dialog's: see wireKeyboard. */
 const KERNEL_DIALOG = '.bkd-overlay'
+
+/** A theme setting as the editor names it, for the Replace from JSON
+ *  summary: the three base colours and the palette slots as the colour
+ *  pickers call them, the rest by their panel's name. A key this shell
+ *  does not know is shown as it is. */
+function themeLabel(key: string): string {
+  if (key.startsWith('palette.')) return slotLabel(key.slice(8))
+  switch (key) {
+    case 'background': return slotLabel('bg1')
+    case 'color': return slotLabel('tx1')
+    case 'accent': return slotLabel('accent1')
+    case 'palette': return t('Colors')
+    case 'fontFamily': return t('Body font')
+    case 'headingFamily': return t('Heading font')
+    case 'codeFontFamily': return t('Code font')
+    case 'chartPalette': return t('Chart colors')
+    case 'table': return t('Table style')
+    case 'codePalette': return t('Code colors')
+    case 'tokens': return t('Tokens')
+    default: return key
+  }
+}
+
+/** Another document key, likewise (the deck's own; a key this shell does
+ *  not know is shown as it is). */
+function otherLabel(key: string): string {
+  switch (key) {
+    case 'present': return t('Slideshow')
+    case 'meta': return t('Document properties')
+    case 'layouts': return t('Slide layouts')
+    case 'comments': return t('Comments')
+    default: return key
+  }
+}
 
 const SAVE_NOTICE_KEY = 'bento-save-notice'
 
@@ -1636,14 +1670,18 @@ export class Editor {
     const runReview = () => {
       status.replaceChildren()
       delete status.dataset.busy
-      // `ids`: names (slides, keys, families), set apart so a right-to-left line cannot reorder them
-      const say = (text: string, err = false, ids?: string) => {
+      // `ids`: names (slides, keys, families), each in place of a \u0001 in
+      // the text, set apart so a right-to-left line cannot reorder them
+      const say = (text: string, err = false, ids: string | string[] = []) => {
         const d = div(err ? 'ed-replace-err' : '')
-        const [a, b = ''] = text.split('\u0001')
-        d.append(a)
-        if (ids !== undefined) { const i = document.createElement('bdi'); i.textContent = ids; d.append(i, b) }
+        const names = typeof ids === 'string' ? [ids] : ids
+        let plain = ''
+        text.split('\u0001').forEach((part, i) => {
+          if (i > 0) { const b = document.createElement('bdi'); b.textContent = names[i - 1] ?? ''; d.append(b); plain += names[i - 1] ?? '' }
+          d.append(part); plain += part
+        })
         status.append(d)
-        report.push(a + (ids ?? '') + b)
+        report.push(plain)
       }
       const item = (text: string) => {
         const li = document.createElement('li')
@@ -1652,8 +1690,8 @@ export class Editor {
         report.push('- ' + text)
       }
       // a line that ends in a list of names (theme keys, families, slides)
-      const slidesLine = (line: (v: Record<string, string>) => string, xs: string[], err = false, name = (x: string) => x, more: Record<string, string> = {}) => {
-        if (xs.length) say(line({ n: String(xs.length), ids: '\u0001', ...more }), err, xs.slice(0, 8).map(name).join(', ') + (xs.length > 8 ? ', …' : ''))
+      const slidesLine = (line: (v: Record<string, string>) => string, xs: string[], err = false, name = (x: string) => x) => {
+        if (xs.length) say(line({ n: String(xs.length), ids: '\u0001' }), err, xs.slice(0, 8).map(name).join(', ') + (xs.length > 8 ? ', …' : ''))
       }
       // A slide is named the way the slide list and the pickers name it
       // ("Slide 4", with its name where it has one), never by its id: in
@@ -1705,15 +1743,24 @@ export class Editor {
       // would change" below is only ever shown when that is the whole truth
       if (sum.title !== null) say(t('Deck title changed to: {ids}', { ids: '\u0001' }), false, sum.title.slice(0, 80))
       if (sum.size) say(t('Slide size changed: {ids}', { ids: '\u0001' }), false, sum.size)
-      slidesLine((v) => t('Theme settings changed ({n}): {ids}', v), sum.theme)
+      // settings by the names the editor shows them under, not the model's keys
+      slidesLine((v) => t('Theme settings changed ({n}): {ids}', v), sum.theme, false, themeLabel)
+      // assets, then fonts, each on one line: what was added, changed and
+      // removed, and how many of the removed the deck still uses
       const { assets, fonts } = sum
-      if (assets.added) say(t('Pictures and other assets added: {n}', { n: String(assets.added) }))
-      if (assets.changed) say(t('Pictures and other assets replaced: {n}', { n: String(assets.changed) }))
-      if (assets.removed) say(t('Pictures and other assets removed: {n} ({used} still in use)', { n: String(assets.removed), used: String(assets.used) }), assets.used > 0)
-      slidesLine((v) => t('Fonts added ({n}): {ids}', v), fonts.added)
-      slidesLine((v) => t('Fonts changed ({n}): {ids}', v), fonts.changed)
-      slidesLine((v) => t('Fonts removed ({n}, {used} still in use): {ids}', v), fonts.removed, fonts.used > 0, undefined, { used: String(fonts.used) })
-      slidesLine((v) => t('Other deck settings changed ({n}): {ids}', v), sum.other)
+      const parts = (added: string, changed: string, removed: string, used: number, gone: boolean) => [
+        added && t('added: {x}', { x: added }), changed && t('changed: {x}', { x: changed }), removed && t('removed: {x}', { x: removed }),
+        gone ? t('still in use: {x}', { x: String(used) }) : '',
+      ].filter(Boolean).join('; ')
+      const count = (n: number) => n ? String(n) : ''
+      if (assets.added || assets.changed || assets.removed) {
+        say(t('Pictures and other assets — {list}', { list: parts(count(assets.added), count(assets.changed), count(assets.removed), assets.used, assets.removed > 0) }), assets.used > 0)
+      }
+      // a family list is names: each goes in its own isolate (say)
+      const fams = [fonts.added, fonts.changed, fonts.removed].filter((xs) => xs.length).map((xs) => xs.slice(0, 8).join(', ') + (xs.length > 8 ? ', …' : ''))
+      const mark = (xs: string[]) => xs.length ? '\u0001' : ''
+      if (fams.length) say(t('Fonts — {list}', { list: parts(mark(fonts.added), mark(fonts.changed), mark(fonts.removed), fonts.used, fonts.removed.length > 0) }), fonts.used > 0, fams)
+      slidesLine((v) => t('Other deck settings changed ({n}): {ids}', v), sum.other, false, otherLabel)
       if (sum.none) say(t('Nothing in the deck would change'))
       say(t('Fields dropped: {n}', { n: String(r.dropped.length) }))
       say(t('Warnings: {n}', { n: String(r.findings.counts.warning + r.findings.counts.error) }))

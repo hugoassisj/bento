@@ -6,8 +6,8 @@
 //
 // WHAT THIS PROVES (editor.ts openReplaceJson, editor/pastejson.ts):
 //   1. The dialog is a real dialog (kernel createDialog): role, a sentence of
-//      instructions, focus in the text box; Escape closes it and focus goes
-//      back where it was.
+//      instructions that is the text box's description, focus in the text
+//      box; Escape closes it and focus goes back where it was.
 //   2. The six replies of the audit: a fenced reply, prose then a fence and a
 //      trailing comma are reviewed, each with its repair named; a reply cut
 //      off at 60%, a syntax error (line and column), {"hello": "world"} and
@@ -43,9 +43,10 @@
 //      slides in another order, changes the theme's colours, deletes the
 //      assets, changes the slide size, removes the fonts or changes the title
 //      is never summarised as changing nothing: each says what it does, then
-//      applies exactly that, and one undo restores the deck. The slides bound
-//      to the theme's colours follow them, and are named: exactly the slides
-//      applying changes. Assets or fonts
+//      applies exactly that, and one undo restores the deck. Theme settings
+//      are named as the editor names them (Background, Text, Accent 2,
+//      Tokens), and the slides bound to the theme's colours follow them and
+//      are named: exactly the slides applying changes. Assets or fonts
 //      the deck that is left still uses need the same tick as removed slides
 //      (the starter's svg textures, an embedded picture, the theme's faces);
 //      removing a picture together with the element that showed it does not.
@@ -67,6 +68,10 @@
 //      tick, the kind and place of each finding and the toast after applying
 //      come from that language's catalog, and the toast points at undo, not
 //      at the console. (The finding's own sentence stays the validator's.)
+//      A theme and a deck setting by the names the editor shows (Code colors,
+//      Document properties); pictures and other assets on one line and fonts
+//      on one line, each part from the catalog, each list of families in its
+//      own isolate.
 //  15. No key reaches the deck behind a kernel dialog (FU-49). Tab reaches
 //      the report, a named region; ArrowDown/Up, PageDown/Up and Space scroll
 //      it (scrollTop and the first line's getBoundingClientRect) while the
@@ -216,8 +221,11 @@ try {
     await openDialog()
     const d = await p.evaluate(() => {
       const dlg = document.querySelector('[role=dialog]')
-      return { modal: dlg?.getAttribute('aria-modal'), title: dlg?.querySelector('#' + dlg.getAttribute('aria-labelledby'))?.textContent, text: dlg?.textContent ?? '', focus: document.activeElement?.tagName }
+      const ta = dlg?.querySelector('textarea')
+      return { modal: dlg?.getAttribute('aria-modal'), title: dlg?.querySelector('#' + dlg.getAttribute('aria-labelledby'))?.textContent, text: dlg?.textContent ?? '', focus: document.activeElement?.tagName,
+        described: document.getElementById(ta?.getAttribute('aria-describedby') ?? '')?.textContent ?? '' }
     })
+    ok(/chatbot/.test(d.described) && /nothing changes until/.test(d.described), 'the instructions are the text box’s description (aria-describedby)')
     ok(d.modal === 'true' && d.title === 'Replace from JSON', `role=dialog, aria-modal, labelled by its title (${d.title})`)
     ok(/chatbot/.test(d.text) && /nothing changes until/.test(d.text), 'one sentence of instructions above the text box')
     ok(d.focus === 'TEXTAREA', `focus is in the text box (${d.focus})`)
@@ -654,10 +662,11 @@ try {
     const rows = [
       ['the slides in reverse order', (d) => { d.slides.reverse() }, new RegExp(`^Slides moved to another place \\(${total - 1}\\): `), null, (now) => now.slides.map((x) => x.id).join() === d0.slides.map((x) => x.id).reverse().join()],
       // the slides bound to those colours follow them: listed, exactly (below)
-      ['the theme’s colours changed', (d) => { d.theme.background = '#ff00ff'; d.theme.color = '#00ff00' }, /^Theme settings changed \(2\): background, color$/, null, (now) => now.theme.background === '#ff00ff' && now.theme.color === '#00ff00', true],
-      ['the assets deleted', (d) => { delete d.assets }, new RegExp(`^Pictures and other assets removed: ${na} \\(${na} still in use\\)$`), new RegExp(`this removes: pictures or other assets still in use: ${na}$`), (now) => !Object.keys(now.assets ?? {}).length],
+      ['the theme’s colours changed', (d) => { d.theme.background = '#ff00ff'; d.theme.color = '#00ff00' }, /^Theme settings changed \(2\): Background, Text$/, null, (now) => now.theme.background === '#ff00ff' && now.theme.color === '#00ff00', true],
+      ['a palette slot and the tokens changed', (d) => { d.theme.palette = { ...d.theme.palette, accent2: '#00aa00' }; delete d.theme.tokens }, /^Theme settings changed \(2\): (Accent 2, Tokens|Tokens, Accent 2)$/, null, (now) => now.theme.palette.accent2 === '#00aa00' && !now.theme.tokens, true],
+      ['the assets deleted', (d) => { delete d.assets }, new RegExp(`^Pictures and other assets — removed: ${na}; still in use: ${na}$`), new RegExp(`this removes: pictures or other assets still in use: ${na}$`), (now) => !Object.keys(now.assets ?? {}).length],
       ['the slide size set to 720×1280', (d) => { d.size = { width: 720, height: 1280 } }, /^Slide size changed: 1280×720 → 720×1280$/, null, (now) => now.size.width === 720 && now.size.height === 1280],
-      ['the fonts removed', (d) => { delete d.fonts }, new RegExp(`^Fonts removed \\(${families.length}, ${families.length} still in use\\): ${esc(families.join(', '))}$`), new RegExp(`this removes: fonts still in use: ${families.length}$`), (now) => !(now.fonts ?? []).length],
+      ['the fonts removed', (d) => { delete d.fonts }, new RegExp(`^Fonts — removed: ${esc(families.join(', '))}; still in use: ${families.length}$`), new RegExp(`this removes: fonts still in use: ${families.length}$`), (now) => !(now.fonts ?? []).length],
       ['the title changed', (d) => { d.title = 'Another title' }, /^Deck title changed to: Another title$/, null, (now) => now.title === 'Another title'],
     ]
     ok(na > 0 && families.length > 0, `the starter deck carries assets (${na}) and fonts (${families.join(', ')})`)
@@ -689,7 +698,7 @@ try {
       const d = JSON.parse(start)
       d.slides = d.slides.slice(0, total - 2).reverse(); delete d.assets; delete d.fonts; d.title = 'Combined'; d.meta = { author: 'Someone' }
       const s = await review(d)
-      const want = [/^Slides removed \(2\)/, /^Slides moved to another place/, /^Deck title changed to: Combined$/, /^Pictures and other assets removed: /, /^Fonts removed/, /^Other deck settings changed \(1\): meta$/]
+      const want = [/^Slides removed \(2\)/, /^Slides moved to another place/, /^Deck title changed to: Combined$/, /^Pictures and other assets — removed: /, /^Fonts — removed: /, /^Other deck settings changed \(1\): Document properties$/]
       ok(want.every((re) => s.lines.some((x) => re.test(x))), `a reply that does all of it: every difference has its line (${s.lines.length} lines)`)
       ok(s.tick && s.disabled && new RegExp(`this removes: 2 of ${total} slides; pictures or other assets still in use: \\d+; fonts still in use: ${families.length}$`).test(s.tickText), `one tick names everything that goes ("${s.tickText}")`)
       await w.keyboard.press('Escape'); await w.waitForTimeout(100)
@@ -715,14 +724,14 @@ try {
       ok(live.assets?.photo === PNG && live.slides[0].elements.some((e) => e.src === 'asset:photo'), 'the picture and its bytes are in the deck')
       const bytesOnly = JSON.parse(JSON.stringify(live)); delete bytesOnly.assets.photo
       let s = await review(bytesOnly)
-      ok(s.lines.some((x) => /^Pictures and other assets removed: 1 \(1 still in use\)$/.test(x)) && !s.lines.some((x) => nothing.test(x)), 'the picture’s bytes removed, its element kept: 1 removed, 1 still in use')
+      ok(s.lines.some((x) => /^Pictures and other assets — removed: 1; still in use: 1$/.test(x)) && !s.lines.some((x) => nothing.test(x)), 'the picture’s bytes removed, its element kept: 1 removed, 1 still in use')
       ok(s.tick && s.disabled && /this removes: pictures or other assets still in use: 1$/.test(s.tickText), `and it needs the tick ("${s.tickText}")`)
       await press()
       ok((JSON.parse(await json())).assets?.photo === PNG && await isOpen(), 'without the tick the picture stays')
       await w.keyboard.press('Escape'); await w.waitForTimeout(100)
       const both = JSON.parse(JSON.stringify(live)); delete both.assets.photo; both.slides[0].elements = both.slides[0].elements.filter((e) => e.id !== 'rig-photo')
       s = await review(both)
-      ok(s.lines.some((x) => /^Pictures and other assets removed: 1 \(0 still in use\)$/.test(x)) && s.lines.some((x) => /^Slides changed \(1\)/.test(x)) && !s.tick && !s.disabled, 'the picture removed together with its element: 1 removed, 0 in use, the slide counted as changed, no tick')
+      ok(s.lines.some((x) => /^Pictures and other assets — removed: 1; still in use: 0$/.test(x)) && s.lines.some((x) => /^Slides changed \(1\)/.test(x)) && !s.tick && !s.disabled, 'the picture removed together with its element: 1 removed, 0 in use, the slide counted as changed, no tick')
       await w.keyboard.press('Escape'); await w.waitForTimeout(100)
     }
     ok(werrors.length === 0, `no page errors${werrors.length ? ': ' + werrors.join(' | ') : ''}`)
@@ -818,8 +827,8 @@ try {
       return d
     }
     const KEYS = ['Repaired: took the JSON out of a Markdown code fence', 'Slides: {before} → {after}', 'Slides added ({n}): {ids}', 'Slides removed ({n}): {ids}', 'Slides changed ({n}): {ids}', 'Elements changed: {n}',
-      'Slides moved to another place ({n}): {ids}', 'Deck title changed to: {ids}', 'Slide size changed: {ids}', 'Theme settings changed ({n}): {ids}', 'Pictures and other assets added: {n}', 'Pictures and other assets replaced: {n}',
-      'Pictures and other assets removed: {n} ({used} still in use)', 'Fonts added ({n}): {ids}', 'Fonts changed ({n}): {ids}', 'Fonts removed ({n}, {used} still in use): {ids}', 'Other deck settings changed ({n}): {ids}', 'Fields dropped: {n}', 'Warnings: {n}']
+      'Slides moved to another place ({n}): {ids}', 'Deck title changed to: {ids}', 'Slide size changed: {ids}', 'Theme settings changed ({n}): {ids}', 'Pictures and other assets — {list}',
+      'Fonts — {list}', 'Other deck settings changed ({n}): {ids}', 'Fields dropped: {n}', 'Warnings: {n}']
     const shape = (tpl) => new RegExp('^' + tpl.split(/\{\w+\}/).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\S]*') + '$')
     const fill = (tpl, v) => tpl.replace(/\{(\w+)\}/g, (_, k) => v[k])
     for (const lang of ['en', 'de', 'es', 'fr', 'it', 'ja', 'pt', 'zh-Hans', 'zh-Hant']) {
@@ -843,7 +852,7 @@ try {
         await q.waitForFunction((label) => { const b = document.querySelector('[role=dialog] .ed-btn-primary'); return b?.textContent === label && !b.hasAttribute('aria-disabled') }, say('Apply changes'), { timeout: 20000 })
         const s = await q.evaluate(() => {
           const d = document.querySelector('[role=dialog]')
-          return { lines: [...d.querySelectorAll('[role=status] > div')].map((x) => x.textContent), items: [...d.querySelectorAll('.ed-replace-report li')].map((x) => x.textContent), tick: d.querySelector('.ed-replace-confirm').textContent, thumbs: [...document.querySelectorAll('.ed-thumb-num')].map((x) => x.textContent) }
+          return { lines: [...d.querySelectorAll('[role=status] > div')].map((x) => x.textContent), isolated: [...d.querySelectorAll('[role=status] > div')].map((x) => [...x.querySelectorAll('bdi')].map((b) => b.textContent)), items: [...d.querySelectorAll('.ed-replace-report li')].map((x) => x.textContent), tick: d.querySelector('.ed-replace-confirm').textContent, thumbs: [...document.querySelectorAll('.ed-thumb-num')].map((x) => x.textContent) }
         })
         const missing = KEYS.filter((k) => !s.lines.some((x) => shape(say(k)).test(x)))
         const foreign = s.lines.filter((x) => !KEYS.some((k) => shape(say(k)).test(x)))
@@ -859,6 +868,17 @@ try {
           && line('Slides added ({n}): {ids}') === fill(say('Slides added ({n}): {ids}'), { n: 1, ids: slideName(reply, reply.slides.length - 1, say) })
           && line('Slides changed ({n}): {ids}') === fill(say('Slides changed ({n}): {ids}'), { n: 2, ids: [0, 1].map((i) => slideName(d0, i, say)).join(', ') }),
         `${lang}: removed, moved and changed slides are named as the deck numbers them, the new one as the reply does ("${line('Slides removed ({n}): {ids}')}" · "${line('Slides added ({n}): {ids}')}")`)
+        // settings by the names the editor shows them under; assets and fonts each on one line
+        const part = (k, x) => fill(say(k), { x })
+        const fam0 = [...new Set(d0.fonts.map((f) => f.family))]
+        const assetsLine = fill(say('Pictures and other assets — {list}'), { list: [part('added: {x}', 1), part('changed: {x}', 1), part('removed: {x}', 1), part('still in use: {x}', 1)].join('; ') })
+        const fontsLine = fill(say('Fonts — {list}'), { list: [part('added: {x}', 'Rig Face'), part('changed: {x}', d0.fonts[0].family), part('removed: {x}', fam0.filter((f) => f !== d0.fonts[0].family).join(', ')), part('still in use: {x}', 1)].join('; ') })
+        ok(line('Theme settings changed ({n}): {ids}') === fill(say('Theme settings changed ({n}): {ids}'), { n: 1, ids: say('Code colors') })
+          && line('Other deck settings changed ({n}): {ids}') === fill(say('Other deck settings changed ({n}): {ids}'), { n: 1, ids: say('Document properties') }),
+        `${lang}: a theme setting and a deck setting by the names the editor shows ("${line('Theme settings changed ({n}): {ids}')}" · "${line('Other deck settings changed ({n}): {ids}')}")`)
+        const fontsAt = s.lines.indexOf(line('Fonts — {list}'))
+        ok(fontsAt >= 0 && JSON.stringify(s.isolated[fontsAt]) === JSON.stringify(['Rig Face', d0.fonts[0].family, fam0.filter((f) => f !== d0.fonts[0].family).join(', ')]), `${lang}: each list of families is set apart in its own isolate (${JSON.stringify(s.isolated[fontsAt])})`)
+        ok(line('Pictures and other assets — {list}') === assetsLine && line('Fonts — {list}') === fontsLine, `${lang}: assets on one line and fonts on one line, every part from the catalog ("${line('Pictures and other assets — {list}')}" · "${line('Fonts — {list}')}")`)
         if (lang === 'en') {
           ok(s.thumbs.length === total && s.thumbs[3] === '4' && line('Slides moved to another place ({n}): {ids}').endsWith(': Slide ' + s.thumbs[3]) && line('Slides removed ({n}): {ids}').endsWith('Slide ' + s.thumbs[total - 1]), `the numbers are the ones on the thumbnails (moved: ${s.thumbs[3]}, last removed: ${s.thumbs[total - 1]} of ${total} slides)`)
           ok(line('Slides changed ({n}): {ids}').includes('Slide 1, Slide 2') && line('Slides added ({n}): {ids}').endsWith(' — Brand new'), 'a slide with a name carries it; a rename shows under the number the deck has now')
