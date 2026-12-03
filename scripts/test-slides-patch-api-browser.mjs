@@ -215,6 +215,26 @@ try {
       })
       ok(lo.r.committed && (!/tracker\.example/.test(lo.kept) || (lo.r.loads ?? []).some((u) => u.startsWith('tracker.example'))), `a remote image inside svg markup is named in loads when it is kept (${JSON.stringify(lo.r.loads)})`)
       await page.evaluate(() => window.bento.undo())
+
+      console.log('\na component copy in a frame: its words, its slot, the reply (slide 17)')
+      const block = () => page.evaluate(() => { const o = window.bento.outline(); const a = o.indexOf('\n## 17 '); const b = o.indexOf('\n## 18 '); return o.slice(a + 1, b) })
+      const cp = await page.evaluate(() => {
+        const r = window.bento.patch([{ op: 'insert', slide: 17, use: 'Feature card', parentId: '17/sd-cards', texts: { 'sd-card-head': 'Fourth' } }], { outline: true })
+        const ids = (r.replies[0].ids ?? []).map((a) => a.split('/')[1])
+        const s = window.bento.doc.slides[16]
+        const head = s.elements.find((e) => ids.includes(e.id) && e.component?.key === 'k2')
+        const row = s.elements.filter((e) => e.parentId === 'sd-cards').sort((a, b) => a.x - b.x).map((e) => e.id)
+        return { r, ids, head, row }
+      })
+      ok(cp.r.committed && cp.head?.html === 'Fourth', `the stored copy reads "Fourth" after the editor's derive pass (${JSON.stringify(cp.head?.html)})`)
+      ok(cp.row.length === 4 && cp.row[3] === cp.ids[0], `it sits in the last slot of the frame (${cp.row.join(', ')})`)
+      ok(cp.r.outline === await block(), 'the reply\'s outline is the deck\'s own outline of slide 17')
+      const box = await page.evaluate((id) => { document.querySelectorAll('.ed-thumb')[16].click(); return new Promise((res) => setTimeout(() => { const el = document.querySelector(`.ed-stage-scale [data-el-id="${id}"]`); const r = el?.getBoundingClientRect(); res({ text: el?.textContent ?? '', w: r?.width ?? 0 }) }, 400)) }, cp.head?.id)
+      ok(box.text.includes('Fourth') && box.w > 20, `and the canvas draws it (“${box.text}”, ${Math.round(box.w)} px wide)`)
+      const cp2 = await page.evaluate((id) => { const r = window.bento.patch([{ op: 'edits', id: `17/${id}`, text: 'Fourth, again' }]); return { r, html: window.bento.doc.slides[16].elements.find((e) => e.id === id)?.html } }, cp.head?.id)
+      ok(cp2.r.committed && cp2.html === 'Fourth, again', `a later edit of the copy sticks (${JSON.stringify(cp2.html)})`)
+      await page.evaluate(() => { window.bento.undo(); window.bento.undo() })
+      ok(await snap(page) === j0, 'two undos restore the deck byte for byte')
     }
     ok(errors.length === 0, `no page errors (${errors.slice(0, 2).join(' | ')})`)
     await ctx.close()

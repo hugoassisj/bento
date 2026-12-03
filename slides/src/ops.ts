@@ -76,12 +76,12 @@
 import { markdownToHtml } from './editor/markdown.ts'
 import { expandDocWithStats, findLayout, type ExpandStats } from './compact.ts'
 import { applyLayout, isWebUrl, layoutElementIds, type BentoDoc, type Slide, type SlideElement } from './model.ts'
-import { paletteOf, parseThemeRef, resolveRef, formatThemeRef } from './palette.ts'
-import { tokenName, tokenValue } from './tokens.ts'
+import { paletteOf, paletteSignature, parseThemeRef, resolveRef, formatThemeRef } from './palette.ts'
+import { tokenName, tokenSignature, tokenValue } from './tokens.ts'
 import { adoptComponents, components, instanceOf } from './components.ts'
-import { isFrame, moveInFrame, moveIntoFrame, withDescendants } from './layout.ts'
+import { isFrame, moveInFrame, moveIntoFrame, reflowByArray, withDescendants } from './layout.ts'
 import { sanitizeElement, sanitizeSlide, withDropReport, TOKEN_KEYS, SLIDE_TOKEN_KEYS } from './untrusted.ts'
-import { deriveMemory, derive } from './derive.ts'
+import { derive } from './derive.ts'
 import type { Finding, ValidateResult } from './validate.ts'
 import { CUT, ELIDED, deckHash, slideOutline, textForm } from './outline.ts'
 import { moveBlock, parentOf, unitOf } from './editor/slidesel.ts'
@@ -312,6 +312,31 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
   const ADD_LAYOUT_DEFAULT = 'title-content'
   const lastAdded = new Map<Slide | null, Slide>()
 
+  /** After an op placed or moved something in a frame: every copy on the
+   *  slide remembers its offset from its main AS LAID OUT. The derive pass
+   *  puts a copy at main + offset whenever its main moved (components.ts),
+   *  and a frame orders its children by where they stand — so a stale
+   *  offset put a new copy back beside its main, and a moved main back in
+   *  its old slot. */
+  const reoff = (s: Slide) => {
+    for (const c of components(view())) {
+      const main = new Map(c.main.map((m) => [m.component!.key, m]))
+      const inst = new Map<string, El[]>()
+      for (const e of s.elements as El[]) {
+        if (e.component?.id !== c.id || e.component.main || !main.has(e.component.key)) continue
+        const g = e.groupId ?? e.id
+        inst.set(g, [...(inst.get(g) ?? []), e])
+      }
+      for (const els of inst.values()) {
+        // the offset most members share: one moved alone keeps its own place
+        const ds = els.filter((e) => !e.component!.over?.includes('x')).map((e) => { const m = main.get(e.component!.key)!; return [e.x - m.x, e.y - m.y] })
+        const n = (d: number[]) => ds.filter((x) => Math.abs(x[0] - d[0]) < 0.01 && Math.abs(x[1] - d[1]) < 0.01).length
+        const off = ds.reduce((a, b) => (n(b) > n(a) ? b : a), ds[0])
+        if (off) for (const e of els) e.component!.off = [off[0], off[1]]
+      }
+    }
+  }
+
   /** Write `fields` onto a holder (element or slide): refs, the bound-value
    *  guard, one-level merge, null deletes. Returns how many fields changed. */
   const writeFields = (holder: Obj & { themeRefs?: Record<string, string> }, fields: Obj, slideLevel: boolean, detach: boolean): number => {
@@ -514,6 +539,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
         if (!h.el.parentId) refuse('at: the element is not in a frame (set parentId to put it in one)')
         else if (moveInFrame(h.slide, h.el.id, at)) did++
       }
+      if (did) reoff(h.slide)
       did += writeFields(h.el, o, false, detach)
       if (!did && replies[i].ok) replies[i].unchanged = true
       wrote(h.el)
@@ -543,12 +569,24 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
             const k = comp.main.findIndex((x) => x.id === mainId || x.component?.key === mainId)
             const t = k >= 0 ? els[k] : undefined
             if (!t || !str(text) || (t.type !== 'text' && t.type !== 'code')) { refuse(`texts: ${JSON.stringify(mainId)} is not a text of the component's main (its texts: ${comp.main.filter((x) => x.type === 'text').map((x) => x.id).join(', ')})`); continue }
-            if (t.type === 'text') t.html = toHtml(text); else t.content = text
+            // the copy's own words, declared: an override the copy keeps
+            // however its main moves (components.ts reads `over`)
+            const key = t.type === 'text' ? 'html' : 'content'
+            t[key] = key === 'html' ? toHtml(text) : text
+            t.component!.over = [key]
           }
         }
         s.elements.push(...els)
         for (const x of els) wrote(x)
-        if (parent) moveIntoFrame(s, els.filter((x) => !x.parentId || !els.some((y) => y.id === x.parentId)).map((x) => x.id), parent, at)
+        if (parent) {
+          const roots = els.filter((x) => !x.parentId)
+          moveIntoFrame(s, roots.map((x) => x.id), parent, at)
+          // beside its main, a copy takes the frame's room as its main does
+          // (fill, hug): a fixed box next to a filling main never settles
+          for (const x of roots) { const m = comp.main[els.indexOf(x)]; if (comp.slideId === s.id && m.parentId === parent && m.sizing) x.sizing = clone(m.sizing) }
+          reflowByArray(s, parent)
+          reoff(s)
+        }
         replies[i].ids = els.map((x) => `${num(s)}/${x.id}`)
         return
       }
@@ -886,10 +924,13 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
     let findings: Finding[] = []
     let fixed = 0
     let more = 0
+    // the deck as it stands once the editor's derive pass has followed the
+    // commit (copies after their mains, frames laid out): what the report
+    // describes. The palette and the tokens are the document's own, unmoved.
+    const cand = usable ? clone(next) : doc
+    if (usable) derive(cand, { palette: paletteSignature(doc), tokens: tokenSignature(doc) })
     if (usable && env.validate) {
       const had = env.validate(doc).findings
-      const cand = clone(next)
-      derive(cand, deriveMemory(doc))
       const after = env.validate(cand).findings
       const hadKeys = new Set(had.map(findingKey))
       const nowKeys = new Set(after.map(findingKey))
@@ -912,8 +953,9 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
       hash: commit ? deckHash(next) : now,
     }
     if (opts.outline && usable) {
-      const was = new Set<Slide>(doc.slides)
-      report.outline = r.slides.map((s, k) => (was.has(s) ? '' : slideOutline(next, k + 1))).filter(Boolean).join('\n')
+      // every slide that reads differently, a copy that followed its main on another slide included
+      const was = new Map(doc.slides.map((s) => [s.id, JSON.stringify(s)]))
+      report.outline = cand.slides.map((s, k) => (was.get(s.id) === JSON.stringify(s) ? '' : slideOutline(cand, k + 1))).filter(Boolean).join('\n')
     }
     return { next: commit ? next : null, report, fit: { autoHeight: r.autoHeight, stacks: r.stacks } }
   } catch (e) {

@@ -37,7 +37,11 @@
 // (its ops section and condition C payloads), on the live-document patch.
 
 import { starterDoc } from '../slides/src/starterdeck.ts'
-import { outlineDoc, docStats, deckHash, words, textForm, OUTLINE_TEXT_MAX } from '../slides/src/outline.ts'
+import { outlineDoc, slideOutline, docStats, deckHash, words, textForm, OUTLINE_TEXT_MAX } from '../slides/src/outline.ts'
+import { derive, deriveMemory } from '../slides/src/derive.ts'
+import { paletteSignature } from '../slides/src/palette.ts'
+import { tokenSignature } from '../slides/src/tokens.ts'
+import { frameChildren } from '../slides/src/layout.ts'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { patchDoc, normalizeOps, remoteUrls, type PatchReport, type PatchError } from '../slides/src/ops.ts'
@@ -63,6 +67,11 @@ const inline = (h: string) => h.replace(/<(?!\/?(?:b|i|s|code|br)>|a href="https
 const runFmt = (doc: BentoDoc, ops: unknown, opts: Obj = {}) => patchDoc(doc, ops, opts, { ...env, san: { ...env.san, html: inline } })
 const rep = (r: { report: PatchReport | PatchError }) => r.report as PatchReport
 const bytes = (s: string) => Buffer.byteLength(s, 'utf8')
+// The deck as the running editor holds it: every commit is followed by the
+// derive pass (store.ts), which is where a copy follows its main and a frame
+// lays its children out. `settled` is what the document reads after it.
+const settled = (d: BentoDoc): BentoDoc => { const c = JSON.parse(JSON.stringify(d)) as BentoDoc; derive(c, { palette: paletteSignature(c), tokens: tokenSignature(c) }); return c }
+const opened = (): BentoDoc => { const d = starterDoc(); derive(d, deriveMemory(d)); return d }
 
 // --- fixture: sharing keys, an embedded document, a picture, a table, a chart
 const SECRET = 'room-key-SECRET-0123456789abcdef'
@@ -414,6 +423,54 @@ console.log('\npatch: words that start with $ are words (only a bindable key rea
   ok(cash?.name === '$x' && cash?.notes === '$ notes' && (cash?.elements.find((e) => e.id === 'five') as Obj)?.html === '$5' && cash?.elements.some((e: Obj) => e.html === '$1M ARR'), 'add keeps a $ in its name, notes, role texts and elements')
   const b = rep(run(d, [{ op: 'set', id: '2/sd-title', color: '$9' }, { op: 'set', id: '2/sd-title', color: '$nope' }, { op: 'insert', slide: 2, type: 'shape', shape: 'rect', x: 0, y: 0, w: 1, h: 1, fill: '$ npm' }]))
   ok(b.skipped.length === 3 && /color: "\$9" is not a token name/.test(b.skipped[0].reason) && /no token named \$nope/.test(b.skipped[1].reason) && /fill: "\$ npm" is not a token name/.test(b.skipped[2].reason), 'on a key that can be bound, a $ that names no token is still refused by name')
+}
+
+console.log('\npatch: a component copy keeps its words and its slot (the starter\'s slide 17)')
+{
+  const d = opened()
+  const s17 = (x: BentoDoc) => x.slides[16]
+  const byId = (x: BentoDoc, id: string) => s17(x).elements.find((e) => e.id === id) as Obj
+  const row = (x: BentoDoc) => frameChildren(s17(x), byId(x, 'sd-cards') as any).map((e) => e.id)
+  const INS = { op: 'insert', slide: 17, use: 'Feature card', parentId: '17/sd-cards', texts: { 'sd-card-head': 'Fourth' } }
+  const r = run(d, [INS], { outline: true })
+  const R = rep(r)
+  const n = settled(r.next!)
+  const ids = (R.replies[0].ids ?? []).map((a) => a.split('/')[1])
+  const head = s17(n).elements.find((e) => ids.includes(e.id) && e.component?.key === 'k2') as Obj
+  ok(R.committed && ids.length === 4 && head?.html === 'Fourth', `the copy's own words are in the committed deck after the derive pass (reads ${JSON.stringify(head?.html)})`)
+  ok((head?.component.over ?? []).includes('html'), 'they are kept as an override of the main (component.over names html)')
+  ok(row(n).join() === ['sd-card-0', 'sd-card-1', 'sd-card-2', ids[0]].join(), `the copy sits in the last slot of the frame (${row(n).join(', ')})`)
+  ok(R.outline === slideOutline(n, 17) && /copy of "Feature card": 17\/c-\d+ "Fourth"/.test(R.outline ?? ''), 'the reply\'s outline is the committed deck\'s, word for word')
+  ok(!derive(n, { palette: paletteSignature(n), tokens: tokenSignature(n) }), 'and the deck is settled: a second derive pass writes nothing')
+  const e2 = run(n, [{ op: 'edits', id: `17/${head?.id}`, text: 'Fourth, again' }])
+  ok(rep(e2).committed && (settled(e2.next!).slides[16].elements.find((e) => e.id === head?.id) as Obj)?.html === 'Fourth, again', 'a later edit of the copy\'s text sticks')
+  const at1 = run(d, [{ ...INS, at: 1 }])
+  const a1 = (rep(at1).replies[0].ids ?? [])[0]?.split('/')[1]
+  ok(row(settled(at1.next!)).join() === ['sd-card-0', a1, 'sd-card-1', 'sd-card-2'].join(), `at: 1 puts it second (${row(settled(at1.next!)).join(', ')})`)
+  // one patch inserts a copy and edits its main: the copy follows the main's look and keeps its own words
+  const both = run(d, [INS, { op: 'edits', id: '17/sd-card-body', text: 'A new body for every card that has none of its own.' }, { op: 'set', id: '17/sd-card-0', radius: 12 }])
+  const nb = settled(both.next!)
+  const bi = (rep(both).replies[0].ids ?? []).map((a) => a.split('/')[1])
+  const k = (key: string) => s17(nb).elements.find((e) => bi.includes(e.id) && e.component?.key === key) as Obj
+  ok(rep(both).committed && k('k2')?.html === 'Fourth' && k('k3')?.html === 'A new body for every card that has none of its own.' && k('k0')?.radius === 12, `a copy inserted beside an edit of its main keeps "Fourth" and follows the main's new body and radius (${JSON.stringify([k('k2')?.html, k('k0')?.radius])})`)
+  ok(byId(nb, 'sd-card-head-1').html === 'Components' && row(nb).length === 4 && row(nb)[3] === bi[0], 'the other copies keep their words, and the new one its slot')
+  // a free copy (no frame) keeps its words too
+  const free = run(d, [{ op: 'insert', slide: 2, use: 'Key hint', x: 96, y: 600, texts: { 'sd-hint-key': 'S', 'sd-hint-label': 'SAVE' } }, { op: 'set', id: `${d.slides.findIndex((s) => s.elements.some((e) => e.id === 'sd-hint-key')) + 1}/sd-hint-key`, fontWeight: 900 }])
+  const nf = settled(free.next!)
+  const fi = (rep(free).replies[0].ids ?? []).map((a) => a.split('/')[1])
+  const ft = nf.slides[1].elements.filter((e) => fi.includes(e.id) && e.type === 'text') as Obj[]
+  ok(rep(free).committed && ft.some((e) => e.html === 'S' && e.fontWeight === 900) && ft.some((e) => e.html === 'SAVE'), 'a free copy whose main is restyled in the same patch keeps its texts and takes the new weight')
+}
+
+console.log('\npatch: moving a component main inside its frame is kept by the derive pass')
+{
+  const d = opened()
+  const row = (x: BentoDoc) => frameChildren(x.slides[16], x.slides[16].elements.find((e) => e.id === 'sd-cards') as any).map((e) => e.id)
+  const m = run(d, [{ op: 'set', id: '17/sd-card-0', at: 2 }])
+  ok(rep(m).committed && row(settled(m.next!)).join() === 'sd-card-1,sd-card-2,sd-card-0', `set 17/sd-card-0 at 2 moves the main last, and it stays there (${row(settled(m.next!)).join(', ')})`)
+  const c = run(d, [{ op: 'set', id: '17/sd-card-2', at: 0 }])
+  ok(rep(c).committed && row(settled(c.next!)).join() === 'sd-card-2,sd-card-0,sd-card-1', `a copy moved before its main stays there (${row(settled(c.next!)).join(', ')})`)
+  ok((settled(c.next!).slides[16].elements.find((e) => e.id === 'sd-card-head-2') as Obj).html === 'Tokens', 'and keeps its words')
 }
 
 console.log('\nwhat it costs an agent (bytes / 4 ≈ tokens)')
