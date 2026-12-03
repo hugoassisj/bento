@@ -473,6 +473,61 @@ console.log('\npatch: moving a component main inside its frame is kept by the de
   ok((settled(c.next!).slides[16].elements.find((e) => e.id === 'sd-card-head-2') as Obj).html === 'Tokens', 'and keeps its words')
 }
 
+console.log('\npatch: nothing is cut or coerced in silence')
+{
+  const d = starterDoc()
+  const long = 'x'.repeat(25000)
+  const title = (x: BentoDoc) => (x.slides[0].elements.find((e) => e.id === 'sd-title') as Obj)
+  const one = (op: Obj) => { const r = run(d, [op]); return { r, R: rep(r), why: rep(r).skipped[0]?.reason ?? '' } }
+  const cases: Array<[string, Obj]> = [
+    ['edits text', { op: 'edits', id: '1/sd-title', text: long }],
+    ['edits on code', { op: 'edits', id: `${d.slides.findIndex((s) => s.elements.some((e) => e.type === 'code')) + 1}/${d.slides.flatMap((s) => s.elements).find((e) => e.type === 'code')!.id}`, text: long }],
+    ['notes', { op: 'notes', slide: 1, text: long }],
+    ['slide notes', { op: 'slide', slide: 1, notes: long }],
+    ['set md', { op: 'set', id: '1/sd-title', md: long }],
+    ['insert md', { op: 'insert', slide: 1, type: 'text', md: long, x: 0, y: 0, w: 100 }],
+    ['insert … use texts', { op: 'insert', slide: 2, use: 'Key hint', texts: { 'sd-hint-key': long } }],
+    ['add title', { op: 'add', after: 1, layout: 'title', title: long }],
+    ['add notes', { op: 'add', after: 1, layout: 'title', title: 'T', notes: long }],
+    ['add … from title', { op: 'add', after: 1, from: 2, title: long }],
+    ['add elements md', { op: 'add', after: 1, layout: 'blank', elements: [{ type: 'text', md: long, x: 0, y: 0, w: 100 }] }],
+  ]
+  const bad = cases.filter(([, op]) => { const c = one(op); return c.R.committed || c.r.next !== null || !/25000 characters/.test(c.why) || !/20000/.test(c.why) }).map(([n]) => n)
+  ok(bad.length === 0, `a text, code or note over 20,000 characters is refused whole, with both numbers, in all ${cases.length} places it can be written (not refused: ${bad.join(', ') || 'none'})`)
+  const edge = run(d, [{ op: 'edits', id: '1/sd-title', text: 'y'.repeat(20000) }, { op: 'notes', slide: 1, text: 'z'.repeat(20000) }])
+  ok(rep(edge).committed && title(edge.next!).html.length === 20000 && edge.next!.slides[0].notes!.length === 20000, 'exactly 20,000 characters are kept, every one')
+  const many = one({ op: 'add', after: 1, id: 'big', layout: 'blank', elements: Array.from({ length: 45 }, (_, k) => ({ type: 'text', md: `t${k}`, x: 0, y: k, w: 50 })) })
+  ok(!many.R.committed && /45 elements/.test(many.why) && /40 at most/.test(many.why), `an add with 45 elements is refused, not cut to 40 (${many.why})`)
+  const forty = run(d, [{ op: 'add', after: 1, id: 'big', layout: 'blank', elements: Array.from({ length: 40 }, (_, k) => ({ type: 'text', md: `t${k}`, x: 0, y: k, w: 50, h: 10 })) }])
+  ok(rep(forty).committed && forty.next!.slides[1].elements.length === 40, 'forty are all stored')
+  const ch = one({ op: 'chart', id: '8/sd-main-chart', series: [{ name: 'Views', data: ['a', null, '7', 1, 2] }] })
+  ok(!ch.R.committed && /numbers/.test(ch.why) && /item 1 is "a"/.test(ch.why), `chart data that are not numbers are refused, not stored as zeros (${ch.why})`)
+  const chLong = one({ op: 'chart', id: '8/sd-main-chart', series: [{ name: 'Views', data: Array.from({ length: 501 }, (_, k) => k) }] })
+  ok(!chLong.R.committed && /501/.test(chLong.why) && /500 at most/.test(chLong.why), `a series of 501 values is refused, not cut to 500 (${chLong.why})`)
+  const cat = one({ op: 'chart', id: '8/sd-main-chart', categories: ['Mon', null, { a: 1 }] })
+  ok(!cat.R.committed && /categories/.test(cat.why) && /item 2/.test(cat.why), `categories that are not words or numbers are refused (${cat.why})`)
+  const pieDeck = starterDoc()
+  const pie = pieDeck.slides.flatMap((s, i) => s.elements.map((e) => ({ e: e as Obj, i }))).find(({ e }) => e.type === 'chart' && e.option?.series?.[0]?.type === 'pie')!
+  const slices = pie.e.option.series[0].data.length
+  const short = rep(run(pieDeck, [{ op: 'chart', id: `${pie.i + 1}/${pie.e.id}`, series: [{ data: [1] }] }]))
+  ok(!short.committed && new RegExp(`${slices} slices`).test(short.skipped[0]?.reason ?? ''), `a pie given fewer numbers than it has slices is refused (${short.skipped[0]?.reason})`)
+  const co = one({ op: 'set', id: '1/sd-title', x: '12' })
+  ok(!co.R.committed && /1\/sd-title x: the format keeps 12, not "12"/.test(co.why), `a value the gate would coerce is refused, saying what it would keep (${co.why})`)
+  ok(rep(run(d, [{ op: 'set', id: '1/sd-title', x: 12 }])).committed, 'the same value written as the format holds it applies')
+  const nest = one({ op: 'set', id: '1/sd-title', fx: { step: '2' } })
+  ok(!nest.R.committed && /1\/sd-title fx\.step: the format keeps 2, not "2"/.test(nest.why), `inside an object too, by its path (${nest.why})`)
+  const inAdd = one({ op: 'add', after: 1, id: 'nn', layout: 'blank', elements: [{ type: 'text', id: 'q', md: 'a', x: '12', y: 0, w: 100, opacity: 7, bogus: 1 }] })
+  ok(!inAdd.R.committed && /nn\/q x: the format keeps 12, not "12"/.test(inAdd.why) && /opacity/.test(inAdd.why) && /bogus/.test(inAdd.why), `and in the elements of an add: a coerced x, an opacity out of range and an unknown key are each named (${inAdd.why})`)
+  // the check must not refuse what the deck already holds: every slide duplicates clean
+  const decks: Array<[string, BentoDoc]> = [['starter', starterDoc()], ['starter, opened', opened()]]
+  for (const f of readdirSync(join(process.cwd(), 'scripts/fixtures/compact-decks')).filter((f) => f.endsWith('.json')).sort()) decks.push([f, JSON.parse(readFileSync(join(process.cwd(), 'scripts/fixtures/compact-decks', f), 'utf8'))])
+  const refusedDup: string[] = []
+  for (const [name, deck] of decks) deck.slides.forEach((_, k) => { const x = rep(run(deck, [{ op: 'add', after: k + 1, from: k + 1 }])); if (!x.committed) refusedDup.push(`${name} ${k + 1}: ${x.skipped[0]?.reason}`) })
+  ok(refusedDup.length === 0, `every slide of the starter and the fixture decks duplicates with add … from (${decks.reduce((n, [, x]) => n + x.slides.length, 0)} slides; refused: ${refusedDup.slice(0, 2).join(' | ') || 'none'})`)
+  const crlf = runFmt(d, [{ op: 'edits', id: '1/sd-title', text: 'one\r\ntwo' }])
+  ok(title(crlf.next!).html === 'one<br>two', `a CRLF line end is one line break, with no stray newline (${JSON.stringify(title(crlf.next!).html)})`)
+}
+
 console.log('\nwhat it costs an agent (bytes / 4 ≈ tokens)')
 {
   const d = starterDoc()

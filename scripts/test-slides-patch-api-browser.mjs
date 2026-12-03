@@ -235,6 +235,37 @@ try {
       ok(cp2.r.committed && cp2.html === 'Fourth, again', `a later edit of the copy sticks (${JSON.stringify(cp2.html)})`)
       await page.evaluate(() => { window.bento.undo(); window.bento.undo() })
       ok(await snap(page) === j0, 'two undos restore the deck byte for byte')
+
+      console.log('\nnothing cut or coerced in silence, words that start with $')
+      const cut = await page.evaluate(() => {
+        const long = 'x'.repeat(25000)
+        const why = (ops) => { const r = window.bento.patch(ops); return { committed: r.committed, why: (r.skipped ?? []).map((x) => x.reason).join(' | ') } }
+        return {
+          text: why([{ op: 'edits', id: '1/sd-title', text: long }]),
+          notes: why([{ op: 'notes', slide: 1, text: long }]),
+          add: why([{ op: 'add', after: 1, layout: 'blank', elements: Array.from({ length: 45 }, (_, k) => ({ type: 'text', md: 't' + k, x: 0, y: k, w: 50 })) }]),
+          chart: why([{ op: 'chart', id: '8/sd-main-chart', series: [{ name: 'Views', data: ['a', null, '7', 1, 2] }] }]),
+          coerce: why([{ op: 'set', id: '1/sd-title', x: '12' }]),
+        }
+      })
+      ok(!cut.text.committed && /25000 characters/.test(cut.text.why) && !cut.notes.committed && /25000 characters/.test(cut.notes.why), `a 25,000-character text or note is refused, not cut (${cut.text.why})`)
+      ok(!cut.add.committed && /45 elements/.test(cut.add.why), `45 elements in one add are refused, not cut to 40 (${cut.add.why})`)
+      ok(!cut.chart.committed && /item 1 is "a"/.test(cut.chart.why), `chart data that are not numbers are refused (${cut.chart.why})`)
+      ok(!cut.coerce.committed && /the format keeps 12, not "12"/.test(cut.coerce.why), `a value the gate would coerce is refused (${cut.coerce.why})`)
+      ok(await snap(page) === j0, 'and the deck is as it was')
+      const money = await page.evaluate(() => {
+        const r = window.bento.patch([
+          { op: 'insert', slide: 2, type: 'text', id: 'price', md: '$9 a month', x: 96, y: 500, w: 300 },
+          { op: 'set', id: '2/sd-title', html: '$$E = mc^2$$' },
+          { op: 'slide', slide: 2, name: '$9 plan', notes: '$ npm install' },
+        ])
+        const s = window.bento.doc.slides[1]
+        const got = [s.elements.find((e) => e.id === 'price')?.html, s.elements.find((e) => e.id === 'sd-title')?.html, s.name, s.notes]
+        if (r.committed) window.bento.undo()
+        return { r, got }
+      })
+      ok(money.r.committed && money.got.join('|') === '$9 a month|$$E = mc^2$$|$9 plan|$ npm install', `text that starts with $ is stored as written (${money.got.join(' | ')})`)
+      ok(await snap(page) === j0, 'undone')
     }
     ok(errors.length === 0, `no page errors (${errors.slice(0, 2).join(' | ')})`)
     await ctx.close()

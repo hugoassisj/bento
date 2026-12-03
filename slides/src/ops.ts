@@ -165,12 +165,25 @@ function dropRefs(h: { themeRefs?: Record<string, string> }, k: string) {
   for (const p of refsUnder(h, k)) delete h.themeRefs![p]
   if (h.themeRefs && !Object.keys(h.themeRefs).length) delete h.themeRefs
 }
+/** a value as a reply quotes it: short, whatever was sent */
+const short = (v: unknown) => { const t = JSON.stringify(v) ?? String(v); return t.length > 60 ? `${t.slice(0, 60)}…` : t }
+/** Where two values first differ, key order aside (the gate rebuilds objects
+ *  in its own): the path, what the first holds there and what the second
+ *  does. null = equal. */
+const differ = (a: unknown, b: unknown, path = ''): [string, unknown, unknown] | null => {
+  if (a === b) return null
+  if (!(isObj(a) && isObj(b)) && !(Array.isArray(a) && Array.isArray(b) && a.length === b.length)) return [path, a, b]
+  for (const k of Object.keys({ ...(a as Obj), ...(b as Obj) })) { const d = differ((a as Obj)[k], (b as Obj)[k], `${path}.${k}`); if (d) return d }
+  return null
+}
+/** "x: the format keeps 12, not "12"" — a value the gate would hold differently */
+const keeps = (d: [string, unknown, unknown]) => `${d[0]}: the format ${d[1] === undefined ? 'does not keep' : `keeps ${short(d[1])}, not`} ${short(d[2])}`
 const sameValue = (a: unknown, b: unknown) => str(a) && str(b) ? a.trim().toLowerCase() === b.trim().toLowerCase() : JSON.stringify(a) === JSON.stringify(b)
 
 /** An edit's text is markdown; a model that saw html writes `<br>` and
  *  `<p>` back (measured in PR #532): those become breaks, any other tag is
  *  text, escaped by the markdown path. */
-const mdText = (t: string): string => t.slice(0, TEXT_EDIT_MAX)
+const mdText = (t: string): string => t.replace(/\r\n?/g, '\n')
   .replace(/<br\s*\/?>/gi, '\n')
   .replace(/\s*<\/p>\s*<p[^>]*>\s*/gi, '\n\n')
   .replace(/^\s*<p[^>]*>|<\/p>\s*$/gi, '')
@@ -405,11 +418,14 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
     if (bad.length) refuse(`${verb} does not take ${bad.map((k) => JSON.stringify(k)).join(', ')}; its fields are ${allowed.join(', ')}`)
     return !bad.length
   }
+  /** a text one op may write: over the limit it is refused whole, never cut */
+  const fits = (t: unknown, what = 'text'): boolean => !str(t) || t.length <= TEXT_EDIT_MAX || (refuse(`${what} is ${t.length} characters; one op writes ${TEXT_EDIT_MAX} at most (split it over two elements)`), false)
   /** the new html for a text the outline printed: unchanged when the text is the outline's own */
   const newHtml = (o: Obj, old: string, addr: string): string | null => {
     if (str(o.html)) return o.html
     if (!str(o.text)) { refuse('give text (markdown, as the outline prints it) or html'); return null }
     if (CUT.test(o.text)) { refuse(`that text was cut short in the outline; read outline({ slide: ${addr.split('/')[0]} }) for the whole of it`); return null }
+    if (!fits(o.text)) return null
     const was = textForm(old)
     if ('md' in was && was.md === o.text) return old
     if ('html' in was) notes.push(`${addr}: its old formatting had no markdown form and was replaced; send {id, html} to keep markup`)
@@ -429,7 +445,8 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       else if (h.el.type === 'code') {
         if (!str(o.text)) { refuse('a code element takes text'); return }
         if (CUT.test(o.text)) { refuse(`that text was cut short in the outline; read outline({ slide: ${h.addr.split('/')[0]} }) for the whole of it`); return }
-        h.el.content = o.text.slice(0, TEXT_EDIT_MAX)
+        if (!fits(o.text)) return
+        h.el.content = o.text
       } else { refuse(`${h.addr} is a ${h.el.type}; edits change text and code elements (cells for a table, chart for a chart, set for anything else)`); return }
       if (JSON.stringify(h.el) === before) replies[i].unchanged = true
       wrote(h.el); wroteKey(h.el, h.el.type === 'code' ? 'content' : 'html')
@@ -442,8 +459,9 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       const text = (n as Obj).text
       if (!str(text)) { refuse('text must be a string'); return }
       if (CUT.test(text)) { refuse(`those notes were cut short in the outline; read outline({ slide: ${num(s)} }) for the whole of them`); return }
-      if (s.notes === text.slice(0, TEXT_EDIT_MAX)) { replies[i].unchanged = true; return }
-      s.notes = text.slice(0, TEXT_EDIT_MAX)
+      if (!fits(text, 'notes')) return
+      if (s.notes === text) { replies[i].unchanged = true; return }
+      s.notes = text
       wrote(s); wroteKey(s, 'notes')
     },
     cells(c) {
@@ -482,15 +500,23 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
         if (!isObj(s) || !Array.isArray(s.data)) { refuse('each series is {name, data: [numbers]}'); continue }
         const target = series.find((x) => str(s.name) && x.name === s.name) ?? (series.length === 1 ? series[0] : undefined)
         if (!target) { refuse(`no series ${JSON.stringify(s.name ?? null)}; the series are ${series.map((x) => JSON.stringify(x.name ?? '')).join(', ')}`); continue }
-        const nums = (s.data as unknown[]).slice(0, SERIES_MAX).map((d) => typeof d === 'number' && Number.isFinite(d) ? d : 0)
+        const nums = s.data as number[]
+        const nan = nums.findIndex((d) => typeof d !== 'number' || !Number.isFinite(d))
+        if (nan >= 0) { refuse(`series data are numbers; item ${nan + 1} is ${short(nums[nan])}`); continue }
+        if (nums.length > SERIES_MAX) { refuse(`a series is ${nums.length} values; one holds ${SERIES_MAX} at most`); continue }
         // a pie keeps its slice names; the numbers land by position
-        target.data = target.type === 'pie' && Array.isArray(target.data)
-          ? (target.data as unknown[]).map((d, k) => isObj(d) ? { ...d, value: nums[k] ?? d.value } : (nums[k] ?? d))
-          : nums
+        if (target.type === 'pie' && Array.isArray(target.data)) {
+          if (target.data.length !== nums.length) { refuse(`the pie has ${target.data.length} slices; give ${target.data.length} numbers, in the outline's order`); continue }
+          target.data = (target.data as unknown[]).map((d, k) => isObj(d) ? { ...d, value: nums[k] } : nums[k])
+        } else target.data = [...nums]
         did++
       }
       if (Array.isArray(o.categories)) {
-        if (isObj(opt.xAxis)) { opt.xAxis.data = (o.categories as unknown[]).slice(0, SERIES_MAX).map(String); did++ }
+        const cats = o.categories as unknown[]
+        const odd = cats.findIndex((c) => !str(c) && !(typeof c === 'number' && Number.isFinite(c)))
+        if (odd >= 0) refuse(`categories are words or numbers; item ${odd + 1} is ${short(cats[odd])}`)
+        else if (cats.length > SERIES_MAX) refuse(`categories are ${cats.length} values; an axis holds ${SERIES_MAX} at most`)
+        else if (isObj(opt.xAxis)) { opt.xAxis.data = cats.map(String); did++ }
         else refuse('this chart has no category axis')
       }
       if (!did && replies[i].ok) refuse('nothing to change: give series [{name, data}] or categories')
@@ -527,7 +553,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       const at = o.at
       delete o.id; delete o.detach; delete o.at
       let did = 0
-      if (str(o.md) && h.el.type === 'text') { o.html = toHtml(o.md); delete o.md }
+      if (str(o.md) && h.el.type === 'text') { if (!fits(o.md, 'md')) return; o.html = toHtml(o.md); delete o.md }
       if ('parentId' in o) {
         const p = o.parentId
         delete o.parentId
@@ -571,6 +597,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
             if (!t || !str(text) || (t.type !== 'text' && t.type !== 'code')) { refuse(`texts: ${JSON.stringify(mainId)} is not a text of the component's main (its texts: ${comp.main.filter((x) => x.type === 'text').map((x) => x.id).join(', ')})`); continue }
             // the copy's own words, declared: an override the copy keeps
             // however its main moves (components.ts reads `over`)
+            if (!fits(text, `texts.${mainId}`)) continue
             const key = t.type === 'text' ? 'html' : 'content'
             t[key] = key === 'html' ? toHtml(text) : text
             t.component!.over = [key]
@@ -597,6 +624,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       const elId = id ?? freshId(o.type)
       name(`insert ${num(s)}/${elId}`)
       if (str(o.text)) { if (o.type === 'code') o.content = o.text; else if (!str(o.md) && !str(o.html)) o.md = o.text; delete o.text }
+      if (!fits(o.md, 'md') || !fits(o.content, 'content')) return
       const fields = literals(o, ['slide', 'use', 'at', 'parentId', 'texts'])
       if (!fields) return
       fields.id = elId
@@ -641,7 +669,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
         delete o.layout
       }
       for (const k of Object.keys(o)) if (!SLIDE_FIELDS.has(k)) { refuse(`${k} is not a slide field a patch sets (${[...SLIDE_FIELDS].join(', ')})`); delete o[k] }
-      if (str(o.notes)) o.notes = o.notes.slice(0, TEXT_EDIT_MAX)
+      if (!fits(o.notes, 'notes')) delete o.notes
       did += writeFields(s as unknown as Obj, o, true, detach)
       if (!did && replies[i].ok) replies[i].unchanged = true
       wrote(s)
@@ -666,6 +694,9 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       if (id === false) return
       const sid = id ?? freshId('slide')
       const roleTexts = ADD_ROLES.filter((r) => str(a[r]) && (a[r] as string).trim())
+      if (![...roleTexts.map((r) => fits(a[r], r)), fits(a.notes, 'notes')].every(Boolean)) return
+      const given = Array.isArray(a.elements) ? (a.elements as unknown[]) : []
+      if (given.length > INSERT_MAX) { refuse(`elements: ${given.length} elements; an add takes ${INSERT_MAX} at most (insert the rest in later ops, naming the slide by its id)`); return }
       let slide: Slide
       if (a.from !== undefined) {
         // a duplicate (editor.ts duplicateSlide): element ids kept, so it
@@ -684,9 +715,10 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
           t.html = toHtml(a[r] as string)
         }
       } else {
-        const raw: Obj[] = roleTexts.map((r) => ({ type: 'text', role: r, md: (a[r] as string).slice(0, TEXT_EDIT_MAX) }))
-        for (const x of Array.isArray(a.elements) ? (a.elements as unknown[]).slice(0, INSERT_MAX) : []) {
+        const raw: Obj[] = roleTexts.map((r) => ({ type: 'text', role: r, md: a[r] }))
+        for (const x of given) {
           if (!isObj(x)) { refuse('elements: each is a compact element object'); continue }
+          if (!fits(x.md, 'elements md') || !fits(x.text, 'elements text') || !fits(x.content, 'elements content')) continue
           const el = literals(x)
           if (!el) continue
           if (str(el.id) && ownId(el.id) === false) continue
@@ -702,7 +734,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
         for (const el of slide.elements) taken.add(el.id)
       }
       if (!replies[i].ok) { taken.delete(sid); return }
-      if (str(a.notes)) slide.notes = a.notes.slice(0, TEXT_EDIT_MAX)
+      if (str(a.notes)) slide.notes = a.notes
       const fields: Obj = {}
       for (const k of ['background', 'transition', 'hidden', 'unnumbered', 'name']) if (a[k] !== undefined) fields[k] = a[k]
       writeFields(slide as unknown as Obj, fields, true, true)
@@ -714,6 +746,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       work.splice(at, 0, slide)
       lastAdded.set(key, slide)
       wrote(slide)
+      for (const el of slide.elements) wrote(el)
       name(`add ${sid} after ${anchor ? num(anchor) : 0}`)
       replies[i].ids = [sid]
     },
@@ -763,11 +796,23 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
         if (was) els.push(was)
         continue
       }
+      const said = new Set<string>()
       for (const d of dropped) {
         const top = d.path.split('/')[1] ?? ''
+        said.add(top)
         const k = keyBy.get(el)?.get(top)
         const why = `${label}/${el.id} ${d.path.replace(/^\//, '')}: ${d.reason}`
         if (k !== undefined) refuse(why, k); else refuseAll(el, why)
+      }
+      // a value the gate would keep differently (a number sent as a string, a
+      // clamp) is refused by name: the reply never says ok for what the
+      // document would not hold as written
+      const mine = keyBy.get(el)
+      for (const k of was ? [...(mine?.keys() ?? [])] : Object.keys(el)) {
+        const d = said.has(k) || !(k in el) ? null : differ((result as El)[k], (el as El)[k])
+        if (!d) continue
+        const why = `${label}/${el.id} ${k}${keeps(d)}`, at = mine?.get(k)
+        if (at !== undefined) refuse(why, at); else refuseAll(el, why)
       }
       const cleaned = clean(result as El, was as El | undefined, san)
       if (cleaned.length) notes.push(`${label}/${el.id} ${cleaned.join(', ')}: markup the format does not keep was removed`)
@@ -790,6 +835,8 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
         continue
       }
       ns[k] = (result as unknown as Obj)[k]
+      const d = differ(ns[k], v)
+      if (d) { const at = keyBy.get(s)?.get(k), why = `slide ${label} ${k}${keeps(d)}`; if (at !== undefined) refuse(why, at); else refuseAll(s, why) }
     }
     ns.elements = els
     const res = ns as unknown as Slide
