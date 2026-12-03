@@ -17,7 +17,7 @@
 // restores the document as it was, byte for byte (store.ts checkpoint).
 
 import type { Store } from './store'
-import { patchDoc, type PatchError, type PatchOpts, type PatchReport } from './ops'
+import { patchDoc, settle, SETTLE_MAX, type PatchError, type PatchOpts, type PatchReport } from './ops'
 import { deckHash } from './outline'
 import { fitAutoHeights, restack } from './compactload'
 import { sanitizeHtml, sanitizeSvgCss, sanitizeSvgMarkup } from './render'
@@ -47,6 +47,17 @@ export function patchStore(store: Store, ops: unknown, opts: PatchOpts = {}): (P
   if (!next || !report.ok) return report
   const slides = next.slides
   store.commit(() => { store.doc.slides = slides }, 'slides')
+  // the editor runs one derive pass per change; a result that takes more to
+  // settle (ops.ts settle) gets them now, as more of the same in-place pass
+  // (no undo step), so the deck holds what the reply describes and the next
+  // edit, an undo or a redo moves nothing it did not ask for
+  for (let p = 0; p < SETTLE_MAX; p++) {
+    const want = settle(store.doc)
+    const was = JSON.stringify(store.doc.slides)
+    if (!want || JSON.stringify(want.slides) === was) break
+    store.touch()
+    if (JSON.stringify(store.doc.slides) === was) break // no editor listening
+  }
   // heights measured while a deck font was still loading: fit again once the
   // fonts settle, as loadDoc does (one more undoable step only if one moved,
   // and only while the deck is still the one this patch made)

@@ -296,7 +296,7 @@ the starter deck, ~37k tokens). Read the outline, write a patch.
 ```js
 const o = window.bento.outline()          // ~15 KB for the starter: every word, addressed
 window.bento.outline({ slide: 3 })        // one slide in full, each element as compact JSON
-window.bento.outline({ find: 'revenue' }) // only the lines that mention it
+window.bento.outline({ find: 'chart' })   // only the lines that mention it
 window.bento.stats()                      // counts, bytes, largest assets, bound vs literal, hash
 ```
 
@@ -431,7 +431,15 @@ with what to write instead (`at` for its slot, `"sizing": {"w": "fixed"}`
 for one that fills, `"parentId": null` to take it out of the frame). What a
 patch does beyond its ops as written is in `notes`: markup the sanitizer
 removed, bindings a layout dropped, an opacity lost (a component main's
-copies with it), where a frame put an element you inserted. `loads` names the remote addresses it introduced (a picture the
+copies with it), where a frame put an element you inserted or added (`insert`,
+`insert … use`, `add … elements`; a frame among an add's elements takes its
+children in the array's order), and any binding the deck dropped as it
+settled that no op wrote. The reply describes the deck once every derive
+pass has run (copies after their mains, frames laid out) and the live deck
+is left holding exactly that; a patch after which the deck would never
+settle (a connector inside a frame) is refused. A field you write on a
+component copy becomes the copy's own, so a main and a copy can be changed
+in one patch. `loads` names the remote addresses it introduced (a picture the
 deck will fetch, a link). A patch carries 500 ops at most; over that it is
 refused in one line (`bad-patch`), so send it in parts. A committed patch
 is one undo step; ⌘Z restores the deck byte for byte. It is applied to the
@@ -447,7 +455,9 @@ last patch, in memory). Pass the hash a report returns as the next patch's
 nothing changed (no undo step; `ok: true`, `dryRun: true`, `committed:
 false`). `outline: true`: the outline of every slide that reads differently
 after the change, as the deck stands once copies have followed their mains
-and frames are laid out. An op that is already true replies `unchanged`; adding an
+and frames are laid out. An op that is already true replies `unchanged`, judged on what the deck
+would store (a text the sanitizer trims back to the stored one is
+`unchanged`); adding an
 id that exists is refused by name, so a retry never duplicates.
 
 **Errors.** `ok: false` always means nothing changed, with `err` and

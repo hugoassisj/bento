@@ -18347,8 +18347,19 @@ behind an ok. What follows from it:
   out, copies after their mains); a value it does not keep refuses the op
   with what keeps it and what to write instead (`at`, `sizing`,
   `parentId: null`, `layout.hug`), and on an element an insert created it is
-  a note. A patch that would settle back to the deck as it was commits
-  nothing, so no undo step is empty.
+  a note (an `add`'s elements and an `insert … use` copy included). A patch
+  that would settle back to the deck as it was commits nothing, so no undo
+  step is empty.
+- **The reply is the deck at its fixed point.** The candidate runs derive
+  passes until nothing moves (at most `SETTLE_MAX`); the report describes
+  that deck, notes every binding it dropped that no op wrote, and patchstore
+  gives the live deck the same passes (in place, no undo step), so the next
+  patch, an undo or a redo moves nothing unasked. A patch after which the
+  deck never settles is refused (the cycle itself is FU-60).
+- **A field written on a component copy is the copy's own** (`component.over`,
+  as `texts` already were), so a main and a copy change in one patch.
+- **`unchanged` is judged after the gate**: a write the sanitizer brings
+  back to the stored value is unchanged, not ok-but-uncommitted.
 - **Refuse, do not cut.** A text (markdown or html) or code over 20,000 characters, 45 elements in an
   add, chart data that are not numbers, a pie given the wrong count: refused
   whole with the numbers. The gate's result is compared with what the op

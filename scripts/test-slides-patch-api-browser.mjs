@@ -196,6 +196,41 @@ try {
       await page.evaluate(() => document.querySelectorAll('.ed-thumb')[0].click())
       await page.waitForTimeout(200)
 
+      console.log('\nthe live deck settles: the next patch, an undo and a redo move nothing unasked')
+      const settleRun = await page.evaluate(() => {
+        const b = window.bento
+        const first = b.patch([{ op: 'set', id: '17/sd-tile-a', radius: '$radius.lg' }])
+        const held = JSON.stringify(b.doc.slides)
+        const second = b.patch([{ op: 'notes', slide: 1, text: 'next' }])
+        // key order aside (the gate rebuilds a slide it touched in its own order)
+        const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((q) => [q, x[q]])) : x))
+        const after = JSON.parse(JSON.stringify(b.doc.slides)); after[0].notes = JSON.parse(held)[0].notes
+        const onlyNotes = canon(after) === canon(JSON.parse(held))
+        b.undo()
+        const back = JSON.stringify(b.doc.slides) === held
+        b.undo()
+        const before = JSON.stringify(b.doc.slides)
+        b.redo()
+        const redone = JSON.stringify(b.doc.slides) === held
+        b.undo()
+        return { first, second, onlyNotes, back, redone, sameStart: before === JSON.stringify(b.doc.slides) }
+      })
+      ok(settleRun.first.committed && (settleRun.first.notes ?? []).some((n) => /dropped 2 bindings no op wrote: 17\/sd-tile-b radius=\$radius\.md/.test(n)), `a main's token change says which copy bindings the settled deck drops (${(settleRun.first.notes ?? []).join(' | ')})`)
+      ok(settleRun.second.committed && settleRun.onlyNotes && !(settleRun.second.notes ?? []).length, 'the next, unrelated patch changes only the notes it names')
+      ok(settleRun.back && settleRun.redone, 'undo and redo land exactly on the deck the first reply described')
+      ok(await snap(page) === j0, 'all undone')
+      const spaced = await page.evaluate(() => {
+        const b = window.bento
+        const one = b.patch([{ op: 'edits', id: '3/sd-title', text: '  spaced  ' }])
+        const two = b.patch([{ op: 'edits', id: '3/sd-title', text: '  spaced  ' }])
+        const tab = b.patch([{ op: 'edits', id: '3/sd-title', text: '\tTab' }])
+        const tab2 = b.patch([{ op: 'edits', id: '3/sd-title', text: '\tTab' }])
+        b.undo(); b.undo()
+        return { one, two, tab, tab2 }
+      })
+      ok(spaced.one.committed && !spaced.two.committed && spaced.two.ok && spaced.two.applied[0].unchanged === true && spaced.tab.committed && spaced.tab2.applied[0].unchanged === true, `a text the sanitizer normalises, sent again, is unchanged (${JSON.stringify(spaced.two.applied)}, ${JSON.stringify(spaced.tab2.applied)})`)
+      ok(await snap(page) === j0, 'both undone')
+
       console.log('\ntext measured while a font is still loading is fitted again once it lands')
       const late = await page.evaluate(async () => {
         let release

@@ -145,6 +145,8 @@ const TOKEN_FITS: Record<string, readonly string[]> = {
   opacity: ['opacity'],
   shadow: ['shadow'],
 }
+/** what a component copy keeps as its own anyway (components.ts OWN) */
+const COPY_OWN = new Set(['id', 'groupId', 'groupName', 'name', 'component', 'x', 'y', 'morphId', 'parentId', 'sizing', 'locked', 'hidden'])
 const NEW_ID = /^[A-Za-z][A-Za-z0-9._:-]{0,63}$/
 /** a slide id or an http(s) URL — what a `link` may hold (PR #532 cleanDoc) */
 const LINK_ID = /^[A-Za-z0-9._:/-]{1,120}$/
@@ -249,7 +251,8 @@ const toHtml = (t: string) => markdownToHtml(mdText(t))
 
 /** One op: a verb and what one list item of that verb holds. */
 export interface Op { verb: string; arg: unknown; bad?: string }
-const ALIAS: Record<string, string> = { edit: 'edits', note: 'notes', cell: 'cells', charts: 'chart', sets: 'set', inserts: 'insert', slides: 'slide', adds: 'add', removes: 'remove', moves: 'move', deletes: 'delete' }
+/** the singular a reply prints (`edit 3/sd-title`, `cell …`) read back as its verb */
+const ALIAS: Record<string, string> = { edit: 'edits', note: 'notes', cell: 'cells' }
 const verbOf = (k: unknown): string | null => !str(k) ? null : (VERBS as readonly string[]).includes(k) ? k : ALIAS[k] ?? null
 
 /**
@@ -308,8 +311,8 @@ export interface OpsOutcome {
   loads: string[]
   /** frames an op put something in or reordered: [slide id, frame id] */
   placed: Array<[string, string]>
-  /** every key an op wrote: [slide id, element id ('' = the slide), key, op index] */
-  keys: Array<[string, string, string, number]>
+  /** every key an op wrote: [slide id, element id ('' = the slide), key, op index, the value asked for when the op placed it] */
+  keys: Array<[string, string, string, number, unknown?]>
 }
 
 /**
@@ -334,6 +337,9 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
   const wrote = (o: object) => { const s = writers.get(o) ?? new Set<number>(); s.add(i); writers.set(o, s) }
   const keyBy = new Map<object, Map<string, number>>()
   const wroteKey = (o: object, k: string) => { const m = keyBy.get(o) ?? new Map<string, number>(); m.set(k, i); keyBy.set(o, m) }
+  /** a place an op asked for (x, y, w, h), read back against the settled deck */
+  const sentBy = new Map<object, Map<string, unknown>>()
+  const asked = (o: object, f: Obj) => { for (const k of ['x', 'y', 'w', 'h']) if (typeof f[k] === 'number') { wroteKey(o, k); (sentBy.get(o) ?? sentBy.set(o, new Map()).get(o)!).set(k, f[k]) } }
   const view = (): BentoDoc => ({ ...doc, slides: work }) as BentoDoc
   const counts: Record<string, number> = {}
   const over = (verb: string, max: number) => (counts[verb] = (counts[verb] ?? 0) + 1) > max && (refuse(`over ${max} ${verb} ops in one patch; send the rest in another`), true)
@@ -700,6 +706,8 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
         }
         s.elements.push(...els)
         for (const x of els) wrote(x)
+        // the copy's top-left corner is where it was asked to stand
+        for (const x of els) asked(x, { ...(x.x === bx + dx && typeof o.x === 'number' ? { x: o.x } : {}), ...(x.y === by + dy && typeof o.y === 'number' ? { y: o.y } : {}) })
         if (parent) {
           const roots = els.filter((x) => !x.parentId)
           moveIntoFrame(s, roots.map((x) => x.id), parent, at)
@@ -730,6 +738,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       el.id = elId
       if (stats.autoHeight.length) autoHeight.push({ slide: s.id, id: elId })
       for (const k of Object.keys(fields)) wroteKey(el, k)
+      asked(el, fields)
       s.elements.push(el)
       wrote(el)
       if (parent) { moveIntoFrame(s, [elId], parent, at); reoff(s); placed.push([s.id, parent]) }
@@ -848,6 +857,13 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
         if (layout && !findLayout(layout, view() as unknown as Obj)) { refuse(`no layout ${JSON.stringify(layout)}; the outline's header lists them (or add from: <slide>)`); taken.delete(sid); return }
         const { doc: x, stats } = expandDocWithStats({ compact: true, size: doc.size, theme: doc.theme, layouts: doc.layouts, slides: [{ id: sid, ...(layout ? { layout } : {}), elements: raw }] })
         slide = x.slides[0]
+        // the given elements come last, in order: a frame among them takes
+        // its children in the array's order, and each place asked is read back
+        const tail = slide.elements.slice(-(raw.length - roleTexts.length) || slide.elements.length)
+        if (tail.length === raw.length - roleTexts.length) {
+          tail.forEach((el, k) => asked(el, raw[roleTexts.length + k]))
+          for (const f of tail) if (isFrame(f) && tail.some((c) => c.parentId === f.id)) reflowByArray(slide, f.id)
+        }
         for (const n of stats.notes) notes.push(`add ${sid}: ${n.reason}`)
         autoHeight.push(...stats.autoHeight)
         stacks.push(...stats.stacks)
@@ -894,6 +910,17 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
     const o = list[i]
     if (o.bad) { refuse(o.bad); continue }
     try { run[o.verb](o.arg) } catch (err) { refuse(`could not apply: ${String((err as Error)?.message ?? err)}`) }
+  }
+
+  // a field an op changed on a component copy is the copy's own from then
+  // on (component.over, as a copy's `texts` are): its main, edited in the
+  // same patch or later, no longer writes over it
+  for (const s of work) for (const e of s.elements as El[]) {
+    const c = e.component, m = keyBy.get(e)
+    if (!c || c.main || !m) continue
+    const was = origById.get(s.id)?.elements.find((x) => x.id === e.id) as El | undefined
+    const mine = [...m.keys()].filter((k) => !COPY_OWN.has(k) && differ(e[k], was?.[k]))
+    if (mine.length) c.over = [...new Set([...(c.over ?? []), ...mine])].sort()
   }
 
   // ---- gate and clean what changed; keep the original object for what did not
@@ -962,7 +989,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
     return o && JSON.stringify(o) === JSON.stringify(res) ? o : res
   })
   const keys: OpsOutcome['keys'] = []
-  for (const s of work) for (const h of [s, ...s.elements]) for (const [k, at] of keyBy.get(h) ?? []) keys.push([s.id, h === s ? '' : h.id, k, at])
+  for (const s of work) for (const h of [s, ...s.elements]) for (const [k, at] of keyBy.get(h) ?? []) keys.push(sentBy.get(h)?.has(k) ? [s.id, h === s ? '' : h.id, k, at, sentBy.get(h)!.get(k)] : [s.id, h === s ? '' : h.id, k, at])
   return { slides: next, replies, notes, autoHeight, stacks, loads: [...loads], placed, keys }
 }
 
@@ -1092,13 +1119,71 @@ export interface PatchEnv {
  * element is there, where the layout put it). So `ok` never covers a value
  * the deck does not hold.
  */
+/** derive passes a patch's result may take to settle (one is the norm; a
+ *  copy following a main that a token moved takes two or three) */
+export const SETTLE_MAX = 6
+
+/** The deck after derive passes to its fixed point, or null when it does not
+ *  settle within SETTLE_MAX (a derive cycle: the next commit would move it
+ *  again, so the reply could not say what it holds). */
+export function settle(d: BentoDoc): BentoDoc | null {
+  const c = clone(d), mem = { palette: paletteSignature(d), tokens: tokenSignature(d) }
+  for (let p = 0; p <= SETTLE_MAX; p++) if (!derive(c, mem)) return c
+  return null
+}
+
+/** The deck does not settle: refuse the ops that, alone, leave it unsettled
+ *  (all of them when none does alone), naming what keeps moving. */
+function unsettled(doc: BentoDoc, list: Op[], r: OpsOutcome, san: Sanitizers) {
+  const live = r.replies.flatMap((x, k) => (x.ok && !x.unchanged ? [k] : []))
+  const alone = (k: number) => { const o = applyOps(doc, list.map((op, j) => (j === k ? op : { ...op, bad: 'held back' })), san); return settle({ ...doc, slides: o.slides } as BentoDoc) ? null : o }
+  const bad = live.filter((k) => alone(k))
+  // what keeps moving: an element whose box two passes disagree on
+  const c = clone({ ...doc, slides: r.slides } as BentoDoc), mem = { palette: paletteSignature(doc), tokens: tokenSignature(doc) }
+  for (let p = 0; p < SETTLE_MAX; p++) derive(c, mem)
+  const c2 = clone(c)
+  derive(c2, mem)
+  const moving: string[] = []
+  c2.slides.forEach((s, n) => (s.elements as El[]).forEach((e) => {
+    const w = c.slides[n]?.elements.find((x) => x.id === e.id)
+    if (w && JSON.stringify(w) !== JSON.stringify(e)) moving[e.from || e.to ? 'unshift' : 'push'](`${doc.slides.findIndex((x) => x.id === s.id) + 1 || s.id}/${e.id}${e.from || e.to ? (e.parentId ? ` (a connector in frame ${e.parentId})` : ' (a connector)') : ''}`)
+  }))
+  for (const k of bad.length ? bad : live) {
+    const x = r.replies[k]
+    x.ok = false
+    delete x.unchanged
+    x.reason = cut(`${x.reason ? x.reason + '; ' : ''}the deck does not settle once laid out after it: ${moving[0] ?? 'it'} keeps moving; ${/connector in frame/.test(moving[0] ?? '') ? 'keep a connector out of frames (leave out parentId)' : 'place it outside the frame, or send it without the field that moves it'}`, REASON_MAX)
+  }
+}
+
+/** Bindings the derive pass dropped that no op wrote (a copy following a
+ *  main whose token changed, a layout re-placing a bound value): noted. */
+function lostRefs(doc: BentoDoc, next: BentoDoc, cand: BentoDoc, r: OpsOutcome) {
+  const lost: string[] = []
+  next.slides.forEach((s) => {
+    const c = cand.slides.find((x) => x.id === s.id)
+    if (!c) return
+    const n = doc.slides.findIndex((x) => x.id === s.id)
+    for (const h of [s, ...s.elements] as El[]) {
+      const g = (h === (s as unknown) ? c : c.elements.find((e) => e.id === h.id)) as El | undefined
+      for (const [p, ref] of Object.entries(h.themeRefs ?? {})) if (g && !g.themeRefs?.[p]) lost.push(`${n < 0 ? s.id : n + 1}${h === (s as unknown) ? '' : '/' + h.id} ${p}=${ref}`)
+    }
+  })
+  if (lost.length) r.notes.push(`the deck as laid out dropped ${lost.length} bindings no op wrote: ${lost.slice(0, 8).join(', ')}${lost.length > 8 ? ` (+${lost.length - 8})` : ''}`)
+}
+
+/** An element (or, with eid '', the slide) by ids. */
+const find = (d: BentoDoc, sid: string, eid: string) => { const s = d.slides.find((x) => x.id === sid); return (eid ? s?.elements.find((e) => e.id === eid) : s) as El | undefined }
+/** Verbs whose whole effect is the keys they write. */
+const KEYED = new Set(['edits', 'notes', 'cells', 'chart', 'style', 'set', 'slide'])
+
 function kept(doc: BentoDoc, next: BentoDoc, cand: BentoDoc, list: Op[], r: OpsOutcome) {
-  const find = (d: BentoDoc, sid: string, eid: string) => { const s = d.slides.find((x) => x.id === sid); return (eid ? s?.elements.find((e) => e.id === eid) : s) as El | undefined }
   const mine = new Set<number>()
-  for (const [sid, eid, k, i] of r.keys) {
-    const x = r.replies[i], a = find(next, sid, eid), b = find(cand, sid, eid), arg = list[i].arg as Obj
-    // an insert into a frame is laid out as it is placed: its x and y are what it was sent
-    const sent = list[i].verb === 'insert' && typeof arg[k] === 'number' ? arg[k] : a?.[k]
+  for (const t of r.keys) {
+    const [sid, eid, k, i] = t
+    const x = r.replies[i], a = find(next, sid, eid), b = find(cand, sid, eid)
+    // an element placed in a frame is laid out as it is placed: the place asked is what was sent
+    const sent = t.length > 4 ? t[4] : a?.[k]
     if ((!x.ok && !mine.has(i)) || !a || !b || !differ(sent, b[k])) continue
     const n = doc.slides.findIndex((s) => s.id === sid)
     const f = b.parentId ? cand.slides.find((y) => y.id === sid)!.elements.find((e) => e.id === b.parentId) : undefined
@@ -1107,14 +1192,18 @@ function kept(doc: BentoDoc, next: BentoDoc, cand: BentoDoc, list: Op[], r: OpsO
     const pos = k === 'x' || k === 'y', fill = b.sizing?.[k as 'w'] === 'fill'
     const grid = isFrame(f) && f.layout.dir === 'grid'
     const main = grid || (isFrame(f) && (f.layout.dir === 'row') === (k === 'x' || k === 'w'))
-    let why = `the deck keeps ${by}`, how = ''
+    // whatever keeps it, the reason says what to write instead
+    let why = `the deck keeps ${by}`, how = b.component && !b.component.main
+      ? `; it follows its main (component ${b.component.id}): write the main, or set the copy's field in an op of its own`
+      : b.type === 'shape' && (b.fills || b.strokes) ? '; it is drawn from its fills/strokes list: write that'
+      : '; it is derived from a token, slot or main: write that instead'
     if (isFrame(f) && /^[xywh]$/.test(k) && (pos || fill || ((!main || grid) && f.layout.align === 'stretch'))) {
       why = `frame ${f.id} lays it out at ${by}`
       how = `; ${pos ? (main ? '"at" picks its slot' : `the frame's align places it`) : fill ? `it fills: "sizing": {"${k}": "fixed"} keeps a size` : `the frame's align stretches it`}, "parentId": null frees it`
     } else if (isFrame(b) && b.layout.hug && (k === 'w' || k === 'h')) { why = `it hugs its children at ${by}`; how = '; "layout": {"hug": false} keeps a size' }
-    else if ((b.from || b.to) && /^[xywh]$/.test(k)) { why = `it connects ${[b.from, b.to].filter(Boolean).map((c) => (c as { el: string }).el).join(' and ')}, at ${by}`; how = '; move those, or "from": null, "to": null frees it' }
+    else if ((b.from || b.to) && /^([xywh]|rotation|flip[XY]?)$/.test(k)) { why = `it connects ${[b.from, b.to].filter(Boolean).map((c) => (c as { el: string }).el).join(' and ')}, at ${by}`; how = '; move those, or "from": null, "to": null frees it' }
     // a new element is there, where the layout put it: said, not refused
-    if (list[i].verb === 'insert') { if (!r.notes.includes(was + why)) r.notes.push(was + why); continue }
+    if (list[i].verb === 'insert' || list[i].verb === 'add') { if (!r.notes.includes(was + why)) r.notes.push(was + why); continue }
     why += how
     mine.add(i)
     x.ok = false
@@ -1157,17 +1246,27 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
       cand = doc
       if (changed) {
         if (env.fit && (r.autoHeight.length || r.stacks.length)) env.fit(next, r)
-        // the deck as it stands once the editor's derive pass has followed
-        // the commit (copies after their mains, frames laid out): what the
-        // report describes. The palette and the tokens are the document's own.
-        cand = clone(next)
-        derive(cand, { palette: paletteSignature(doc), tokens: tokenSignature(doc) })
-        kept(doc, next, cand, list, r)
+        // the deck as it stands once the derive pass has followed the commit
+        // (copies after their mains, frames laid out), run to its fixed
+        // point: what the report describes, and what patchstore leaves the
+        // live deck holding. The palette and the tokens are the document's own.
+        const done = settle(next)
+        if (done) { cand = done; kept(doc, next, cand, list, r); lostRefs(doc, next, cand, r) } else { cand = clone(next); unsettled(doc, list, r, env.san) }
       }
       const fresh = r.replies.flatMap((x, k) => (!x.ok && !held.has(k) ? [k] : []))
       if (!opts.partial || !fresh.length) break
       for (const k of fresh) held.set(k, r.replies[k])
     }
+    // `unchanged` is what the gate leaves: a write it normalises back to the
+    // stored value (edge spaces, a tab) changed nothing
+    const byOp = new Map<number, OpsOutcome['keys']>()
+    for (const t of r.keys) byOp.set(t[3], [...(byOp.get(t[3]) ?? []), t])
+    r.replies.forEach((x, k) => {
+      const arg = list[k].arg as Obj, mine = byOp.get(k) ?? []
+      if (!x.ok || x.unchanged) return
+      if (changed && (!KEYED.has(list[k].verb) || !mine.length || (isObj(arg) && ('parentId' in arg || 'at' in arg || (list[k].verb === 'slide' && 'layout' in arg))))) return
+      if (!changed || mine.every(([sid, eid, key]) => { const a = find(next, sid, eid), b = find(doc, sid, eid); return a && b && !differ(a[key], b[key]) })) x.unchanged = true
+    })
     let refused = r.replies.filter((x) => !x.ok).length
     // taken: every op passed, or with `partial` at least one did
     let taken = !refused || (!!opts.partial && refused < list.length)
@@ -1175,7 +1274,7 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
     // derive pass undid is refused, op by op
     // (a slide no op touched is as the store's derive pass left it)
     if (changed && taken && cand.slides.length === doc.slides.length && cand.slides.every((x, k) => r.slides[k] === doc.slides[k] || JSON.stringify(x) === JSON.stringify(doc.slides[k]))) {
-      for (const x of r.replies) if (x.ok && !x.unchanged) { x.ok = false; x.reason = 'the deck as laid out reads the same: nothing would change' }
+      for (const x of r.replies) if (x.ok && !x.unchanged) { x.ok = false; x.reason = 'the deck as laid out reads the same: nothing would change (a frame, a main or a token puts it back); write that instead' }
       refused = r.replies.filter((x) => !x.ok).length
       taken = !!opts.partial && refused < list.length
       changed = false
@@ -1218,7 +1317,7 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
       ...(r.notes.length && usable ? { notes: some(r.notes.map((n) => cut(n, REASON_MAX))) } : {}),
       ...(r.loads.length && usable ? { loads: some(r.loads) } : {}),
       slides: (commit ? r.slides : doc.slides).length,
-      hash: commit ? deckHash(next) : now,
+      hash: commit ? deckHash(cand) : now,
     }
     if (opts.outline && usable) {
       // every slide that reads differently, a copy that followed its main on another slide included
