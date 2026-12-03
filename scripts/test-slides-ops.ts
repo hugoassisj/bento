@@ -524,6 +524,8 @@ console.log('\npatch: nothing is cut or coerced in silence')
   const co = one({ op: 'set', id: '1/sd-title', x: '12' })
   ok(!co.R.committed && /1\/sd-title x: the format keeps 12, not "12"/.test(co.why), `a value the gate would coerce is refused, saying what it would keep (${co.why})`)
   ok(rep(run(d, [{ op: 'set', id: '1/sd-title', x: 12 }])).committed, 'the same value written as the format holds it applies')
+  const proto = rep(run(d, [{ op: 'set', id: '1/sd-title', toString: 1 }, { op: 'set', id: '1/sd-title', fx: { valueOf: 2 } }]))
+  ok(!proto.ok && proto.skipped.length === 2 && proto.skipped.every((x) => /not a key a patch writes/.test(x.reason)), `a key that would reach the prototype is refused, at the top and inside an object (${proto.skipped.map((x) => x.reason).join(' | ')})`)
   const nest = one({ op: 'set', id: '1/sd-title', fx: { step: '2' } })
   ok(!nest.R.committed && /1\/sd-title fx\.step: the format keeps 2, not "2"/.test(nest.why), `inside an object too, by its path (${nest.why})`)
   const inAdd = one({ op: 'add', after: 1, id: 'nn', layout: 'blank', elements: [{ type: 'text', id: 'q', md: 'a', x: '12', y: 0, w: 100, opacity: 7, bogus: 1 }] })
@@ -671,6 +673,11 @@ console.log('\npatch: what ok means, and how long a reply can be')
       const order = (x: BentoDoc) => frameChildren(x.slides[n - 1], x.slides[n - 1].elements.find((k) => k.id === fid) as any).map((k) => k.id).join()
       if (order(settled(r.next)) !== order(r.next) || rep(r).notes) undone.push(JSON.stringify(op))
     }
+  }
+  for (const at of [0, 1, 2, 3]) {
+    const r = run(d, [{ op: 'insert', slide: 17, type: 'shape', shape: 'rect', id: 'gap-card', w: 120, h: 120, fill: 'bg2', parentId: 'sd-cards', at }]); tried++
+    const kids = frameChildren(settled(r.next!).slides[16], settled(r.next!).slides[16].elements.find((k) => k.id === 'sd-cards') as any).map((k) => k.id)
+    if (kids.indexOf('gap-card') !== at || rep(r).notes) undone.push(`insert at ${at}: ${kids.join()}`)
   }
   ok(tried > 150 && undone.length === 0, `${tried} moves inside and between the frames of slides 1 and 17 (mains, copies, their members) all stay where the op put them after the derive pass (undone: ${undone.slice(0, 2).join(' ') || 'none'})`)
   const moved = rep(run(d, [{ op: 'set', id: '17/sd-card-0', at: 2 }]))

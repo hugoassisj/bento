@@ -449,7 +449,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
         return
       }
       if (v === null ? cur === undefined : JSON.stringify(cur) === JSON.stringify(v)) return
-      if (!put(holder, path, v === null ? undefined : clone(v))) return
+      if (!put(holder, path, v === null ? undefined : clone(v))) { refuse(`${path}: not a key a patch writes`); return }
       dropRefs(holder, path)
       did++
     }
@@ -719,7 +719,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       for (const k of Object.keys(fields)) wroteKey(el, k)
       s.elements.push(el)
       wrote(el)
-      if (parent) { moveIntoFrame(s, [elId], parent, at); placed.push([s.id, parent]) }
+      if (parent) { moveIntoFrame(s, [elId], parent, at); reoff(s); placed.push([s.id, parent]) }
       replies[i].ids = [`${num(s)}/${elId}`]
     },
     delete(d) {
