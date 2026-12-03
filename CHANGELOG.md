@@ -76,7 +76,10 @@ pre-1.0.
   Typing with a box selected adds to the end instead of replacing what it
   says. A box you just inserted still opens with its starter text selected
   so you can type over it, an empty placeholder simply opens with the caret
-  in it, and Edit text in the right-click menu still selects everything.
+  in it, and Edit text in the right-click menu still selects everything. In a
+  box with a page number, a date or a formula, a click on the words around
+  them lands in the same place, and a click on the number, date or formula
+  itself puts the caret at the end, so typing never breaks one.
 
 ## [1.3.0] — 2026-11-22
 

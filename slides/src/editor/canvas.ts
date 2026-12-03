@@ -10,10 +10,11 @@ import type { Store } from '../store'
 import { t } from '../i18n'
 import { defaultShape, internAsset, ratioLocked, readableInk, uid, type ShapeElement, type SlideElement, type TableElement, type TextElement } from '../model'
 import { estimatedFrames, fencedElements, splitFences, toggleCodeOnSelection, type FencePart, type PartFrame } from './codefence'
-import { cssColor, renderSlide, sanitizeHtml } from '../render'
+import { cssColor, fieldContext, renderSlide, resolveFields, resolveMath, sanitizeHtml } from '../render'
 import { autoformatAtCaret, autolinkAtCaret, clearAutoformat, markdownToHtml, stripMarkerEscapes, undoAutoformat } from './markdown'
 import { enterInEmptyNested, itemToLine, lineToList, shiftLines } from './typedlist'
-import { inList, shiftList, shiftListHtml, undoIndent } from './listindent'
+import { inList, offsetOf, shiftList, shiftListHtml, undoIndent } from './listindent'
+import { sourceCaret } from './rawcaret'
 import { bulletsToLists } from './bullets'
 import { clipboardToHtml } from './paste'
 import { freshGroups } from './clipboard'
@@ -2230,9 +2231,17 @@ export class SlideCanvas {
     // even when the text did NOT change, and only a re-render can do that.
     this.editingShowedRaw = false
     let emptyPlaceholder = false
+    // A click on a box that switches to source below is read on what it
+    // showed, before the switch moves the text from under the pointer, and
+    // carried over only where the source position is exact (rawcaret.ts):
+    // never inside a {{field}} or a formula. Undefined: no switch happened.
+    let rawAt: { node: Node; offset: number } | null | undefined
     // (`\(` and `\[` open formulas too, #540 — and an unrendered one wears the
     // editor's hint span, which must never be what the author edits)
     if (model?.type === 'text' && typeof model.html === 'string' && /\{\{|\$|\\[([]/.test(model.html)) {
+      const hit = typeof entry === 'object' ? caretFromPoint(inner, entry.x, entry.y) : null
+      const shown = inner.textContent ?? ''
+      const clicked = hit && hit.node instanceof Text ? offsetOf(inner, hit.node, hit.offset) : -1
       // SANITIZED, even though the point of the swap is to show what the model
       // holds. This is the only place raw model html reaches the live canvas —
       // the render path has always cleaned it — so without this, double-
@@ -2243,6 +2252,10 @@ export class SlideCanvas {
       // survive verbatim, which is the entire purpose of showing the raw html.
       inner.innerHTML = sanitizeHtml(model.html)
       this.editingShowedRaw = true
+      const slide = this.store.slide
+      const fields = fieldContext(this.store.doc, slide)
+      const p = clicked < 0 ? null : sourceCaret(inner, shown, clicked, hit!.offset === 0, (h) => resolveMath(sanitizeHtml(resolveFields(h, fields)), mathHintTitle))
+      rawAt = p ? { node: p.node, offset: p.off } : null
     } else if (model?.type === 'code' && typeof model.content === 'string') {
       // When editing code, we always treat the content as raw text to preserve formatting.
       inner.innerText = model.content
@@ -2275,9 +2288,10 @@ export class SlideCanvas {
     node.classList.add('bento-editing')
     inner.contentEditable = 'true'
     // Resolved BEFORE focus(), which may scroll the box to reveal the caret
-    // and leave the point aimed elsewhere; after the raw-source swap above,
-    // so the caret lands in what is being edited. Off the text: the end.
-    const at = emptyPlaceholder || typeof entry !== 'object' ? null : caretFromPoint(inner, entry.x, entry.y)
+    // and leave the point aimed elsewhere; after a code box's swap to its
+    // source, so the caret lands in what is being edited (a field or formula
+    // swap resolved it above). Off the text: the end.
+    const at = emptyPlaceholder || typeof entry !== 'object' ? null : rawAt !== undefined ? rawAt : caretFromPoint(inner, entry.x, entry.y)
     const mode = emptyPlaceholder ? 'caret' : typeof entry === 'object' ? (at ? 'caret' : 'end') : entry
     inner.focus()
     const sel = document.getSelection()

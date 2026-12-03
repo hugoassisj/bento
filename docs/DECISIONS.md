@@ -18343,9 +18343,20 @@ mainstream editor puts the caret at the click. What each entry does now
 - **Double-click, or a tap on the already selected box (touch):** the caret
   at the point, resolved with `document.caretPositionFromPoint` (standard;
   Firefox and Chromium) or `document.caretRangeFromPoint` (WebKit's, the only
-  one it has). A point that resolves outside the text, or a raw-source swap
-  (`{{page}}`, `$…$`) that moved the text from under it, puts the caret at the
+  one it has). A point that resolves outside the text puts the caret at the
   end. No word selection is emulated; a caret is the minimum and the norm.
+- **A box that switches to its source as it opens** (`{{page}}`, `{{date}}`,
+  `$…$`, `$$…$$`): the click is read on the resolved view, before the switch
+  moves the text from under the pointer, and carried to the same character
+  of the source only where that is exact (plain text before, between or
+  after tokens). A click on a field's value or in a formula has no exact
+  source position, so the caret goes to the end. The caret is never put
+  inside a token: the first version used the point after the switch and a
+  typed letter made `{{pageZ}}` or `$E=mc^2Z$`. Exact is checked by the
+  renderer itself, not by a second parser (`editor/rawcaret.ts`): a marker at
+  the candidate source offset must render at the clicked offset, the rest
+  must render unchanged, and the marker must be in neither a formula nor a
+  `{{…}}`.
 - **A box just inserted:** everything selected, as before. Its starter text
   is there to be typed over.
 - **The context menu's Edit text:** everything selected, as Figma does on
