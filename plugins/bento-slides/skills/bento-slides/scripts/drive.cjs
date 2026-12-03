@@ -139,15 +139,22 @@ async function photographShow(browser, file, size) {
   await page.waitForSelector('.bento-present-overlay .reveal .slides > section.present', { timeout: 30000 })
   await page.addStyleTag({ content: '.reveal .slide-number, .reveal .progress, .reveal .controls, .bento-present-toast { display: none !important; }' })
   await page.evaluate(() => document.fonts.ready)
-  // the steps → walks through on each slide of the show (steps.ts stepsOf)
-  const steps = await page.evaluate(() => window.bento.doc.slides.filter((s) => !s.stateOf && !s.hidden).map((s) => new Set(s.elements
-    .map((e) => (e.fx && typeof e.fx.step === 'number' && Number.isFinite(e.fx.step) && e.fx.step > 0 ? Math.floor(e.fx.step) : 0)).filter((n) => n > 0)).size))
+  // each slide of the show (no hidden or state slide), by its index in the
+  // deck, with the number of steps → walks through on it (steps.ts stepsOf)
+  const plan = await page.evaluate(() => window.bento.doc.slides.map((s, i) => ({ i, show: !s.stateOf && !s.hidden, steps: new Set(s.elements
+    .map((e) => (e.fx && typeof e.fx.step === 'number' && Number.isFinite(e.fx.step) && e.fx.step > 0 ? Math.floor(e.fx.step) : 0)).filter((n) => n > 0)).size }))
+    .filter((s) => s.show))
+  const SLIDE = '.bento-present-overlay .reveal .slides > section.present'
+  const at = () => page.evaluate((sel) => { const p = document.querySelector(sel); return p ? [...p.parentElement.children].indexOf(p) : -1 }, SLIDE)
   const urls = []
-  for (let i = 0; i < steps.length; i++) {
-    for (let k = i ? 0 : 1; k <= steps[i]; k++) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(80) }
+  for (const { i, steps } of plan) {
+    // the show can open on a slide it does not walk (a hidden first slide): press on until slide i is up
+    for (let n = 0; (await at()) !== i && n < 200; n++) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(60) }
+    if ((await at()) !== i) { urls.push(`failed: the show did not reach slide ${i + 1}`); continue }
+    for (let k = 0; k < steps; k++) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(80) }
     await page.waitForTimeout(400)
-    const box = await page.locator('.bento-present-overlay .reveal .slides > section.present').first().boundingBox()
-    urls.push(box ? 'data:image/png;base64,' + (await page.screenshot({ clip: box })).toString('base64') : 'failed: no slide on screen')
+    const box = (await at()) === i ? await page.locator(SLIDE).first().boundingBox() : null
+    urls.push(box ? 'data:image/png;base64,' + (await page.screenshot({ clip: box })).toString('base64') : `failed: slide ${i + 1} left the screen while its steps were revealed`)
   }
   await page.context().close()
   return urls
@@ -187,30 +194,42 @@ async function main() {
   const margin = process.env.MARGIN === undefined ? undefined : Number(process.env.MARGIN)
   if (!deck) { console.error('no .bento.html given'); process.exit(2) }
   if (margin !== undefined && !(margin >= 0)) { console.error(`MARGIN must be a number of 0 or more, not "${process.env.MARGIN}"`); process.exit(2) }
+  // what the app would refuse to open in its editor, said before a browser starts
+  const block = /<script[^>]*\bid="bento-doc"[^>]*>([\s\S]*?)<\/script>/.exec(readFileSync(deck, 'utf8'))
+  if (!block) throw Object.assign(new Error(`${deck} has no #bento-doc block: it is not a bento file`), { fix: 'Pass the deck\'s .bento.html, or copy the app the skill bundles (assets/Bento_Slides.bento.html).' })
+  let held = null
+  try { held = block[1].trim() ? JSON.parse(block[1]) : null } catch { /* the app opens its starter deck for an unreadable block */ }
+  if (held && held.format === 'bento/enc') throw Object.assign(new Error('the deck is password-protected'), { fix: 'Ask the user to open it and remove the password, or to give you its JSON (Copy document JSON).' })
+  if (held && held.format && held.format !== 'bento/slides') throw Object.assign(new Error(`the deck is a ${held.format} document, not bento/slides`), { fix: 'This script and skill are for bento/slides decks only.' })
+  if (held && held.readonly) throw Object.assign(new Error('the deck is a read-only player file: it opens in the show, not the editor'), { fix: 'Edit its full JSON with splice.mjs, leaving "readonly" as it is.' })
+  let doc = null
+  if (json) {
+    try { doc = JSON.parse(readFileSync(json, 'utf8')) } catch (e) {
+      throw Object.assign(new Error(`${json} is not JSON: ${e.message}`), { fix: 'Write one JSON document to the file: no code fences, comments or trailing commas.' })
+    }
+  }
   const { chromium } = loadBrowserPackage()
-  const browser = await chromium.launch()
+  const browser = await chromium.launch().catch((e) => {
+    throw Object.assign(new Error(`Chromium did not start: ${String(e.message).split('\n')[0]}`), { fix: 'Run `npx playwright install chromium` in the folder you run drive.cjs from.' })
+  })
   try {
     const page = await newPage(browser, { viewport: { width: 1600, height: 1000 } })
     await page.goto(pathToFileURL(resolve(deck)).href)
     await page.waitForFunction(() => window.bento && window.bento.loadDoc)
     const out = {}
-    let doc = null
     if (json) {
-      doc = JSON.parse(readFileSync(json, 'utf8'))
       // as splice.mjs does: a document with no "assets" key keeps the deck's own
       // pictures, fonts and files (read from the file's block, not the page, so
       // an empty app does not hand on its starter deck's)
-      if (doc && typeof doc === 'object' && !('assets' in doc)) {
-        const block = /<script[^>]*\bid="bento-doc"[^>]*>([\s\S]*?)<\/script>/.exec(readFileSync(deck, 'utf8'))
-        let old = null
-        try { old = block && block[1].trim() ? JSON.parse(block[1]) : null } catch { /* not a readable block: nothing to keep */ }
-        if (old && old.assets && typeof old.assets === 'object') { doc.assets = old.assets; out.assetsKept = Object.keys(old.assets).length }
+      if (doc && typeof doc === 'object' && !('assets' in doc) && held && held.assets && typeof held.assets === 'object') {
+        doc.assets = held.assets
+        out.assetsKept = Object.keys(held.assets).length
       }
       out.load = await page.evaluate((j) => {
         const r = window.bento.loadDoc(j)
         return r && { dropped: r.dropped, expanded: r.expanded, fitted: r.fitted, laidOut: r.laidOut }
       }, JSON.stringify(doc))
-      if (!out.load) throw new Error('not a bento/slides document: nothing was loaded')
+      if (!out.load) throw Object.assign(new Error(`${json} is not a bento/slides document: nothing was loaded, the deck is unchanged`), { fix: 'Write an object with "format": "bento/slides" and a non-empty "slides" array (the compact form adds "compact": true).' })
       out.load.dropped = out.load.dropped.map((d) => ({ ...d, fix: dropFix(d.reason) }))
     }
     await page.evaluate(() => document.fonts.ready)

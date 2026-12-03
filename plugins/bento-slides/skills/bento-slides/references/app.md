@@ -42,6 +42,10 @@ the command sets `validate()`'s side margin (in 1280-wide units).
   (`shots: "renderAll"`; a slide it cannot draw is listed in
   `renderFailed`); otherwise the script opens the deck in the show
   (`shots: "show"`).
+- When it cannot do the job it prints `{ "error", "fix" }` and exits 1,
+  leaving the deck as it was: a password-protected deck, another app's
+  document, a read-only player file, a `doc.json` that is not JSON or not a
+  document, or no browser package.
 - Leave out `doc.json` to check and photograph a deck without changing it.
   Do that once before you edit someone's deck: its findings are the ones
   that were already there, and after your load only the new ones are yours.

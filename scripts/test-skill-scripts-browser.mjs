@@ -168,6 +168,17 @@ try {
   const entries = [...(rr?.findings ?? []), ...(rr?.load?.dropped ?? [])]
   ok(entries.length >= 3 && entries.every((f) => typeof f.fix === 'string' && f.fix.length > 10), `every finding and every dropped entry names its fix (${entries.length} entries)`)
 
+  console.log('\na show that opens on a hidden slide: the pictures are still the walked slides\n')
+  const hiddenDeck = join(dir, 'Hidden.bento.html')
+  copyFileSync(shell, hiddenDeck)
+  writeFileSync(join(dir, 'hidden.json'), JSON.stringify({ format: 'bento/slides', compact: true, slides: [
+    { id: 'hid', hidden: true, background: '#000000', elements: [] }, { id: 'one', background: '#FF0000', elements: [] },
+    { id: 'st', stateOf: 'one', background: '#00FF00', elements: [] }, { id: 'two', background: '#0000FF', elements: [] }] }))
+  const hr = report(run(hiddenDeck, 'hidden.json', 'shots-hidden'))
+  const hp = pngs('shots-hidden')
+  const hc = hp.length === 2 ? [await sample(join(dir, 'shots-hidden', hp[0]), [[10, 10]]), await sample(join(dir, 'shots-hidden', hp[1]), [[10, 10]])].map((x) => x.at[0]) : []
+  ok(!hr?.renderFailed && hp.length === 2 && near(hc[0], [255, 0, 0]) && near(hc[1], [0, 0, 255]), `a hidden first slide and a state slide are left out: two pictures, the red slide then the blue (${JSON.stringify(hc)})`)
+
   console.log('\na text child is measured at the width written, not the one the frame gives it (frames.md)\n')
   const narrowDeck = join(dir, 'Narrow.bento.html')
   copyFileSync(shell, narrowDeck)

@@ -519,7 +519,7 @@ for (const api of new Set(used)) {
   if (api === 'renderAll') { ok(/typeof window\.bento\.renderAll === 'function'/.test(driveJs), 'drive.cjs uses window.bento.renderAll only where the shell has it'); continue }
   ok(['loadDoc', 'validate', 'serialize', 'doc', 'read', 'schema'].includes(api) && (api === 'doc' ? /get doc\(\)/.test(mainSrc) : mainSrc.includes(`  ${api}`)), `drive.cjs calls window.bento.${api}, which exists`)
 }
-ok(/filter\(\(s\) => !s\.stateOf && !s\.hidden\)/.test(driveJs), 'drive.cjs walks the slides inLinearFlow walks (no hidden, no states)')
+ok(/show: !s\.stateOf && !s\.hidden/.test(driveJs) && /\(await at\(\)\) !== i/.test(driveJs), 'drive.cjs photographs the slides inLinearFlow walks (no hidden, no states), each by its index in the deck')
 ok(/if \(location\.hash === '#present'\) \{\n\s+editor\.present\(true\)/.test(mainSrc) && driveJs.includes(".href + '#present'"), 'drive.cjs opens the deck at #present, which starts the show from the first slide')
 ok(/overlay\.className = 'bento-present-overlay'/.test(presentSrc) && driveJs.includes("'.bento-present-overlay .reveal .slides > section.present'"), 'drive.cjs photographs the slide on screen in the show, not the editor')
 ok(/lsGet\('bento-reduce-motion'\)/.test(presentSrc) && driveJs.includes("localStorage.setItem('bento-reduce-motion', 'on')"), 'drive.cjs turns the show\'s reduced motion on, so each slide is drawn in its final state')
@@ -908,7 +908,7 @@ console.log('\ndrive.cjs details (item 5)\n')
 console.log('\na document without assets keeps the deck\'s (round 2, finding 2)\n')
 {
   // run end to end on the starter deck by test-skill-scripts-browser.mjs
-  ok(/if \(old\.assets\) doc\.assets = old\.assets|if \(!\('assets' in doc\) && old\.assets\) doc\.assets = old\.assets/.test(spliceJs) && /!\('assets' in doc\)/.test(driveJs) && /doc\.assets = old\.assets; out\.assetsKept/.test(driveJs), 'splice.mjs and drive.cjs both put the deck\'s assets back when the document has none')
+  ok(/if \(old\.assets\) doc\.assets = old\.assets|if \(!\('assets' in doc\) && old\.assets\) doc\.assets = old\.assets/.test(spliceJs) && /!\('assets' in doc\)/.test(driveJs) && /doc\.assets = held\.assets\s+out\.assetsKept = Object\.keys\(held\.assets\)\.length/.test(driveJs), 'splice.mjs and drive.cjs both put the deck\'s assets back when the document has none')
   ok(/Leave `assets` out of it and the deck's own `assets` are put back, as `splice\.mjs` does \(`assetsKept` counts them\)/.test(flat(app)), 'app.md says drive.cjs keeps the deck\'s assets')
   ok(/\(`splice\.mjs` and `drive\.cjs` do that for you when your document has no `assets` key\)/.test(flat(s1)), 'SKILL.md says both scripts put them back')
 }
@@ -964,6 +964,30 @@ console.log('\ndrive.cjs: every entry of its report names the fix (round 2, chec
   ok(losses.some((l) => l.code === 'role-keys-replaced' && /`id`, `color`, `fx`/.test(l.message) && l.element === 'ltc-title'), 'the styled title is reported with the keys the slot replaced (id, color, fx)')
   ok(drive.roleLosses({ ...input, compact: undefined }, built(input)).length === 0, 'a full document places nothing by role, so nothing is reported')
   ok(/plus two of the script's own, read from the built slides: `role-element-removed` \(an element placed by `role` is not on the slide\) and `role-keys-replaced`/.test(flat(app)), 'app.md documents the report and both of the script\'s codes')
+}
+
+console.log('\ndrive.cjs refuses, before a browser starts, what the editor cannot open\n')
+{
+  const dir = mkdtempSync(join(tmpdir(), 'skill-drive-refuse-'))
+  try {
+    const put = (f: string, body: string) => { writeFileSync(join(dir, f), body); return f }
+    const wrap = (j: unknown) => `<html><script type="application/bento+json" id="bento-doc">${JSON.stringify(j)}</script></html>`
+    const env = { ...process.env, NODE_PATH: '' }
+    const refuse = (args: string[]) => { const r = spawnSync(process.execPath, [join(root, DIR, 'scripts/drive.cjs'), ...args], { cwd: dir, encoding: 'utf8', env }); let e: any = null; try { e = JSON.parse(r.stderr) } catch { /* below */ } return { status: r.status, e } }
+    const cases: Array<[string, string[], RegExp]> = [
+      ['a password-protected deck', [put('enc.bento.html', wrap({ format: 'bento/enc', v: 1 }))], /password-protected/],
+      ['another app\'s document', [put('sp.bento.html', wrap({ format: 'bento/spaces', pages: [] }))], /bento\/spaces document/],
+      ['a read-only player file', [put('ro.bento.html', wrap({ format: 'bento/slides', readonly: true, slides: [{ id: 's', elements: [] }] }))], /read-only player/],
+      ['a file with no document block', [put('none.html', '<html></html>')], /no #bento-doc block/],
+      ['a doc.json that is not JSON', [put('ok.bento.html', wrap({ format: 'bento/slides', slides: [{ id: 's', elements: [] }] })), put('bad.json', '```json\n{}\n```')], /is not JSON/],
+    ]
+    for (const [what, args, msg] of cases) {
+      const r = refuse(args)
+      ok(r.status === 1 && msg.test(r.e?.error ?? '') && typeof r.e?.fix === 'string' && r.e.fix.length > 10, `${what}: refused with its reason and a fix (${r.e?.error ?? r.status})`)
+    }
+    ok(readFileSync(join(dir, 'ok.bento.html'), 'utf8') === wrap({ format: 'bento/slides', slides: [{ id: 's', elements: [] }] }), '…and the deck is left as it was')
+    ok(/When it cannot do the job it prints `\{ "error", "fix" \}` and exits 1, leaving the deck as it was/.test(flat(app)), 'app.md says how it refuses')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
 console.log('\nembed and table-linked charts (round 2, item 4)\n')
