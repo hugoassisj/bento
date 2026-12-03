@@ -499,6 +499,55 @@ try {
     }, [editingInner, w])
     ok(await inItem('Two') === true && await inItem('One') === false && !/<li>Three/.test(h), `with the caret in "Two" only that line becomes a bullet, still bold (${h})`)
     await commit()
+
+    // the break is in an italic run AFTER the caret's text on the same line
+    await oneBox('Lead <i>it<br>al</i> tail<br>Last')
+    await editAll()
+    await clickIn('Lead')
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === '<ul><li>Lead <i>it</i></li></ul><i>al</i> tail<br>Last', `with the caret before an italic run that holds a break, only the caret's visual line moves (${norm(await live())})`)
+    await commit()
+  }
+
+  console.log('\na selection that only reaches the next line\n')
+  {
+    // Home, Shift+Down: the first item and the line break after it
+    await oneBox('<ul><li>One</li><li>Two</li></ul>')
+    await editAll()
+    await clickIn('One')
+    await p.keyboard.press('Home')
+    await p.keyboard.press('Shift+ArrowDown')
+    ok((await selText()).trim() === 'One', `Home, Shift+Down selects the first item up to the start of the next ("${await selText()}")`)
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === '<ul><li>One</li><li>Two</li></ul>', `Tab leaves both: the first item cannot nest, and Two has no selected character (${norm(await live())})`)
+    await commit()
+
+    // End, Shift+Right: only the break between two items
+    await oneBox('<ul><li>One</li><li>Two</li></ul>')
+    await editAll()
+    await clickIn('One')
+    await p.keyboard.press('End')
+    await p.keyboard.press('Shift+ArrowRight')
+    const onlyBreak = await p.evaluate(() => !getSelection().isCollapsed && getSelection().toString().trim() === '')
+    ok(onlyBreak, `End, Shift+Right selects only the break after One`)
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === '<ul><li>One</li><li>Two</li></ul>', `Tab on it moves neither line (${norm(await live())})`)
+    await p.keyboard.press('Shift+Tab')
+    ok(norm(await live()) === '<ul><li>One</li><li>Two</li></ul>', `nor does Shift+Tab (${norm(await live())})`)
+    await commit()
+  }
+
+  console.log('\n⌘Z after Tab in a list puts the caret back on its own line\n')
+  {
+    await oneBox('<ul><li>One</li><li>Two</li></ul>')
+    await editAll()
+    await clickIn('Two')
+    await p.keyboard.press('Home')
+    await p.keyboard.press('Tab')
+    await p.keyboard.press(`${MOD}+z`)
+    await p.keyboard.type('X')
+    ok(norm(await live()) === '<ul><li>One</li><li>XTwo</li></ul>', `the caret is at the start of Two again, not the end of One (${norm(await live())})`)
+    await commit()
   }
 
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
