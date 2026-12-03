@@ -515,6 +515,9 @@ console.log('\na value written in `use.over` is never undone by the main\'s bind
     && /unknown palette slot `accent9`/.test(stats.notes.find((n) => n.path === '/slides/1/elements/3/over/bg/fill')?.reason ?? '') && /unknown palette slot `brand`/.test(stats.notes.find((n) => n.path === '/slides/1/elements/3/over/title/color')?.reason ?? ''), 'a name in over that does not resolve is reported; the copy keeps the main\'s value AND its binding, and overrides nothing')
   ok(at(d, 'pair-bg').fill === '#0E9F6E' && at(d, 'pair-bg').themeRefs?.fill === 'accent2' && JSON.stringify(at(d, 'pair-bg').component!.over) === '["fill","themeRefs"]', 'a themeRefs entry in over whose property is left out is read as that name, as at the top level')
   ok(stats.notes.length === 2, `nothing else is reported (${stats.notes.length} notes)`)
+  const sneaky = expandDoc(JSON.parse(JSON.stringify(src).replace('"over":{"bg":{"fill":"#CC0000"}', '"over":{"bg":{"__proto__":{"locked":true},"fill":"#CC0000"}')))
+  const sb = at(sneaky, 'lit-bg')
+  ok(sb.fill === '#CC0000' && sb.locked === undefined && Object.getPrototypeOf(sb) === Object.prototype, 'a `__proto__` key in over is not laid onto the copy (its prototype stays Object.prototype)')
   const sig = mainSig(components(d)[0].main)
   ok(d.slides[1].elements.every((e) => (e as unknown as R).component!.sig === sig), 'every copy member carries the main\'s current sig')
   // what opening does: one derive pass with nothing remembered

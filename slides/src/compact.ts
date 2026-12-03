@@ -603,7 +603,7 @@ function eachString(v: unknown, path: string, key: string, fn: (s: string, path:
  * caller puts the whole property back to its default.
  */
 function bindNested(holder: Obj, top: string, plain: Obj, doc: BentoDoc, base: string, stats: ExpandStats, link = TOKEN_KEYS.has(top)): boolean {
-  if ((!link && !(top in LITERAL_ONLY)) || !holder[top] || typeof holder[top] !== 'object') return true
+  if ((!link && !Object.hasOwn(LITERAL_ONLY, top)) || !Object.hasOwn(holder, top) || !holder[top] || typeof holder[top] !== 'object') return true
   const val = clone(holder[top])
   const found: Array<[string, string]> = []
   let whole = false
@@ -628,7 +628,7 @@ function bindNested(holder: Obj, top: string, plain: Obj, doc: BentoDoc, base: s
     if (!link) return GONE
     const sub = path.split('.')
     const dflt = plain[top]
-    if (sub.length === 2 && isObj(dflt) && sub[1] in dflt) return dflt[sub[1]]
+    if (sub.length === 2 && isObj(dflt) && Object.hasOwn(dflt, sub[1])) return dflt[sub[1]]
     whole = true
     return s
   })
@@ -748,7 +748,7 @@ function useCopies(comp: ComponentInfo, raw: Obj, slideId: string, i: number, pa
     for (const [p, v] of Object.entries(props)) {
       if (p === 'md' && el.type === 'text' && typeof v === 'string') { if (typeof props.html !== 'string') given.html = markdownToHtml(v) }
       else if (USE_OWN.has(p)) stats.notes.push({ path: `${path}/over/${k}/${p}`, reason: `\`${p}\` belongs to the copy itself and cannot be overridden` })
-      else given[p] = v
+      else if (p !== '__proto__') given[p] = v // a key JSON can carry, and an assignment would hang on the copy as its prototype
     }
     const kept = isObj(el.themeRefs) ? el.themeRefs : {}
     for (const p of Object.keys(given)) if (p !== 'themeRefs') el[p] = clone(given[p])

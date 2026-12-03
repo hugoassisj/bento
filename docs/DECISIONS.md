@@ -18344,9 +18344,9 @@ added by any of this.
   it is not filled.
 - **Byte cost**, `slides/dist-single/Bento_Slides.bento.html`: 694,757 B on
   `86fb9bc`; 697,569 B with names, `use`, `like` and the theme defaults
-  (+2,812); 697,662 B with the `use.over` fix (+93); 699,489 B with nested
-  names, the literal-only reports and the colour-word list (+1,827, about
-  1.5 KB of source for the list). +4,732 B in all.
+  (+2,812); 697,662 B with the `use.over` fix (+93); 699,500 B with nested
+  names, the literal-only reports and the colour-word list (+1,838, about
+  1.5 KB of source for the list). +4,743 B in all.
 
 Guarded by `scripts/test-slides-compact.ts`,
 `scripts/test-slides-agent-decks.ts` (which also loads every compact example
