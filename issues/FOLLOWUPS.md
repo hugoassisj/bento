@@ -29,7 +29,7 @@ Numbered by the first run (2026-11-23 to 2026-11-25). **The full write-ups were 
 | FU-23 | Reveal's built-in help text | MP-03 | not started |
 | FU-24 | Start from scratch and the notes pane | SC-03 | not started |
 | FU-25 | Style of a disabled segmented control | main | not started |
-| FU-26 | Command-line and tool-server verbs over the AI-07 core | AI-07 | not started |
+| FU-26 | Command-line and tool-server verbs over the AI-07 core | AI-07 | done; carried by FU-71 after its final review |
 | FU-27 | One instruction source for every agent harness | AI-02 | not started |
 | FU-28 | Skill specification in packages a to m: **a** finishes AI-01; **b** reconciles AI-02 with AI-01; **c** fixes 35 stale doc statements; **d** taxonomy; **e** design guide; **f**, **g** must-pass lint; **h** grid, type scale, snapping; **i** layout floors; **j**, **k** evals; **l** should-pass lint; **m** compose (deferred) | AI-01 | **a** pushed, review owed (`issue/fu-28a-skill-accuracy-pass`); b to m not started |
 | FU-29 | Compact JSON in a file's document block fails silently | F-11 | not started |
@@ -63,7 +63,7 @@ Numbered by the first run (2026-11-23 to 2026-11-25). **The full write-ups were 
 | FU-57 | **Done → review** (`issue/fu-57-replace-json-final`). Carries AI-14 + FU-39's last findings: Ctrl+V reaches the deck behind every kernel dialog; gender agreement of shared part strings in pt/es/it; long titles cut without ellipsis or wrapping. Plus the trims in `reviews/FU-39-round-3.md` | FU-39 | in progress |
 | FU-58 | An orphaned state slide is named "Variant of slide 0" in the slide list (on `main`) | main | not started (found 2026-12-03) |
 | FU-59 | `validate()` does not flag an svg element whose `asset` key points at nothing | main | not started (found 2026-12-03) |
-| FU-60 | The derive pass does not always reach a fixed point: a token change on a component main leaves copies with stale literals until a later unrelated edit; a one-ended connector into a hugging copy frame grows it on every derive (also reachable by hand edits) | main | not started (found 2026-12-03) |
+| FU-60 | The derive pass does not always reach a fixed point: a token change on a component main leaves copies with stale literals until a later unrelated edit; a one-ended connector into a hugging copy frame grows it on every derive (also reachable by hand edits). Also: Shift+A on two shapes plus the connector between them makes a hug frame that grows 32 px on every commit (FU-48 round 3). Own branch from `main`, next in queue | main | not started (found 2026-12-03) |
 | FU-61 | `loadDoc` silently drops a whole table that has no `columns`, or a line missing defaults, with nothing in `dropped` | main | not started (found 2026-12-03) |
 | FU-62 | **Shipped bug:** Apply layout keeps a slide's background binding when the new layout sets none: bind a slide background to a palette colour, Apply layout → Quote, it turns white but keeps the `accent1` binding and reopens red. Fixed on the AI-09b branch; needs its own branch from `main` to propose upstream | main | not started (found 2026-12-03) |
 | FU-63 | **Done → review** (`issue/fu-63-skill-final`). Carries the skill's (AI-01 + FU-28a) last five findings, see `reviews/FU-28a-round-3.md` | FU-28a | in progress |
@@ -74,3 +74,4 @@ Numbered by the first run (2026-11-23 to 2026-11-25). **The full write-ups were 
 | FU-68 | **Shipped bug:** a `layouts` entry without `elements` in the document stops the app from booting | main | not started (found 2026-12-03) |
 | FU-69 | The chart engine clips the y-axis name at the chart's left edge (kernel zone: `kernel/src/charts.ts`) | main | not started (found 2026-12-03) |
 | FU-70 | Compact layouts: prototype-named roles lose text; kept elements can clash ids with slots ([issue](2-ai-authoring/FU-70-compact-roles-own-keys-unique-ids.md)). Carries AI-09 + AI-09b | AI-09b | implementing (2026-12-03) |
+| FU-71 | Agent patch: a write to an element already moving before the patch is taken unchecked ([issue](2-ai-authoring/FU-71-patch-refuses-writes-to-moving-elements.md)). Carries AI-07 + FU-48 | FU-48 | implementing (2026-12-03) |
