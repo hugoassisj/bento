@@ -88,6 +88,10 @@ pre-1.0.
   fourth step, the others close up instead of leaving a gap. A chart or table
   takes the chart's place in *Chart + figures*, and applying another layout
   afterwards keeps it, as it now keeps a picture that sat in an image slot.
+  One double-click starts typing into any of their slots, and the layout
+  picker previews them in the deck's colours. Applying a layout also no
+  longer leaves the slide's old background colour behind to come back when
+  the deck is reopened.
 
 ## [1.3.0] — 2026-11-22
 

@@ -18372,3 +18372,34 @@ In `slides/src/compact.ts` (`layOut`).
 
 Guarded by `scripts/test-slides-compact-layouts.ts` (property tests over
 every built-in layout) and `scripts/test-slides-compact-layout-roles-browser.mjs`.
+
+## 2026-12-03 — slides: the four frame layouts in use (AI-09b review fixes)
+
+- **Type sizes are set by realistic content, not the sample.** A Statistics
+  figure is 68 px at 1600×900: "1,234,567" in DejaVu Sans Bold, the widest
+  common face (5.63 em), fills 383 of its 411 px column. A Timeline step box
+  holds two lines of its 30 px label (80 px). Both are pinned by arithmetic
+  at five deck sizes and measured on the canvas in six faces.
+- **One double-click opens a layout placeholder inside frames.** A click
+  still picks the outermost frame (Figma's rule), and a double-click on any
+  other frame content still steps in one level. Only a text that carries a
+  layout prompt (`placeholder`) skips the levels, because opening it is the
+  only thing that double-click can mean there.
+- **Apply layout takes the background binding with the background.** The
+  layout's `themeRefs.background` replaces the slide's, and a layout that
+  binds none removes the slide's: a binding left beside the new literal
+  painted the old slot back at the next palette pass or open. The same stale
+  binding is reachable on `main` (a slide background picked from the palette,
+  then Apply layout), so it needs its own upstream fix too.
+- **Compact input drops only a whole empty item** of a frame layout (a child
+  of the layout's outer frame: a Statistics column, a Timeline step, a line
+  of Big number). An empty slot inside an item that stays is kept, so the
+  items' rows line up and the prompt is there to fill. A second element for
+  a slot inside a frame keeps the slot's height and is laid out by the
+  frame, right under the first; the loader's restack leaves frame children
+  alone.
+- **The picker previews a bound layout in the deck's palette**, as inserting
+  it does, from a resolved copy.
+
+Guarded by `scripts/test-slides-compact-layouts.ts` and
+`scripts/test-slides-compact-layout-roles-browser.mjs`.

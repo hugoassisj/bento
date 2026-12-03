@@ -136,7 +136,8 @@ cannot sit in its slot keeps its own frame, with a note. An `image` role takes
 an image element and puts the picture in the slot; a `chart` role takes a chart
 or a table the same way. In `stats`, `big-number`, `timeline` and
 `chart-figures` the slots sit in auto-layout frames and follow the deck's
-theme: leave out `stat3` or `step4` and the rest close up, no hole.
+theme: leave out `stat3` or `step4` (the whole item) and the rest close up, no
+hole; an empty slot inside an item you did fill stays, so the row lines up.
 
 ```json
 { "compact": true, "slides": [
