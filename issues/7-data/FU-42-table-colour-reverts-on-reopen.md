@@ -33,7 +33,7 @@ Expected: every colour set in the panel, and every preset, is still there after 
 
 ## Evidence
 
-- **Seen in the running app, with real input:** the new rig `scripts/test-slides-table-colour-browser.mjs` does the steps above with real keyboard and mouse input and saves with ⌘S (a download). On `86fb9bc` it fails 16 of 46 checks. Before the save, `validate()` already reports `theme-ref-stale` on `style.headerBg`, `style.color` and `style.borderColor`. After Minimal it reports `theme-ref-dangling` on `style.zebra`.
+- **Seen in the running app, with real input:** the new rig `scripts/test-slides-table-colour-browser.mjs` does the steps above with real keyboard and mouse input and saves with ⌘S (a download). On `86fb9bc` it fails 20 of its 59 checks. Before the save, `validate()` already reports `theme-ref-stale` on `style.headerBg`, `style.color` and `style.borderColor`. After Minimal it reports `theme-ref-dangling` on `style.zebra`.
 - **Code (on `86fb9bc`):**
   - `slides/src/editor/inspector/table.ts:55-62`: the four colour rows write `style.headerBg`, `style.headerColor`, `style.color` and `style.borderColor` through `colorAlpha` with no `ref`, and nothing touches `themeRefs`.
   - `table.ts:43-53` (Preset): writes `zebra` (sometimes `undefined`), `headerBg` and `headerColor`, and leaves their bindings.
@@ -54,7 +54,7 @@ Expected: every colour set in the panel, and every preset, is still there after 
 `slides/src/editor/inspector/table.ts` only:
 
 1. Add a small `unbind(tb, ...keys)` helper. It deletes `themeRefs['style.<key>']` for each key, and deletes `themeRefs` once it is empty.
-2. The four colour rows go through `setColour(tb, key, v)`. It writes the colour and unbinds that key only when the colour itself changes. An opacity change alone keeps the binding, as `colorAlpha` documents for every field with a reference ("a reference names the hue, and the theme re-derives it with this alpha kept").
+2. `colorAlpha` tells `onEdit` which control moved (`'color'` or `'alpha'`). The four colour rows drop the key's binding on a final colour commit, which includes the popover's opacity slider then Enter and the colour already shown typed again. The % field keeps it. This is exactly the rule of the fields that carry a `ref` (`color.ts:493-499`).
 3. Preset: unbind `zebra` (always written, sometimes removed), and unbind `headerBg` and `headerColor` where the preset writes them (Minimal, and leaving Minimal).
 
 No format change: a key loses a `themeRefs` entry, which every shell already reads as a plain literal. No new strings.
@@ -67,8 +67,8 @@ Alternative considered: passing `ref` to the table's `colorAlpha` rows. That fix
 - [ ] Only the key that was edited loses its binding. An untouched colour (the stripe) still follows a theme colour changed afterwards in the Tokens view, keeping its own opacity.
 - [ ] Minimal keeps a see-through header and no stripe after a reopen. Striped keeps its stripe and header fill.
 - [ ] After any of these edits, `validate()` reports no `theme-ref-stale` or `theme-ref-dangling` finding on the table.
-- [ ] Changing only a colour's opacity keeps it following the theme, and the opacity survives a reopen and a later theme change.
-- [ ] Undo restores both the colour and its binding in one step.
+- [ ] The link rule matches the other colour fields (checked against a text colour bound to the theme). A colour commit drops it: the popover's opacity slider then Enter, or the colour already shown typed again then Enter. Only the % field keeps it, and that opacity survives a reopen and a later theme change.
+- [ ] Undo restores both the colour and its binding in one step (rig).
 - [ ] A released 1.3.0 shell opening the saved file shows the picked colours.
 - [ ] No change to the document format; `build-modelkeys --check` and `build-schema --check` pass untouched.
 
@@ -78,9 +78,10 @@ New browser rig `scripts/test-slides-table-colour-browser.mjs`, on the starter d
 - type each of the four colours; save with ⌘S (a download); reopen; check the model and the computed paint of the header and body cells;
 - change `tx2` and `tx1` in the Tokens view; the stripe follows, the picked colours do not; save and reopen again;
 - Minimal, then save and reopen, then Striped, then save and reopen;
-- Grid lines opacity 10 → 40 only; the binding stays; save and reopen; a theme change moves the hue and keeps 40 %.
+- the popover's opacity slider then Enter, and the shown colour re-typed then Enter, on the title's text colour (control) and on the table: both drop the link; one undo step restores colour and link, one redo removes both;
+- Grid lines % field 10 → 40 only; the binding stays; save and reopen; a theme change moves the hue and keeps 40 %.
 
-It must fail on `86fb9bc` (16 of 46) and pass with the fix. Register it in `.github/checks/ci-slides.yml` beside "Rounded tables in Chromium". It is full tier by the browser rule in `scripts/lib/test-tiers.mjs`.
+It fails 20 of 59 on `86fb9bc` and passes 59/59 with the fix. Register it in `.github/checks/ci-slides.yml` beside "Rounded tables in Chromium". It is full tier by the browser rule in `scripts/lib/test-tiers.mjs`.
 
 ## Out of scope
 
@@ -92,6 +93,6 @@ It must fail on `86fb9bc` (16 of 46) and pass with the fix. Register it in `.git
 ## Notes for the implementer
 
 - Slides app only. One source file: `slides/src/editor/inspector/table.ts`. Plus the rig, its registration, and a CHANGELOG block.
-- FU-38's branch edits the same lines with a helper also called `unbind`. Whichever lands second takes this version (the opacity rule is the difference) and drops the other.
+- FU-38's branch edits the same lines with a helper also called `unbind`. Whichever lands second takes this version (it also passes the committing control through `colorAlpha`) and drops the other.
 - Measure the fix with the rig, not by reading `style.color` back after writing it: the defect only shows after a reopen, when the palette pass runs.
-- Byte cost: +68 B on the single-file shell (694,757 → 694,825).
+- Byte cost: +80 B on the single-file shell (694,757 → 694,837).
