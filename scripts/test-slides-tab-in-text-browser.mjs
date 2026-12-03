@@ -537,6 +537,37 @@ try {
     await commit()
   }
 
+  console.log('\nline breaks in the saved html between blocks are not lines\n')
+  {
+    // html written by hand or by a tool often has newlines between blocks;
+    // they show nothing, so they must not become bullets
+    await oneBox('One\n<div>Two</div>\n<ul>\n<li>A</li>\n</ul>\n<div>Three</div>')
+    await editAll()
+    await p.keyboard.press('Tab')
+    const levels = () => p.evaluate((s) => {
+      const out = {}
+      const walk = document.createTreeWalker(document.querySelector(s), NodeFilter.SHOW_TEXT)
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const w = n.data.trim()
+        if (!w) { if (n.parentElement.closest('li') && !n.parentElement.closest('li').textContent.trim()) out['(blank bullet)'] = 1; continue }
+        let d = 0
+        for (let e = n.parentElement; e && !e.matches(s); e = e.parentElement) if (e.tagName === 'LI') d++
+        out[w] = d
+      }
+      return out
+    }, editingInner)
+    const lv = await levels()
+    ok(JSON.stringify(lv) === JSON.stringify({ One: 1, Two: 1, A: 2, Three: 1 }), `every visible line went one level deeper and no blank bullet appeared (${JSON.stringify(lv)}; ${norm(await live())})`)
+    await commit()
+
+    await oneBox('<ul><li>A</li></ul>\n<div>B</div>')
+    await editAll()
+    await clickIn('B', 0)
+    await p.keyboard.press('Tab')
+    ok(norm(await live()).replace(/ /g, '') === '<ul><li>A</li><li>B</li></ul>', `a line under a list joins it across a newline in the html (${norm(await live())})`)
+    await commit()
+  }
+
   console.log('\n⌘Z after Tab in a list puts the caret back on its own line\n')
   {
     await oneBox('<ul><li>One</li><li>Two</li></ul>')
