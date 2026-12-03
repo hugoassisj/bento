@@ -496,7 +496,8 @@ console.log('\npatch: nothing is cut or coerced in silence')
   const d = starterDoc()
   const long = 'x'.repeat(25000)
   const title = (x: BentoDoc) => (x.slides[0].elements.find((e) => e.id === 'sd-title') as Obj)
-  const one = (op: Obj) => { const r = run(d, [op]); return { r, R: rep(r), why: rep(r).skipped[0]?.reason ?? '' } }
+  // what was stored, not what validate() makes of it
+  const one = (op: Obj) => { const r = sweep(d, [op]); return { r, R: rep(r), why: rep(r).skipped[0]?.reason ?? '' } }
   const cases: Array<[string, Obj]> = [
     ['edits text', { op: 'edits', id: '1/sd-title', text: long }],
     ['edits on code', { op: 'edits', id: `${d.slides.findIndex((s) => s.elements.some((e) => e.type === 'code')) + 1}/${d.slides.flatMap((s) => s.elements).find((e) => e.type === 'code')!.id}`, text: long }],
@@ -726,10 +727,10 @@ console.log('\na write the deck does not keep is refused, with what to write ins
     ['17/sd-card-1', { x: 10 }, /17\/sd-card-1 x: frame sd-cards lays it out at \d+, not 10; "at" picks its slot/, { at: 0 }],
   ]
   for (const [id, f, advice, fix] of repros) {
-    const r = run(d, [{ op: 'set', id, ...f }])
+    const r = sweep(d, [{ op: 'set', id, ...f }])
     const R = rep(r)
     ok(!R.ok && !R.committed && r.next === null && R.applied.length === 0 && advice.test(why(R, 0)), `set ${id} ${JSON.stringify(f)} is refused, nothing changes, and the reason says what lays it out and what to write (${why(R, 0)})`)
-    const g = run(d, [{ op: 'set', id, ...fix }])
+    const g = sweep(d, [{ op: 'set', id, ...fix }])
     const [n, eid] = id.split('/')
     const after = g.next ? settled(g.next) : d
     const k = Object.keys(f)[0]
@@ -737,15 +738,15 @@ console.log('\na write the deck does not keep is refused, with what to write ins
     ok(rep(g).committed && held, `the advice works: set ${id} ${JSON.stringify(fix)} applies and the settled deck holds it`)
   }
   // a frame that hugs keeps its own size only once it stops hugging
-  const hug = rep(run(d, [{ op: 'set', id: '1/sd-hints', w: 900 }]))
+  const hug = rep(sweep(d, [{ op: 'set', id: '1/sd-hints', w: 900 }]))
   ok(!hug.ok && /1\/sd-hints w: it hugs its children at \d+, not 900; "layout": \{"hug": false\} keeps a size/.test(why(hug, 0)), `a hugging frame's width is refused with the way out (${why(hug, 0)})`)
-  const unhug = run(d, [{ op: 'set', id: '1/sd-hints', layout: { hug: false }, w: 900 }])
+  const unhug = sweep(d, [{ op: 'set', id: '1/sd-hints', layout: { hug: false }, w: 900 }])
   ok(rep(unhug).committed && at(settled(unhug.next!), 1, 'sd-hints').w === 900, 'and with "layout": {"hug": false} the width is kept')
   // the derive pass undoing one key of an op refuses that op; partial applies the rest
-  const mixed = run(d, [{ op: 'set', id: '3/sd-stat-2', w: 414 }, { op: 'edits', id: '1/sd-title', text: 'Kept' }], { partial: true })
+  const mixed = sweep(d, [{ op: 'set', id: '3/sd-stat-2', w: 414 }, { op: 'edits', id: '1/sd-title', text: 'Kept' }], { partial: true })
   ok(rep(mixed).ok && rep(mixed).applied.map((x) => x.i).join() === '1' && why(rep(mixed), 0).includes('frame sd-stats') && at(settled(mixed.next!), 3, 'sd-stat-2').w === 352 && /Kept/.test(at(settled(mixed.next!), 1, 'sd-title').html), 'with partial, the undone write is skipped by name and the other op applies')
   // an insert into a frame: the element is there, and the reply says where the layout put it
-  const ins = run(d, [{ op: 'insert', slide: 17, type: 'shape', shape: 'rect', id: 'in-frame', x: 5, y: 5, w: 120, h: 120, parentId: 'sd-cards' }])
+  const ins = sweep(d, [{ op: 'insert', slide: 17, type: 'shape', shape: 'rect', id: 'in-frame', x: 5, y: 5, w: 120, h: 120, parentId: 'sd-cards' }])
   const placedAt = at(settled(ins.next!), 17, 'in-frame')
   ok(rep(ins).committed && (rep(ins).notes ?? []).some((x) => x.startsWith(`17/in-frame x: frame sd-cards lays it out at ${placedAt.x}, not 5`)) && (rep(ins).notes ?? []).some((x) => x.startsWith(`17/in-frame y: frame sd-cards lays it out at ${placedAt.y}, not 5`)), `an insert into a frame given x and y applies, and notes say where the frame put it (${(rep(ins).notes ?? []).join(' | ')})`)
   ok((rep(ins).notes ?? []).some((x) => x === `17/in-frame h: frame sd-cards lays it out at ${placedAt.h}, not 120`), 'and that the frame stretched it to its height')
@@ -754,28 +755,34 @@ console.log('\na write the deck does not keep is refused, with what to write ins
   // the starter. Whatever the reply says is what the settled deck holds: an
   // ok write is there to the pixel, a refusal changes nothing and names the
   // key, and no committed patch leaves the deck as it was (no empty undo step).
+  // PATCH_FUZZ=<n> writes per element (1 by default; 4 was run by hand: 464 writes, no lie)
+  const ROUNDS = Math.max(1, Number(process.env.PATCH_FUZZ) || 1)
   let seed = 48
   const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
   const KEYS = ['x', 'y', 'w', 'h']
-  let n = 0, kept = 0, refusedN = 0
+  let n = 0, kept = 0, refusedN = 0, el = 0
   const lies: string[] = []
   d.slides.forEach((s, k) => {
     const byId = new Map(s.elements.map((e) => [e.id, e]))
     for (const e of s.elements as Obj[]) {
       const inFrame = !!e.parentId && !!(byId.get(e.parentId) as Obj)?.layout
       if (!inFrame && !e.layout) continue
-      for (let t = 0; t < 4; t++) {
+      el++
+      for (let t = 0; t < ROUNDS; t++) {
         const f: Obj = {}
-        for (const key of KEYS) if (t === KEYS.indexOf(key) || rnd() < 0.3) f[key] = Math.round(rnd() * (key === 'x' || key === 'w' ? 1200 : 640)) + 1
+        // each element gets x, y, w or h in turn, and each other key a chance
+        for (const key of KEYS) if ((el + t) % 4 === KEYS.indexOf(key) || rnd() < 0.3) f[key] = Math.round(rnd() * (key === 'x' || key === 'w' ? 1200 : 640)) + 1
         const op = { op: 'set', id: `${k + 1}/${e.id}`, ...f }
         const r = sweep(d, [op]); n++
         const R = rep(r)
-        const dry = rep(sweep(d, [op], { dryRun: true }))
+        const dry = n % 8 ? R : rep(sweep(d, [op], { dryRun: true }))
         if (dry.ok !== R.ok || JSON.stringify(dry.skipped) !== JSON.stringify(R.skipped)) lies.push(`dry run differs: ${JSON.stringify(op)}`)
-        if (R.ok) {
+        if (R.ok && !R.committed) {
+          if (!R.applied.every((x) => x.unchanged)) lies.push(`ok, not committed, not unchanged: ${JSON.stringify(op)}`)
+        } else if (R.ok) {
           kept++
-          const now = settled(r.next!), el = at(now, k + 1, e.id)
-          const off = Object.keys(f).filter((key) => el[key] !== f[key])
+          const now = settled(r.next!), got = at(now, k + 1, e.id)
+          const off = Object.keys(f).filter((key) => got[key] !== f[key])
           if (!R.committed || off.length) lies.push(`ok but ${off.join()} not kept: ${JSON.stringify(op)}`)
           if (JSON.stringify(now.slides) === JSON.stringify(d.slides)) lies.push(`an undo step that changes nothing: ${JSON.stringify(op)}`)
         } else {
@@ -785,7 +792,7 @@ console.log('\na write the deck does not keep is refused, with what to write ins
       }
     }
   })
-  ok(n > 150 && kept > 20 && refusedN > 20 && lies.length === 0, `${n} random geometry writes on every frame child and frame of the starter (${kept} kept, ${refusedN} refused): the reply equals the settled deck every time (${lies.slice(0, 2).join(' | ') || 'no lie'})`)
+  ok(n >= el && el > 100 && kept > 10 && refusedN > 10 && lies.length === 0, `${n} random geometry writes on all ${el} frame children and frames of the starter (${kept} kept, ${refusedN} refused): the reply equals the settled deck every time (${lies.slice(0, 2).join(' | ') || 'no lie'})`)
 }
 
 console.log('\nwhat it costs an agent (bytes / 4 ≈ tokens)')

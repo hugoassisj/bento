@@ -1172,7 +1172,8 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
     let taken = !refused || (!!opts.partial && refused < list.length)
     // no undo step that changes nothing: a patch whose every write the
     // derive pass undid is refused, op by op
-    if (changed && taken && cand.slides.length === doc.slides.length && cand.slides.every((x, k) => JSON.stringify(x) === JSON.stringify(doc.slides[k]))) {
+    // (a slide no op touched is as the store's derive pass left it)
+    if (changed && taken && cand.slides.length === doc.slides.length && cand.slides.every((x, k) => r.slides[k] === doc.slides[k] || JSON.stringify(x) === JSON.stringify(doc.slides[k]))) {
       for (const x of r.replies) if (x.ok && !x.unchanged) { x.ok = false; x.reason = 'the deck as laid out reads the same: nothing would change' }
       refused = r.replies.filter((x) => !x.ok).length
       taken = !!opts.partial && refused < list.length
