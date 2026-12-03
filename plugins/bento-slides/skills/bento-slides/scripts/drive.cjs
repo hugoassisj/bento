@@ -10,10 +10,12 @@
 // the document, a .html file the deck, anything else the folder for pictures.
 // Needs the playwright package (looked up from the current folder first) and
 // its Chromium. MARGIN=64 sets validate()'s side margin (1280-wide units).
+// On failure it prints {"error", "fix"} to stderr and exits 1 (2 for a usage
+// error), leaving the deck as it was.
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
 'use strict'
-const { readFileSync, writeFileSync, mkdirSync } = require('node:fs')
+const { readFileSync, writeFileSync, mkdirSync, existsSync } = require('node:fs')
 const { resolve, join } = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { createRequire } = require('node:module')
@@ -212,23 +214,30 @@ function loadBrowserPackage() {
   throw Object.assign(new Error('the playwright package is not installed here'), { fix: 'Run `npm i playwright && npx playwright install chromium` in the folder you run drive.cjs from (or set NODE_PATH to where it is installed).' })
 }
 
+const usage = (error, fix) => Object.assign(new Error(error), { fix, exit: 2 })
+
 async function main() {
   const args = process.argv.slice(2)
-  if (!args.length || args.includes('--help') || args.includes('-h')) {
+  if (args.includes('--help') || args.includes('-h')) {
     console.log(readFileSync(__filename, 'utf8').split('// SPDX')[0].trim())
-    process.exit(args.length ? 0 : 2)
+    process.exit(0)
   }
   const deck = args.find((a) => /\.html?$/i.test(a))
   const json = args.find((a) => /\.json$/i.test(a))
   const shots = args.find((a) => a !== deck && a !== json)
   const margin = process.env.MARGIN === undefined ? undefined : Number(process.env.MARGIN)
-  if (!deck) { console.error('no .bento.html given'); process.exit(2) }
-  if (margin !== undefined && !(margin >= 0)) { console.error(`MARGIN must be a number of 0 or more, not "${process.env.MARGIN}"`); process.exit(2) }
+  if (!deck) throw usage('no .bento.html given', 'Run: node drive.cjs deck.bento.html [doc.json] [shots-dir] (node drive.cjs --help)')
+  if (margin !== undefined && !(margin >= 0)) throw usage(`MARGIN must be a number of 0 or more, not "${process.env.MARGIN}"`, 'Set MARGIN to the side margin in 1280-wide units (MARGIN=64), 0 to turn the check off, or leave it unset.')
+  if (!existsSync(deck)) throw Object.assign(new Error(`${deck} does not exist`), { fix: 'Pass the path of the deck\'s .bento.html, or copy the app the skill bundles (assets/Bento_Slides.bento.html) to it first.' })
+  if (json && !existsSync(json)) throw Object.assign(new Error(`${json} does not exist`), { fix: 'Write the document to that file first, or leave it out to check the deck as it is.' })
   // what the app would refuse to open in its editor, said before a browser starts
   const block = /<script[^>]*\bid="bento-doc"[^>]*>([\s\S]*?)<\/script>/.exec(readFileSync(deck, 'utf8'))
   if (!block) throw Object.assign(new Error(`${deck} has no #bento-doc block: it is not a bento file`), { fix: 'Pass the deck\'s .bento.html, or copy the app the skill bundles (assets/Bento_Slides.bento.html).' })
   let held = null
-  try { held = block[1].trim() ? JSON.parse(block[1]) : null } catch { /* the app opens its starter deck for an unreadable block */ }
+  try { held = block[1].trim() ? JSON.parse(block[1]) : null } catch (e) {
+    throw Object.assign(new Error(`the deck's #bento-doc block is not JSON (${e.message}): the app would open its starter deck in its place`), { fix: 'Do not write into this file: ask the user for an intact copy of the deck, or for its JSON (Copy document JSON).' })
+  }
+  if (held && held.compact) throw Object.assign(new Error('the deck\'s block holds a compact document, which the file never should: the app reads it as the full form'), { fix: 'Copy the block\'s JSON to doc.json, copy the empty app (assets/Bento_Slides.bento.html) and run node drive.cjs app-copy.bento.html doc.json, so the deck is saved in full form.' })
   if (held && held.format === 'bento/enc') throw Object.assign(new Error('the deck is password-protected'), { fix: 'Ask the user to open it and remove the password, or to give you its JSON (Copy document JSON).' })
   if (held && held.format && held.format !== 'bento/slides') throw Object.assign(new Error(`the deck is a ${held.format} document, not bento/slides`), { fix: 'This script and skill are for bento/slides decks only.' })
   if (held && held.readonly) throw Object.assign(new Error('the deck is a read-only player file: it opens in the show, not the editor'), { fix: 'Edit its full JSON with splice.mjs, leaving "readonly" as it is.' })
@@ -293,6 +302,6 @@ async function main() {
 }
 
 if (require.main === module) {
-  main().catch((e) => { console.error(JSON.stringify({ error: e.message, fix: e.fix || 'Check the arguments: node drive.cjs --help' })); process.exit(1) })
+  main().catch((e) => { console.error(JSON.stringify({ error: e.message, fix: e.fix || 'Check the arguments: node drive.cjs --help' })); process.exit(e.exit || 1) })
 }
 module.exports = { FIXES, fixFor, dropFix, roleLosses, assetFindings }

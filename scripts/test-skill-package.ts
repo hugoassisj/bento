@@ -990,7 +990,7 @@ console.log('\ndrive.cjs refuses, before a browser starts, what the editor canno
       ok(r.status === 1 && msg.test(r.e?.error ?? '') && typeof r.e?.fix === 'string' && r.e.fix.length > 10, `${what}: refused with its reason and a fix (${r.e?.error ?? r.status})`)
     }
     ok(readFileSync(join(dir, 'ok.bento.html'), 'utf8') === wrap({ format: 'bento/slides', slides: [{ id: 's', elements: [] }] }), '…and the deck is left as it was')
-    ok(/When it cannot do the job it prints `\{ "error", "fix" \}` and exits 1, leaving the deck as it was/.test(flat(app)), 'app.md says how it refuses')
+    ok(/When it cannot do the job it prints `\{ "error", "fix" \}` to stderr and exits 1 \(2 for a usage error: no deck given, a bad `MARGIN`\), leaving the deck as it was/.test(flat(app)), 'app.md says how it refuses')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
@@ -1079,6 +1079,50 @@ console.log('\nrole images and stacked ids, measured (round 3, finding 2)\n')
   ok(ids([{ role: 'body', html: 'a' }, { role: 'body', html: '' }, { role: 'body', html: 'b' }]) === 'ltc-title,ltc-body,ltc-body-2,ltc-body-3', 'an empty text box in a stack is kept, with its number')
   ok(ids([{ role: 'title', html: 't1' }, { role: 'title', html: 't2' }]).startsWith('ltc-title,ltc-title-2'), 'any slot stacks, not only body: title, title-2')
   ok(/Every element sent to the slot counts, in order, removed ones included: the first keeps the slot's id and the n-th becomes `<slot>-n`, so the numbers skip where a chart or picture was removed/.test(flat(ds)) && /kept as itself at the editor's default frame for its type \(a picture at x 440, y 210, 400×300 and a chart at x 400, y 190, 800×520, whatever the deck's size\)/.test(flat(ds)), 'design-system.md states the numbering and the default frames')
+}
+
+console.log('\nevery script fails as JSON naming a fix, and changes nothing (round 3, finding 3)\n')
+{
+  const dir = mkdtempSync(join(tmpdir(), 'skill-errors-'))
+  try {
+    const put = (f: string, body: string) => { writeFileSync(join(dir, f), body); return f }
+    const wrap = (inner: string) => `<html><script type="application/bento+json" id="bento-doc">${inner}</script></html>`
+    const full = JSON.stringify({ format: 'bento/slides', slides: [{ id: 's', background: '#FFFFFF', transition: 'none', notes: '', elements: [] }] })
+    put('ok.bento.html', wrap(full)); put('doc.json', full)
+    put('none.html', '<html></html>'); put('broken.bento.html', wrap('{"format": "bento/slides", "slides": [')); put('enc.bento.html', wrap('{"format":"bento/enc","v":1}'))
+    put('compact.bento.html', wrap('{"compact":true,"format":"bento/slides","slides":[{"elements":[{"role":"title","md":"x"}]}]}')); put('spaces.bento.html', wrap('{"format":"bento/spaces","pages":[]}'))
+    put('compact.json', '{"compact":true,"slides":[{"elements":[]}]}'); put('fenced.json', '```json\n{}\n```'); put('nodoc.json', '{"slides":[]}')
+    const snapshot = () => readdirSync(dir).map((f) => `${f}:${readFileSync(join(dir, f), 'utf8')}`).join('\n')
+    const before = snapshot()
+    const env = { ...process.env, NODE_PATH: '', MARGIN: undefined as unknown as string }
+    const cases: Array<[string, string[], number, RegExp, Record<string, string>?]> = [
+      ['inspect.mjs', [], 2, /no deck given/], ['inspect.mjs', ['nope.bento.html'], 1, /does not exist/], ['inspect.mjs', ['none.html'], 1, /no #bento-doc block/],
+      ['inspect.mjs', ['broken.bento.html'], 1, /block is not JSON/], ['inspect.mjs', ['enc.bento.html'], 1, /password-protected/], ['inspect.mjs', ['spaces.bento.html'], 1, /bento\/spaces document/],
+      ['inspect.mjs', ['compact.bento.html'], 1, /compact document/], ['inspect.mjs', ['ok.bento.html', '--slide', '9'], 1, /no slide 9/],
+      ['splice.mjs', ['ok.bento.html'], 2, /needs the deck and the document/], ['splice.mjs', ['nope.bento.html', 'doc.json'], 1, /does not exist/], ['splice.mjs', ['ok.bento.html', 'nope.json'], 1, /does not exist/],
+      ['splice.mjs', ['none.html', 'doc.json'], 1, /no #bento-doc block/], ['splice.mjs', ['broken.bento.html', 'doc.json'], 1, /block is not JSON/], ['splice.mjs', ['enc.bento.html', 'doc.json'], 1, /password-protected/],
+      ['splice.mjs', ['spaces.bento.html', 'doc.json'], 1, /bento\/spaces document/], ['splice.mjs', ['ok.bento.html', 'compact.json'], 1, /compact document/],
+      ['splice.mjs', ['ok.bento.html', 'fenced.json'], 1, /is not JSON/], ['splice.mjs', ['ok.bento.html', 'nodoc.json'], 1, /not a full bento\/slides document/],
+      ['drive.cjs', [], 2, /no \.bento\.html given/], ['drive.cjs', ['doc.json', 'shots'], 2, /no \.bento\.html given/], ['drive.cjs', ['nope.bento.html'], 1, /does not exist/],
+      ['drive.cjs', ['ok.bento.html', 'nope.json'], 1, /does not exist/], ['drive.cjs', ['ok.bento.html'], 2, /MARGIN must be a number/, { MARGIN: 'wide' }],
+      ['drive.cjs', ['broken.bento.html', 'doc.json'], 1, /block is not JSON/], ['drive.cjs', ['compact.bento.html'], 1, /compact document/],
+    ]
+    for (const [script, args, code, msg, extra] of cases) {
+      const r = spawnSync(process.execPath, [join(root, DIR, 'scripts', script), ...args], { cwd: dir, encoding: 'utf8', env: { ...env, ...(extra ?? {}) } })
+      let e: any = null
+      try { e = JSON.parse(r.stderr.trim()) } catch { /* below */ }
+      ok(r.status === code && !!e && msg.test(e.error) && typeof e.fix === 'string' && e.fix.length > 10 && !/\n\s+at /.test(r.stderr) && r.stdout === '', `${script} ${args.join(' ') || '(no arguments)'}: exit ${code}, {error, fix} (${e?.error ?? r.stderr.trim().split('\n')[0].slice(0, 80)})`)
+    }
+    ok(snapshot() === before, 'no file was changed by any of them')
+    // inspect --slide lists the ids an edit refers to
+    const st = starterDoc() as unknown as Record<string, any>
+    put('starter.bento.html', wrap(JSON.stringify(st).replace(/</g, '\\u003c')))
+    const one = JSON.parse(spawnSync(process.execPath, [join(root, DIR, 'scripts/inspect.mjs'), 'starter.bento.html', '--slide', '2'], { cwd: dir, encoding: 'utf8' }).stdout || '{}')
+    ok(one.id === st.slides[1].id && JSON.stringify(one.elements?.map((e: any) => e.id)) === JSON.stringify(st.slides[1].elements.map((e: any) => e.id)), `inspect --slide 2 lists that slide's element ids in paint order (${one.elements?.length})`)
+    const byId = JSON.parse(spawnSync(process.execPath, [join(root, DIR, 'scripts/inspect.mjs'), 'starter.bento.html', '--slide', st.slides[1].id], { cwd: dir, encoding: 'utf8' }).stdout || '{}')
+    ok(byId.n === 2, '…and takes the slide id too')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+  ok(/On failure each script prints one line of JSON, `\{ "error", "fix" \}`, to stderr and exits 1 \(2 for a usage error\), leaving the files as they were/.test(flat(ed)), 'editing.md says how the scripts fail')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

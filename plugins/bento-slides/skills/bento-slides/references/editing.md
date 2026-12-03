@@ -3,12 +3,21 @@
 Read this when you read or write a `.bento.html` file directly. `SKILL.md`
 section 1 is the rule; these scripts follow it.
 
+On failure each script prints one line of JSON, `{ "error", "fix" }`, to
+stderr and exits 1 (2 for a usage error), leaving the files as they were:
+for a missing file, a file with no document block or an unreadable one, a
+password-protected deck, another app's document, or a compact document
+where the full form belongs.
+
 ## Reading the block: `scripts/inspect.mjs`
 
 `node scripts/inspect.mjs deck.bento.html` (in this skill's folder) prints
 the outline and the design system as JSON: everything step 1 of the workflow
 needs, with `collab` field names but no values and an asset count but no
-data. An empty block prints `{"empty": true}`.
+data. An empty block prints `{"empty": true}`. `--slide 3` (a 1-based
+number or a slide id) prints that slide's elements instead, in paint order:
+each id, type and box, its text, its frame and parent, its component (main
+or copy, and its overrides), its bound keys: the ids your edit refers to.
 
 `tokens.set` gives each token's type and its value in the active mode: the
 literal to write beside a `$name` ref. `bound` counts style values (paint,
