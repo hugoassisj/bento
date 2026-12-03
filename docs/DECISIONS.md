@@ -18300,6 +18300,39 @@ section O of `scripts/test-draw-editor-browser.mjs`.
 
 Guarded by `scripts/test-draw-router.ts`, `scripts/test-draw-store.ts` and
 section P of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-11-23 — slides: Tab never leaves an open text box; Shift+Tab on a top-level item makes it a line
+
+- **Decision.** While a text box (not a code block) is being edited, Tab and
+  Shift+Tab never move focus out of it. Inside a list they indent and outdent
+  as before. Tab on a plain line makes it a first-level bullet (exactly what
+  typing "- " there gives). Shift+Tab on a top-level item, which has no level
+  to outdent to, turns it into a plain line. Either conversion is taken back
+  by ⌘Z straight after, like an indent.
+- **Supersedes.** The rule from discussion #368 that Shift+Tab on a top-level
+  item does nothing. That rule left Tab free to walk focus out of a plain box
+  to the next control, so the next keystroke replaced the text or pressed a
+  panel button (FH-02). The Indent and Outdent buttons keep the old rule:
+  `shiftList` still treats a top-level outdent as a no-op; only the key falls
+  back to the line conversion.
+- **With text selected, every selected line moves, and the selection stays.**
+  A plain line counts as the level above a first-level bullet, so Tab moves
+  each line the selection covers one level deeper (a plain line becomes a
+  bullet, joined to a list right above or below it; a bullet nests) and
+  Shift+Tab one level back out (a top-level bullet becomes a plain line).
+  Only lines with a selected character count, so a blank line, or the line a
+  selection merely ends at the start of, stays put. The same text is still
+  selected afterwards, in the same direction, so typing replaces it exactly
+  as it would have without the Tab. This matters because select-all is how a
+  box opens from Edit text, a double-click and a fresh insert: the first
+  version bulleted only the first line and dropped the selection, so the next
+  word typed was prepended to the first line (`typedlist.ts` `shiftLines`).
+  ⌘Z straight after restores the lines and the selection.
+- **Code blocks** are left to their own Tab handling (indentation inside code).
+- **Guard.** `scripts/test-slides-tab-in-text-browser.mjs`;
+  `scripts/test-slides-bullet-indent-browser.mjs` asserts the new top-level
+  Shift+Tab.
+
 ## 2026-11-23 — slides: opening a text box puts the caret where you clicked; select-all only where it is the gesture
 
 Opening a text box used to select everything in it, from every entry, so one
@@ -18330,22 +18363,3 @@ backtick rather than wrapping the box as code) is now set only for the two
 select-all entries; a pointer entry has no selection to wrap. Guard:
 `scripts/test-slides-caret-entry-browser.mjs` (real mouse, touch and keyboard;
 both caret APIs, the WebKit path by removing the standard one).
-
-## 2026-11-23 — slides: Tab never leaves an open text box; Shift+Tab on a top-level item makes it a line
-
-- **Decision.** While a text box (not a code block) is being edited, Tab and
-  Shift+Tab never move focus out of it. Inside a list they indent and outdent
-  as before. Tab on a plain line makes it a first-level bullet (exactly what
-  typing "- " there gives). Shift+Tab on a top-level item, which has no level
-  to outdent to, turns it into a plain line. Either conversion is taken back
-  by ⌘Z straight after, like an indent.
-- **Supersedes.** The rule from discussion #368 that Shift+Tab on a top-level
-  item does nothing. That rule left Tab free to walk focus out of a plain box
-  to the next control, so the next keystroke replaced the text or pressed a
-  panel button (FH-02). The Indent and Outdent buttons keep the old rule:
-  `shiftList` still treats a top-level outdent as a no-op; only the key falls
-  back to the line conversion.
-- **Code blocks** are left to their own Tab handling (indentation inside code).
-- **Guard.** `scripts/test-slides-tab-in-text-browser.mjs`;
-  `scripts/test-slides-bullet-indent-browser.mjs` asserts the new top-level
-  Shift+Tab.

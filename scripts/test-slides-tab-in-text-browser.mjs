@@ -15,8 +15,18 @@
 //   4. Shift+Tab on a first-level bullet makes it a plain line again, and on a
 //      plain line changes nothing — focus stays in both cases;
 //   5. nested bullets still nest and un-nest; Enter after a Tab is a new line,
-//      not a press on some panel control; a table cell still moves on Tab.
+//      not a press on some panel control; a table cell still moves on Tab;
+//   6. with text SELECTED, Tab makes every selected line a bullet (a bullet
+//      already in a list nests) and keeps the same text selected, so typing
+//      replaces it; Shift+Tab moves every selected line back out. Entered
+//      every way a selection arises: right-click › Edit text (everything),
+//      T and a click (the starter text), a double-click, a partial selection
+//      over several lines made with Shift+arrows (either direction), and one
+//      inside an existing list. ⌘Z straight after brings the lines and the
+//      selection back.
+import { fileURLToPath } from 'node:url'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const SHELL = process.env.SHELL_HTML || fileURLToPath(new URL('../slides/dist-single/Bento_Slides.bento.html', import.meta.url))
 
 let checks = 0
 let failures = 0
@@ -30,19 +40,26 @@ const norm = (h) => (h ?? '').replace(/\s+/g, ' ').replace(/<br>(?=<\/li>)/g, ''
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
-  await ctx.addInitScript(() => { try { localStorage.setItem('bento-slideshow-started', '1') } catch {} })
+  await ctx.addInitScript(() => { try { localStorage.setItem('bento-slideshow-started', '1'); localStorage.setItem('bento-offline', 'on') } catch {} })
   await ctx.route(/^https?:/, (r) => r.abort())
+  await ctx.routeWebSocket(/.*/, (ws) => ws.close())
   const p = await ctx.newPage()
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
-  await p.goto(new URL('../slides/dist-single/Bento_Slides.bento.html', import.meta.url).href)
+  await p.goto('file://' + SHELL)
   await p.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-stage-scale'))
   await p.evaluate(() => {
     const d = JSON.parse(JSON.stringify(window.bento.doc))
-    const text = (id, y, html) => ({ id, type: 'text', x: 120, y, w: 520, h: 150, rotation: 0, opacity: 1, html, fontSize: 28, color: '#1E2A3A', align: 'left' })
+    const text = (id, y, html, extra = {}) => ({ id, type: 'text', x: 120, y, w: 520, h: 150, rotation: 0, opacity: 1, html, fontSize: 28, color: '#1E2A3A', align: 'left', ...extra })
     d.slides = [{ id: 's1', background: '#ffffff', elements: [
       text('lines', 260, 'Alpha<div>Beta</div>'),
       text('list', 440, '<ul><li>One</li><li>Two</li></ul>'),
+      // the selection cases: smaller, so everything fits the 1280×720 slide
+      text('menu', 600, 'One<div>Two</div><div>Three</div>', { w: 250, h: 100, fontSize: 20 }),
+      text('dbl', 600, 'One<div>Two</div><div>Three</div>', { x: 400, w: 250, h: 100, fontSize: 20 }),
+      text('mixed', 600, 'Intro<ul><li>One</li></ul>', { x: 700, w: 250, h: 100, fontSize: 20 }),
+      text('part', 20, 'Alpha<div>Beta</div><div>Gamma</div><div>Delta</div>', { x: 700, w: 250, h: 130, fontSize: 20 }),
+      text('items', 20, '<ul><li>One</li><li>Two</li><li>Three</li></ul>', { x: 980, w: 280, h: 120, fontSize: 20 }),
       { id: 'tbl', type: 'table', x: 700, y: 440, w: 420, h: 120, rotation: 0, opacity: 1, columns: [{ w: 1 }, { w: 1 }], header: false,
         rows: [{ cells: [{ html: 'A' }, { html: 'B' }] }, { cells: [{ html: 'C' }, { html: 'D' }] }], style: {} },
     ] }]
@@ -160,6 +177,172 @@ try {
   await p.waitForTimeout(150)
   const nowIn = await p.evaluate(() => (document.activeElement?.closest?.('td')?.textContent ?? document.activeElement?.textContent ?? '').trim())
   ok(nowIn === 'B', `in a table cell, Tab still moves to the next cell (now in "${nowIn}")`)
+
+  await p.keyboard.press('Escape')
+  await p.waitForTimeout(250)
+  await p.keyboard.press('Escape')
+
+  // ── 6. Tab with text selected ──────────────────────────────────────────
+  const selText = () => p.evaluate(() => getSelection().toString().replace(/\s+/g, ' ').trim())
+  const liveText = () => p.evaluate((s) => document.querySelector(s)?.textContent ?? null, editingInner)
+  // the selection as text offsets in the box, and the lines it covers
+  const selInfo = () => p.evaluate((s) => {
+    const root = document.querySelector(s)
+    const sel = getSelection()
+    const r = sel.getRangeAt(0)
+    const at = (n, o) => { const x = document.createRange(); x.selectNodeContents(root); x.setEnd(n, o); return x.toString().length }
+    return { from: at(r.startContainer, r.startOffset), to: at(r.endContainer, r.endOffset), collapsed: r.collapsed, text: root.textContent }
+  }, editingInner)
+  // every text run with a selected character (or the caret's) sits in a list
+  // item, and every other run does not
+  const bulletsMatchSelection = () => p.evaluate((s) => {
+    const root = document.querySelector(s)
+    const r = getSelection().getRangeAt(0)
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    const bad = []
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (!n.data.replace(/\u200b/g, '')) continue
+      const lo = n === r.startContainer ? r.startOffset : 0
+      const hi = n === r.endContainer ? r.endOffset : n.data.length
+      const inside = r.collapsed ? r.intersectsNode(n) : r.intersectsNode(n) && hi > lo && !(n === r.startContainer && r.startOffset === n.data.length)
+      if (inside !== !!n.parentElement.closest('li')) bad.push(`${n.data}${inside ? ' (selected, no bullet)' : ' (not selected, bullet)'}`)
+    }
+    return bad
+  }, editingInner)
+  const typeOver = async (label, info) => {
+    await p.keyboard.type('New')
+    const want = info.text.slice(0, info.from) + 'New' + info.text.slice(info.to)
+    ok((await liveText()) === want, `${label}: typing replaces exactly the selected text ("${await liveText()}", wanted "${want}")`)
+  }
+
+  console.log('\nTab with everything selected by right-click › Edit text\n')
+  {
+    const b = await p.locator('.ed-stage-scale [data-el-id="menu"]').boundingBox()
+    await p.mouse.click(b.x + 30, b.y + 20, { button: 'right' })
+    await p.waitForTimeout(200)
+    await p.locator('.ed-ctxmenu .ed-ctxmenu-item').filter({ hasText: /Edit text/ }).first().click()
+    await p.waitForTimeout(200)
+    ok(await focusIn() && (await selText()) === 'One Two Three', `Edit text opens the box with everything selected ("${await selText()}")`)
+    await p.keyboard.press('Tab')
+    ok(await focusIn() && norm(await live()) === '<ul><li>One</li><li>Two</li><li>Three</li></ul>', `Tab makes every selected line a bullet (${norm(await live())})`)
+    ok((await selText()) === 'One Two Three', `and all three lines stay selected ("${await selText()}")`)
+    await p.keyboard.type('New')
+    ok(norm(await live()) === '<ul><li>New</li></ul>', `typing replaces the selection with one bullet (${norm(await live())})`)
+    await commit()
+    ok(norm(await html('menu')) === '<ul><li>New</li></ul>', `committed (${norm(await html('menu'))})`)
+  }
+
+  console.log('\nTab on the starter text of a box made with T and a click\n')
+  {
+    const before = await texts()
+    await p.keyboard.press('t')
+    await p.waitForTimeout(150)
+    await p.mouse.click(stage.x + stage.width * 1000 / 1280, stage.y + stage.height * 250 / 720)
+    await p.waitForTimeout(300)
+    const nid = (await texts()).find((i) => !before.includes(i))
+    const starter = await selText()
+    ok(!!nid && await focusIn() && starter.length > 0 && starter === (await liveText()).trim(), `the new box opens with its starter text selected ("${starter}")`)
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === `<ul><li>${starter}</li></ul>`, `Tab makes the starter line a bullet (${norm(await live())})`)
+    ok((await selText()) === starter, `and the starter text stays selected ("${await selText()}")`)
+    await p.keyboard.type('New')
+    ok(norm(await live()) === '<ul><li>New</li></ul>', `typing replaces it inside the bullet (${norm(await live())})`)
+    await commit()
+    ok(norm(await html(nid)) === '<ul><li>New</li></ul>', `committed (${norm(await html(nid))})`)
+  }
+
+  console.log('\nTab after a double-click\n')
+  {
+    await edit('dbl')
+    const info = await selInfo()
+    console.log(`        (the double-click left ${info.collapsed ? 'a caret' : `"${await selText()}" selected`})`)
+    await p.keyboard.press('Tab')
+    ok(await focusIn(), 'focus stays in the box')
+    const bad = await bulletsMatchSelection()
+    ok(bad.length === 0, `every line the double-click's selection covers is a bullet, no other is (${norm(await live())}${bad.length ? '; ' + bad.join(', ') : ''})`)
+    const after = await selInfo()
+    ok(after.from === info.from && after.to === info.to && after.text === info.text, `the selection is the same text as before the Tab (${after.from}–${after.to}, was ${info.from}–${info.to})`)
+    await typeOver('double-click', info)
+    await commit()
+  }
+
+  console.log('\nTab and Shift+Tab on part of several lines\n')
+  {
+    await edit('part')
+    await caretAfter('Alpha')
+    await p.keyboard.press('ArrowDown') // the caret into "Beta"
+    await p.keyboard.press('Home')
+    await p.keyboard.press('ArrowRight')
+    await p.keyboard.press('ArrowRight')
+    for (let i = 0; i < 6; i++) await p.keyboard.press('Shift+ArrowRight') // "ta", the line end, "Gam"
+    const info = await selInfo()
+    ok((await selText()) === 'ta Gam', `Shift+arrows select "ta" … "Gam" ("${await selText()}")`)
+    await p.keyboard.press('Tab')
+    ok(await focusIn() && norm(await live()) === 'Alpha<ul><li>Beta</li><li>Gamma</li></ul><div>Delta</div>', `Tab bullets the two lines the selection covers, not the others (${norm(await live())})`)
+    ok((await selText()) === 'ta Gam', `the same text stays selected ("${await selText()}")`)
+    await p.keyboard.press('Shift+Tab')
+    ok(await focusIn() && norm(await live()) === 'Alpha<div>Beta</div><div>Gamma</div><div>Delta</div>', `Shift+Tab makes both plain lines again (${norm(await live())})`)
+    ok((await selText()) === 'ta Gam', `still the same selection ("${await selText()}")`)
+    await p.keyboard.press('Tab')
+    await p.keyboard.press(`${MOD}+z`)
+    await p.waitForTimeout(100)
+    ok(norm(await live()) === 'Alpha<div>Beta</div><div>Gamma</div><div>Delta</div>' && (await selText()) === 'ta Gam', `⌘Z straight after a Tab puts the lines and the selection back (${norm(await live())}, "${await selText()}")`)
+    await p.keyboard.press('Tab')
+    await typeOver('part of two lines', info)
+    ok(norm(await live()) === 'Alpha<ul><li>BeNewma</li></ul><div>Delta</div>', `which leaves one bullet (${norm(await live())})`)
+    await commit()
+    ok(norm(await html('part')) === 'Alpha<ul><li>BeNewma</li></ul><div>Delta</div>', `committed (${norm(await html('part'))})`)
+    await p.evaluate(() => window.bento.undo())
+    await p.waitForTimeout(200)
+
+    // the same selection made backwards keeps its direction
+    await edit('part')
+    await caretAfter('Gamma')
+    await p.keyboard.press('Home')
+    await p.keyboard.press('ArrowRight')
+    await p.keyboard.press('ArrowRight')
+    await p.keyboard.press('ArrowRight')
+    for (let i = 0; i < 6; i++) await p.keyboard.press('Shift+ArrowLeft')
+    ok((await selText()) === 'ta Gam', `Shift+ArrowLeft selects the same text backwards ("${await selText()}")`)
+    await p.keyboard.press('Tab')
+    await p.keyboard.press('Shift+ArrowRight')
+    ok((await selText()) === 'a Gam', `after Tab the selection still grows and shrinks from where it was dragged ("${await selText()}")`)
+    await commit()
+    await p.evaluate(() => window.bento.undo())
+    await p.waitForTimeout(200)
+  }
+
+  console.log('\nTab and Shift+Tab on a selection inside a list\n')
+  {
+    await edit('items')
+    await caretAfter('Two')
+    await p.keyboard.press('ArrowLeft')
+    for (let i = 0; i < 5; i++) await p.keyboard.press('Shift+ArrowRight') // "o", the line end, "Thr"
+    const info = await selInfo()
+    ok((await selText()) === 'o Thr', `selected "o" … "Thr" ("${await selText()}")`)
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === '<ul><li>One<ul><li>Two</li><li>Three</li></ul></li></ul>' && (await selText()) === 'o Thr', `Tab nests both selected items and keeps the selection (${norm(await live())})`)
+    await p.keyboard.press('Shift+Tab')
+    ok(norm(await live()) === '<ul><li>One</li><li>Two</li><li>Three</li></ul>' && (await selText()) === 'o Thr', `Shift+Tab un-nests both (${norm(await live())})`)
+    await p.keyboard.press('Shift+Tab')
+    ok(await focusIn() && norm(await live()) === '<ul><li>One</li></ul><div>Two</div><div>Three</div>', `Shift+Tab on two top-level items makes BOTH plain lines (${norm(await live())})`)
+    ok((await selText()) === 'o Thr', `still the same selection ("${await selText()}")`)
+    await typeOver('inside a list', info)
+    await commit()
+    ok(norm(await html('items')) === '<ul><li>One</li></ul><div>TwNewee</div>', `committed (${norm(await html('items'))})`)
+  }
+
+  console.log('\nTab on a plain line and a bullet selected together\n')
+  {
+    await edit('mixed')
+    await p.keyboard.press(`${MOD}+a`)
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === '<ul><li>Intro<ul><li>One</li></ul></li></ul>', `every selected line goes one level deeper: the line becomes a bullet, the bullet nests under it (${norm(await live())})`)
+    await p.keyboard.press('Shift+Tab')
+    ok(norm(await live()) === '<div>Intro</div><ul><li>One</li></ul>', `Shift+Tab takes each one level back out (${norm(await live())})`)
+    ok((await selText()) === 'Intro One', `the selection stays on both ("${await selText()}")`)
+    await commit()
+  }
 
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } finally {
