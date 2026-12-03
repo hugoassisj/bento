@@ -19,8 +19,8 @@ import { maybeShowReturnGate } from './editor/returngate'
 import { buildSlidePreview } from './preview'
 import { APP_VERSION, checkForUpdates, buildUpdatedFile, applyUpdate, sandboxed } from './update'
 import { i18nApi, t, applyDirection } from './i18n'
-import { parseDoc, parseDocReport, type BentoDoc, type DocParseError, type TextElement } from './model'
-import { compactDoc, compactJson, isCompact } from './compact'
+import { parseDoc, parseDocReport, type BentoDoc, type DocParse, type TextElement } from './model'
+import { compactDoc, compactJson } from './compact'
 import { agentCopy } from './envelope'
 import { parseDocInputReport, fitAutoHeights, restack, type LoadReport } from './compactload'
 import { guardOpenedDoc } from './restoregate'
@@ -100,69 +100,69 @@ if (envelope) {
   // replaces it wholesale after unlock.
   ;(window as any).bento = { format: 'bento/slides', locked: true }
   void passwordGate()
-} else {
-  const report = embedded ? parseDocReport(embedded) : null
-  if (report && !('doc' in report)) {
-    // readEmbeddedDoc trimmed the block; the card hands it out untouched
-    // (Copy, Download), so a position is counted in THAT text — a
-    // pretty-printed block starts with a newline and an indent
-    if (report.error === 'syntax' && report.offset !== undefined) {
-      const raw = document.getElementById('bento-doc')?.textContent ?? ''
-      const offset = report.offset + raw.length - raw.trimStart().length
-      report.offset = offset
-      report.line = raw.slice(0, offset).split('\n').length
-      report.column = offset - raw.lastIndexOf('\n', offset - 1)
-    }
-    // A block that is THERE but did not load is someone's document — a
-    // truncated write, a stray comma, the compact form an agent wrote. It is
-    // never swapped for the starter: that read as lost work, and where the
-    // file came with a writable handle (launchQueue) the first save wrote the
-    // starter over it. Published as MOUNTED (`refused`, the suite's shape; see
-    // the password gate above for why the loader needs it) and as
-    // `unreadable` with the reason, for a headless tool to read.
-    ;(window as any).bento = { format: 'bento/slides', refused: true, unreadable: true, reason: report }
-    unreadableCard(report)
-  } else {
-    const parsed = report?.doc ?? null
+} else open(document.getElementById('bento-doc')?.textContent ?? '')
+
+/**
+ * Open the file's document, given the text its block holds. THE ONLY path
+ * to the starter is an empty block: the bare shell. Anything else that does
+ * not load is somebody's work, and the app refuses to open it (the load
+ * contract; draw, form, mail and talk hold to the same one).
+ */
+function open(text: string) {
+  const parsed = parseDocReport(text.trim()) // readEmbeddedDoc trims too
+  if (parsed.ok) {
     // the file's own document, guarded by value, keys and identity kept
     // (restoregate.ts guardOpenedDoc — a file may be from a newer Bento)
-    if (parsed) reportGuard(guardOpenedDoc(parsed))
+    reportGuard(guardOpenedDoc(parsed.doc))
+    bootWith(parsed.doc)
+  } else if (parsed.err === 'empty') {
     // Whether this is OUR starter or someone's document is knowable only here —
     // downstream the two are indistinguishable, and the difference is what stops
     // the return gate appearing over real work.
-    bootWith(parsed || starterDoc(), !parsed)
-  }
+    bootWith(starterDoc(), true)
+  } else refuse(parsed, text)
 }
 
 /**
- * The file's document block did not load: say why and stop. NEVER the starter
- * in its place, not even on request: the starter booted in this page saves
- * where this file's document would (the same name in the picker, the handle a
- * host hands back for the open file, an auto-save through a launch handle), so
- * the card offers no way into an editor that could save over the file. It
- * hands the text out untouched (copy, download) and says to close the tab, as
- * draw, form, mail and talk do. The one exception opens the same document:
- * the compact form an agent wrote, expanded, which saving then writes out in
- * full. No editor, so nothing saves, auto-saves or snapshots while it shows.
+ * A document that did not load: say why and stop. NEVER the starter in its
+ * place: that read as lost work, and the first save (or an auto-save through
+ * a handle a host handed over, launchQueue) made the loss permanent. So the
+ * card offers no way into an editor that could save over the file: it hands
+ * the text out untouched (copy, download) and says to close the tab. The one
+ * exception opens the same document: the compact form an agent wrote,
+ * expanded, which saving then writes out in full. No editor, so nothing
+ * saves, auto-saves or snapshots while it shows.
  */
-function unreadableCard(why: DocParseError) {
-  // the block exactly as the file carries it (readEmbeddedDoc trims)
-  const text = document.getElementById('bento-doc')?.textContent ?? ''
+function refuse(why: Extract<DocParse, { ok: false }>, text: string) {
+  // A position counts in the text the card hands out (Copy, Download), not in
+  // the trimmed copy that was parsed: a pretty-printed block starts with a
+  // newline and an indent.
+  const at = why.offset === undefined ? -1 : why.offset + text.length - text.trimStart().length
+  const line = text.slice(0, at).split('\n').length
+  const column = at - text.lastIndexOf('\n', at - 1)
   let compact = false
-  try { compact = isCompact(JSON.parse(text.trim())) && !!parseDocInputReport(text.trim(), { fit: false }) } catch { /* not JSON */ }
+  try { compact = !!parseDocInputReport(text.trim(), { fit: false }) } catch { /* not compact either */ }
+  // MOUNTED, though refused (the suite's shape; the shell's loader reads
+  // window.bento to decide the app started, see the password gate above), and
+  // `unreadable` with the reason, `compact` when Open it can expand it, for a
+  // headless tool to read.
+  ;(window as any).bento = {
+    format: 'bento/slides', refused: true, unreadable: true, compact,
+    reason: at < 0 ? why : { ...why, offset: at, line, column },
+  }
   const reason = compact
     ? t('This is a compact document, the form agents write. It can be opened; saving writes it out in full.')
-    : why.error === 'syntax'
-      ? why.line
-        ? t('The document text is not valid JSON (line {line}, column {column}).', { line: why.line, column: why.column ?? 0 })
-        : t('The document text is not valid JSON.')
-      : why.error === 'format'
-        ? why.detail
-          ? t('This is not a bento/slides document — its format is “{format}”.', { format: why.detail })
-          : t('This is not a bento/slides document — it names no format.')
-        : why.error === 'empty'
-          ? t('The document has no slides.')
-          : t('None of the document’s slides could be read.')
+    : why.err === 'json'
+      ? at < 0
+        ? t('The document text is not valid JSON.')
+        : t('The document text is not valid JSON (line {line}, column {column}).', { line, column })
+      : why.err === 'format' && why.detail
+        ? t('This is not a bento/slides document — its format is “{format}”.', { format: why.detail })
+        : why.err === 'format' || why.detail === 'object'
+          ? t('This is not a bento/slides document — it names no format.')
+          : why.detail === 'slides'
+            ? t('The document has no slides.')
+            : t('None of the document’s slides could be read.')
 
   // Chrome, not a deck's own dark card (the password gate, the player): it
   // wears the reader's theme, as the return gate's card and buttons do.
@@ -184,15 +184,15 @@ function unreadableCard(why: DocParseError) {
   }
   para('h1', 'ed-gate-h', 'ed-unreadable-h', t('This file could not be opened'))
   para('p', 'ed-gate-body', 'ed-unreadable-why', reason)
-  if (why.error === 'syntax') {
+  if (why.err === 'json') {
     // where it breaks: the text either side of the position, the engine's
     // own words when there is no position
     const pre = document.createElement('pre')
     pre.dir = 'ltr' // JSON reads left to right in a right-to-left interface too
-    if (why.offset !== undefined) {
-      const at = document.createElement('mark')
-      at.textContent = text[why.offset] ?? ' '
-      pre.append(text.slice(Math.max(0, why.offset - 60), why.offset), at, text.slice(why.offset + 1, why.offset + 30))
+    if (at >= 0) {
+      const mark = document.createElement('mark')
+      mark.textContent = text[at] ?? ' '
+      pre.append(text.slice(Math.max(0, at - 60), at), mark, text.slice(at + 1, at + 30))
     } else pre.textContent = why.detail
     card.append(pre)
   }

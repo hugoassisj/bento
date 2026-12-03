@@ -1646,35 +1646,38 @@ function fillRequired(doc: Record<string, unknown>): boolean {
 
 export function parseDoc(json: string): BentoDoc | null {
   const r = parseDocReport(json)
-  return 'doc' in r ? r.doc : null
+  return r.ok ? r.doc : null
 }
 
 /**
- * Why a document block did not load (parseDocReport). `syntax`: not JSON —
- * `detail` is the engine's message, `line`/`column` (1-based) and `offset`
- * where the text stops being JSON, when that can be found. `format`: JSON,
- * but no `format: "bento/slides"` — `detail` is the format it names, or ''.
- * `empty`: no slides. `required`: none of its slides could be read.
+ * What a document block held: the suite's load result, the shape draw, form,
+ * mail and talk return. `empty`: nothing (the bare shell, the ONLY case that
+ * may become the starter). `json`: not JSON; `detail` is the engine's message,
+ * `offset` where the text stops being JSON, when that can be found. `format`:
+ * JSON, but not a bento/slides document; `detail` is the format it names, or
+ * ''. `shape`: a bento/slides document that cannot be shown; `detail` names
+ * the part: 'object' (not a JSON object), 'slides' (no slides), 'required'
+ * (none of its slides could be read).
  */
-export type DocParseError =
-  | { error: 'syntax'; detail: string; line?: number; column?: number; offset?: number }
-  | { error: 'format' | 'empty' | 'required'; detail: string }
+export type DocParse =
+  | { ok: true; doc: BentoDoc }
+  | { ok: false; err: 'empty' | 'json' | 'format' | 'shape'; detail: string; offset?: number }
 
 /**
- * parseDoc, saying why when it refuses. The boot path needs the reason: a
- * block that is there but does not load is someone's document, and it is
- * told apart from an empty one (the bare app, which opens the starter).
+ * parseDoc, saying why when it refuses. THE LOAD CONTRACT, as in the other
+ * apps: only an empty block may become a new deck. Anything else that fails
+ * to read is somebody's work (a truncated write, a stray comma, the compact
+ * form an agent wrote), and the caller refuses to open it rather than let a
+ * first save replace it.
  */
-export function parseDocReport(json: string): { doc: BentoDoc } | DocParseError {
+export function parseDocReport(json: string): DocParse {
+  if (!json.trim()) return { ok: false, err: 'empty', detail: '' }
   let doc
   try {
     doc = JSON.parse(json)
   } catch (e) {
     const offset = jsonErrorOffset(json)
-    const detail = e instanceof Error ? e.message : String(e)
-    if (offset < 0) return { error: 'syntax', detail }
-    const line = json.slice(0, offset).split('\n').length
-    return { error: 'syntax', detail, line, column: offset - json.lastIndexOf('\n', offset - 1), offset }
+    return { ok: false, err: 'json', detail: e instanceof Error ? e.message : String(e), ...(offset < 0 ? {} : { offset }) }
   }
   // The ONE condition a document is accepted on, unchanged since 1.1.0 (the
   // schema rig pins this line): the reasons below only name which part of it
@@ -1695,12 +1698,11 @@ export function parseDocReport(json: string): { doc: BentoDoc } | DocParseError 
     }
     let filled = false
     try { filled = fillRequired(doc) } catch { /* as unreadable as no slide left */ }
-    return filled ? { doc: doc as BentoDoc } : { error: 'required', detail: '' }
+    return filled ? { ok: true, doc: doc as BentoDoc } : { ok: false, err: 'shape', detail: 'required' }
   }
-  if (!doc || doc.format !== FORMAT) {
-    return { error: 'format', detail: typeof doc?.format === 'string' ? doc.format : '' }
-  }
-  return { error: 'empty', detail: '' }
+  if (!isRecord(doc)) return { ok: false, err: 'shape', detail: 'object' }
+  if (doc.format !== FORMAT) return { ok: false, err: 'format', detail: typeof doc.format === 'string' ? doc.format : '' }
+  return { ok: false, err: 'shape', detail: 'slides' }
 }
 
 /**

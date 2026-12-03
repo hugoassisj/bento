@@ -14,9 +14,11 @@
 // draw, form, mail and talk hold to: only an empty block becomes the starter;
 // anything else is refused with a card. Checked here, per case:
 //   1. a truncated block, a trailing comma, a pretty-printed block with a
-//      leading newline, a compact document: the card, not the editor;
-//      window.bento is the published stub (`refused`, `unreadable`, the
-//      reason); the loader counted it as mounted (no failure card); the card
+//      leading newline, a compact document, a wrong format, a deck with no
+//      slides, JSON that is not an object: the card, not the editor;
+//      window.bento is the published stub (`refused`, `unreadable`, the parse
+//      result with the suite's `err`, and `compact` only when Open it can
+//      expand it); the loader counted it as mounted (no failure card); the card
 //      names the reason, with line and column for broken JSON, counted in the
 //      text Copy and Download hand out, and marks the character there;
 //   2. the card is an alertdialog named by its heading and described by the
@@ -34,7 +36,7 @@
 //   5. Copy puts the exact block text on the clipboard, Download saves exactly
 //      that text, and the file on disk is unchanged;
 //   6. the compact case offers Open it, which loads the one-slide deck;
-//   7. an empty block still boots the
+//   7. an empty block (and one holding only whitespace) still boots the
 //      starter with no card, and a valid document boots as before.
 // Mutation: boot `parsed || starterDoc()` again in main.ts and 1–6 go red.
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
@@ -64,6 +66,9 @@ const PRETTY_AT = PRETTY.indexOf(', ]') + 2
 const PRETTY_LINE = PRETTY.slice(0, PRETTY_AT).split('\n').length
 const PRETTY_COLUMN = PRETTY_AT - PRETTY.lastIndexOf('\n', PRETTY_AT - 1)
 const VALID = '{"format":"bento/slides","version":1,"title":"My real deck","size":{"w":1280,"h":720},"slides":[{"id":"s1","elements":[]}]}'
+const OTHER_FORMAT = '{"format":"bento/draw","version":1,"title":"A drawing","pages":[]}'
+const NO_SLIDES = '{"format":"bento/slides","version":1,"title":"My real deck","slides":[]}'
+const NOT_OBJECT = '[{"format":"bento/slides"}]'
 
 const COPY = 'Copy the document text'
 const DOWNLOAD = 'Download the document text'
@@ -193,8 +198,9 @@ async function useTheCard(p) {
 async function checkCard(p, path, before, json, expect) {
   let s = await state(p)
   ok(s.cards === 1 && !s.editor, `the card, not the editor (${s.cards} card(s); ${s.editor ? `editor mounted on "${s.title}", ${s.slides} slides` : 'no editor'})`)
-  ok(s.refused && s.unreadable && !s.hasDoc && s.reason?.error === expect.error,
-    `window.bento is the refused stub (refused: ${s.refused}, unreadable: ${s.unreadable}, reason: ${JSON.stringify(s.reason)})`)
+  ok(s.refused && s.unreadable && !s.hasDoc && s.reason?.ok === false && s.reason?.err === expect.err && (expect.detail === undefined || s.reason?.detail === expect.detail),
+    `window.bento is the refused stub with err "${expect.err}" (refused: ${s.refused}, unreadable: ${s.unreadable}, reason: ${JSON.stringify(s.reason)})`)
+  ok(s.compact === !!expect.compact, `the stub says whether Open it can expand it (compact: ${s.compact})`)
   ok(s.loader && !s.failCard && !s.splash, `the loader counted it mounted (path ${s.loader}; failure card: ${s.failCard}; splash left: ${s.splash})`)
   ok(s.text.startsWith(HEADING) && expect.reason.test(s.text), `the card names the reason (${JSON.stringify(s.text.split('\n').filter(Boolean).slice(0, 2).join(' / ').slice(0, 160))})`)
   ok(expect.compact ? /Nothing has been changed\./.test(s.text) : /Nothing has been changed\. Close this tab rather than saving over it\./.test(s.text),
@@ -227,12 +233,15 @@ async function checkCard(p, path, before, json, expect) {
 
 try {
   for (const [label, json, expect] of [
-    ['a truncated block', TRUNCATED, { reason: /not valid JSON \(line 1, column 124\)/, error: 'syntax', line: 1, column: 124 }],
-    ['a trailing comma', TRAILING, { reason: /not valid JSON \(line 1, column 97\)/, error: 'syntax', line: 1, column: 97 }],
+    ['a truncated block', TRUNCATED, { reason: /not valid JSON \(line 1, column 124\)/, err: 'json', line: 1, column: 124 }],
+    ['a trailing comma', TRAILING, { reason: /not valid JSON \(line 1, column 97\)/, err: 'json', line: 1, column: 97 }],
     ['a pretty-printed block with a leading newline', PRETTY,
-      { reason: new RegExp(`not valid JSON \\(line ${PRETTY_LINE}, column ${PRETTY_COLUMN}\\)`), error: 'syntax', line: PRETTY_LINE, column: PRETTY_COLUMN, mark: ']' }],
-    ['a compact document', COMPACT, { reason: /compact document/, error: 'format', compact: true }],
-    ['a compact document after a no-break space', '\u00A0' + COMPACT, { reason: /compact document/, error: 'format', compact: true }],
+      { reason: new RegExp(`not valid JSON \\(line ${PRETTY_LINE}, column ${PRETTY_COLUMN}\\)`), err: 'json', line: PRETTY_LINE, column: PRETTY_COLUMN, mark: ']' }],
+    ['a compact document', COMPACT, { reason: /compact document/, err: 'format', detail: '', compact: true }],
+    ['a compact document after a no-break space', '\u00A0' + COMPACT, { reason: /compact document/, err: 'format', detail: '', compact: true }],
+    ['another app’s document', OTHER_FORMAT, { reason: /its format is “bento\/draw”/, err: 'format', detail: 'bento/draw' }],
+    ['a deck with no slides', NO_SLIDES, { reason: /has no slides/, err: 'shape', detail: 'slides' }],
+    ['JSON that is not an object', NOT_OBJECT, { reason: /names no format/, err: 'shape', detail: 'object' }],
   ]) {
     console.log(`\n${label}\n`)
     const path = fileWith(label.replace(/\W+/g, '-'), json)
@@ -254,6 +263,7 @@ try {
 
   for (const [label, json, title, slides] of [
     ['an empty block', '', 'Bento Slides Showcase', null],
+    ['a block holding only whitespace', '\n   \n', 'Bento Slides Showcase', null],
     ['a valid document', VALID, 'My real deck', 1],
   ]) {
     console.log(`\n${label}\n`)
