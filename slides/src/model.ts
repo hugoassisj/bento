@@ -1505,7 +1505,8 @@ export function builtinLayouts(size?: { width: number; height: number }): Slide[
       id: 'layout-big-number', name: 'Big number', background: '#FFFFFF', themeRefs: { background: 'bg1' }, transition: 'fade', notes: '', elements: [
         flow('lbn-col', { x: 200, y: 120, w: 1200, h: 660 }, { dir: 'col', gap: 24, pad: [0, 0, 0, 0], justify: 'center', align: 'stretch' }),
         tph('lbn-kicker', 'KICKER', { x: 200, y: 182, w: 1200, h: 40 }, { fontSize: 20, fontWeight: 600, letterSpacing: 3, align: 'center', valign: 'middle', role: 'kicker', parentId: 'lbn-col' }),
-        tph('lbn-figure', 'Big number', { x: 200, y: 246, w: 1200, h: 240 }, { fontSize: 200, fontWeight: 700, lineHeight: 1, align: 'center', valign: 'middle', role: 'figure', parentId: 'lbn-col' }),
+        // the prompt fits one line at 200 px in wide faces ("Big number" is 6.65 em in DejaVu Serif)
+        tph('lbn-figure', 'Number', { x: 200, y: 246, w: 1200, h: 240 }, { fontSize: 200, fontWeight: 700, lineHeight: 1, align: 'center', valign: 'middle', role: 'figure', parentId: 'lbn-col' }),
         tph('lbn-caption', 'What it means', { x: 200, y: 510, w: 1200, h: 64 }, { fontSize: 40, fontWeight: 600, align: 'center', valign: 'middle', role: 'caption', parentId: 'lbn-col' }),
         tph('lbn-body', 'Supporting detail', { x: 200, y: 598, w: 1200, h: 120 }, { fontSize: 26, lineHeight: 1.5, align: 'center', role: 'body', parentId: 'lbn-col' }),
       ],

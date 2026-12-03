@@ -8,7 +8,7 @@ import Moveable from 'moveable'
 import Selecto from 'selecto'
 import type { Store } from '../store'
 import { t } from '../i18n'
-import { defaultShape, internAsset, ratioLocked, readableInk, uid, type ShapeElement, type SlideElement, type TableElement, type TextElement } from '../model'
+import { defaultShape, internAsset, layoutElementIds, ratioLocked, readableInk, uid, type ShapeElement, type SlideElement, type TableElement, type TextElement } from '../model'
 import { estimatedFrames, fencedElements, splitFences, toggleCodeOnSelection, type FencePart, type PartFrame } from './codefence'
 import { cssColor, renderSlide, sanitizeHtml } from '../render'
 import { autoformatAtCaret, autolinkAtCaret, clearAutoformat, markdownToHtml, stripMarkerEscapes, undoAutoformat } from './markdown'
@@ -1070,21 +1070,28 @@ export class SlideCanvas {
   }
 
   /** The layout placeholder under the pointer when the selection is a frame
-   *  that holds it, else null. Statistics, Timeline, Big number and Chart +
-   *  figures put their text slots in frames, and a click picks the outermost
-   *  frame: stepping in one level per double-click took three to reach a
-   *  number. A placeholder (a text that carries a layout prompt) is what a
-   *  double-click there means to open; any other content in a frame still
-   *  steps in one level at a time. */
+   *  of the LAYOUT that holds it, else null. Statistics, Timeline, Big number
+   *  and Chart + figures put their text slots in frames, and a click picks
+   *  the outermost frame: stepping in one level per double-click took three
+   *  to reach a number. A placeholder (a text that carries a layout prompt)
+   *  is what a double-click there means to open. Only the layout's own
+   *  frames, with the layout's own ids from the placeholder up to the
+   *  selected frame, and nothing grouped on the way: a frame the person
+   *  built (Shift+A around typed layout texts keeps their prompt field) or
+   *  a frame inside a group still steps in one level per double-click. */
   private framedPlaceholderAt(clientX: number, clientY: number): string | null {
     const hit = this.topElementAt(clientX, clientY)
     const sel = this.store.selection
     if (!hit || sel.length !== 1 || sel[0] === hit) return null
     const byId = new Map(this.store.slide.elements.map((e) => [e.id, e]))
     const el = byId.get(hit)
-    if (el?.type !== 'text' || !el.placeholder || el.locked) return null
+    if (el?.type !== 'text' || !el.placeholder || el.locked || el.groupId) return null
+    const ours = layoutElementIds(this.store.doc)
+    if (!ours.has(hit)) return null
     const seen = new Set([hit])
     for (let q = el.parentId; q && byId.has(q) && !seen.has(q); q = byId.get(q)?.parentId) {
+      const f = byId.get(q)!
+      if (!ours.has(q) || f.groupId || f.type !== 'shape' || !(f as ShapeElement).layout) return null
       if (q === sel[0]) return hit
       seen.add(q)
     }

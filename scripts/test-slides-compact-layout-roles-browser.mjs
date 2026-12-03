@@ -317,6 +317,67 @@ try {
   ok(again2.elements.find((e) => e.id === 'l2c-right')?.html === 'Cons' && !again2.elements.find((e) => e.id === 'l2c-left')?.html && cons?.text === 'Cons' && cons.x > leftNow?.r,
     `Apply layout → Two columns again: "Cons" stays in the right column, drawn right of the left one (right ${again2.elements.find((e) => e.id === 'l2c-right')?.html || '(empty)'}, left ${again2.elements.find((e) => e.id === 'l2c-left')?.html || '(empty)'})`)
 
+  console.log('\nthe Big number prompt fits one line in wide faces; its kicker opens in one double-click (real input)\n')
+  // "Big number" at 200 px wrapped in DejaVu Serif and DejaVu Sans, spilled
+  // over the kicker and caption, and a double-click on the kicker opened the figure
+  const editingId = () => p.evaluate(() => document.querySelector('.ed-stage-scale [contenteditable="true"]')?.closest('[data-el-id]')?.dataset.elId ?? null)
+  const linesOf = (sel) => p.evaluate((sel) => { const n = document.querySelector(sel); if (!n) return null; const tops = new Set(); const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); for (let t; (t = w.nextNode());) { if (!t.textContent.trim()) continue; const r = document.createRange(); r.selectNodeContents(t); for (const q of r.getClientRects()) tops.add(Math.round(q.top)) } const b = n.getBoundingClientRect(), i = n.querySelector('div').getBoundingClientRect(); return { lines: tops.size, inside: i.top >= b.top - 1 && i.bottom <= b.bottom + 1 && i.left >= b.left - 1 && i.right <= b.right + 1, text: n.textContent } }, sel)
+  for (const face of ["'DejaVu Serif', serif", "'DejaVu Sans', sans-serif", 'Fraunces, serif', 'Inter, sans-serif']) for (const size of [{ width: 1280, height: 720 }, { width: 1024, height: 768 }]) {
+    await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify({ compact: true, size, theme: { fontFamily: face }, fonts: [{ family: 'Fraunces', asset: 'builtin:fraunces-900', weight: '900' }], slides: [{ layout: 'title', elements: [{ role: 'title', html: 'Deck' }] }] }))
+    await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(400)
+    await thumb(0)
+    await p.locator('.ed-sidebar .ed-add-slide').click(); await p.waitForTimeout(300)
+    const prev = await p.evaluate(() => { const it = [...document.querySelectorAll('.ed-layoutpick-item')].find((x) => x.querySelector('.ed-layoutpick-name').textContent === 'Big number'); const n = it?.querySelector('[data-el-id="lbn-figure"]'); if (!n) return null; const tops = new Set(); const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); for (let t; (t = w.nextNode());) { const r = document.createRange(); r.selectNodeContents(t); for (const q of r.getClientRects()) tops.add(Math.round(q.top)) } return tops.size })
+    await p.locator('.ed-layoutpick-item', { hasText: 'Big number' }).click(); await p.waitForTimeout(500)
+    await p.mouse.click(5, 500); await p.waitForTimeout(150)
+    const fig = await linesOf('.ed-stage-scale [data-el-id="lbn-figure"]')
+    await dbl('lbn-kicker')
+    const opened = await editingId()
+    if (opened) { await p.keyboard.type('KICK'); await p.keyboard.press('Escape'); await p.waitForTimeout(250) }
+    const kick = (await doc()).slides.at(-1).elements.find((e) => e.id === 'lbn-kicker')?.html
+    ok(prev === 1 && fig?.lines === 1 && fig.inside && opened === 'lbn-kicker' && kick === 'KICK',
+      `${face} at ${size.width}×${size.height}: the figure prompt "${fig?.text}" is one line in the picker (${prev}) and on the slide (${fig?.lines}, inside: ${fig?.inside}); one double-click on the kicker opens the kicker (${opened}) and typing fills it`)
+  }
+
+  console.log('\nframes the person built step in one level per double-click, as before (real input)\n')
+  // a frame the person makes with Shift+A around typed layout texts (they keep
+  // their prompt field), and a frame of their own inside a group: neither is
+  // the layout's, so the one-double-click shortcut must not apply
+  await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify({ compact: true, slides: [{ layout: 'title', elements: [{ role: 'title', html: 'Deck' }] },
+    { id: 'grouped', elements: [
+      { id: 'myfr', type: 'shape', shape: 'rect', x: 100, y: 100, w: 500, h: 300, fill: 'transparent', groupId: 'g1', layout: { dir: 'col', gap: 10, pad: [10, 10, 10, 10], align: 'stretch' } },
+      { id: 'mytx', type: 'text', parentId: 'myfr', x: 110, y: 110, w: 480, h: 80, html: '', placeholder: 'Type here' },
+      { id: 'mybox', type: 'shape', shape: 'rect', x: 700, y: 100, w: 200, h: 200, fill: '#88AACC', groupId: 'g1' }] }] }))
+  await p.waitForTimeout(500)
+  await thumb(0)
+  await p.locator('.ed-sidebar .ed-add-slide').click(); await p.waitForTimeout(300)
+  await p.locator('.ed-layoutpick-item', { hasText: 'Title + content' }).click(); await p.waitForTimeout(500)
+  await p.mouse.click(5, 500); await p.waitForTimeout(150)
+  for (const [id, text] of [['ltc-title', 'Typed title'], ['ltc-body', 'Typed body']]) { await dbl(id); await p.keyboard.type(text); await p.keyboard.press('Escape'); await p.waitForTimeout(250); await p.mouse.click(5, 500); await p.waitForTimeout(150) }
+  const tb = await p.locator('.ed-stage-scale [data-el-id="ltc-title"]').boundingBox(), bb = await p.locator('.ed-stage-scale [data-el-id="ltc-body"]').boundingBox()
+  await p.mouse.click(tb.x + 30, tb.y + tb.height / 2); await p.waitForTimeout(200)
+  await p.keyboard.down('Shift'); await p.mouse.click(bb.x + 30, bb.y + 20); await p.keyboard.up('Shift'); await p.waitForTimeout(200)
+  await p.keyboard.press('Shift+A'); await p.waitForTimeout(400)
+  const wrapped = (await doc()).slides.at(-1).elements
+  const frameId = wrapped.find((e) => e.id === 'ltc-title')?.parentId
+  ok(!!frameId && wrapped.find((e) => e.id === 'ltc-title')?.placeholder && wrapped.find((e) => e.id === 'ltc-body')?.parentId === frameId, `Shift+A wraps the two typed layout texts (which keep their prompt field) in a new frame (${frameId})`)
+  await p.mouse.click(5, 500); await p.waitForTimeout(150)
+  const tb2 = await p.locator('.ed-stage-scale [data-el-id="ltc-title"]').boundingBox()
+  await p.mouse.click(tb2.x + 30, tb2.y + tb2.height / 2); await p.waitForTimeout(250)
+  const sel0 = await p.evaluate(() => window.bento.selection.join())
+  await dbl('ltc-title')
+  const sel1 = await p.evaluate(() => window.bento.selection.join()), e1 = await editingId()
+  ok(sel0 === frameId && sel1 === 'ltc-title' && e1 === null, `the person's frame: a click picks it, a double-click steps in to the text WITHOUT opening it, as before (${sel0} → ${sel1}, editing: ${e1})`)
+  await p.keyboard.press('Escape')
+  await thumb(1)
+  await p.mouse.click(5, 500); await p.waitForTimeout(150)
+  const gb = await p.locator('.ed-stage-scale [data-el-id="mytx"]').boundingBox()
+  await p.mouse.click(gb.x + 30, gb.y + gb.height / 2); await p.waitForTimeout(250)
+  const steps = [await p.evaluate(() => window.bento.selection.slice().sort().join())]
+  for (let k = 0; k < 3; k++) { await dbl('mytx'); steps.push(`${await p.evaluate(() => window.bento.selection.join())}${(await editingId()) ? ' (editing)' : ''}`) }
+  ok(steps.join(' → ') === 'mybox,myfr → myfr → mytx → mytx (editing)', `a placeholder in the person's frame inside a group: group, frame, text, then editing — one level per double-click, as before (${steps.join(' → ')})`)
+  await p.keyboard.press('Escape')
+
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } finally {
   await browser.close()
