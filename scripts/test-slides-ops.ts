@@ -751,6 +751,15 @@ console.log('\na write the deck does not keep is refused, with what to write ins
   ok(rep(ins).committed && (rep(ins).notes ?? []).some((x) => x.startsWith(`17/in-frame x: frame sd-cards lays it out at ${placedAt.x}, not 5`)) && (rep(ins).notes ?? []).some((x) => x.startsWith(`17/in-frame y: frame sd-cards lays it out at ${placedAt.y}, not 5`)), `an insert into a frame given x and y applies, and notes say where the frame put it (${(rep(ins).notes ?? []).join(' | ')})`)
   ok((rep(ins).notes ?? []).some((x) => x === `17/in-frame h: frame sd-cards lays it out at ${placedAt.h}, not 120`), 'and that the frame stretched it to its height')
 
+  // the same read-back on a value another derived thing owns: a connector's box follows the shapes it joins
+  const cd = opened()
+  const box = (id: string, x: number) => ({ id, type: 'shape', shape: 'rect', x, y: 300, w: 100, h: 100, rotation: 0, opacity: 1, fill: '#888888', stroke: 'transparent', strokeWidth: 0, radius: 0 })
+  cd.slides[1].elements.push(box('ca', 100) as any, box('cb', 600) as any, { ...box('cl', 0), shape: 'line', h: 4, from: { el: 'ca' }, to: { el: 'cb' } } as any)
+  const cs = settled(cd)
+  const lineX = rep(sweep(cs, [{ op: 'set', id: '2/cl', x: 0 }]))
+  const freed = sweep(cs, [{ op: 'set', id: '2/cl', from: null, to: null, x: 0 }])
+  ok(!lineX.ok && /2\/cl x: it connects ca and cb, at 200, not 0; move those, or "from": null, "to": null frees it/.test(why(lineX, 0)) && rep(freed).committed && at(settled(freed.next!), 2, 'cl').x === 0, `a connector's x is refused, naming what it joins; with its ends let go it is kept (${why(lineX, 0)})`)
+
   // fuzz: random geometry writes on every frame child (and every frame) of
   // the starter. Whatever the reply says is what the settled deck holds: an
   // ok write is there to the pixel, a refusal changes nothing and names the

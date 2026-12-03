@@ -1112,6 +1112,7 @@ function kept(doc: BentoDoc, next: BentoDoc, cand: BentoDoc, list: Op[], r: OpsO
       why = `frame ${f.id} lays it out at ${by}`
       how = `; ${pos ? (main ? '"at" picks its slot' : `the frame's align places it`) : fill ? `it fills: "sizing": {"${k}": "fixed"} keeps a size` : `the frame's align stretches it`}, "parentId": null frees it`
     } else if (isFrame(b) && b.layout.hug && (k === 'w' || k === 'h')) { why = `it hugs its children at ${by}`; how = '; "layout": {"hug": false} keeps a size' }
+    else if ((b.from || b.to) && /^[xywh]$/.test(k)) { why = `it connects ${[b.from, b.to].filter(Boolean).map((c) => (c as { el: string }).el).join(' and ')}, at ${by}`; how = '; move those, or "from": null, "to": null frees it' }
     // a new element is there, where the layout put it: said, not refused
     if (list[i].verb === 'insert') { if (!r.notes.includes(was + why)) r.notes.push(was + why); continue }
     why += how
