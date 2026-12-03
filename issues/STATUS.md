@@ -31,7 +31,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | AI-04 | ai-04-bento-agent-cli | AI-06 | ready | add a Gate 1 assertion to its rig |
 | AI-05 | ai-05-bento-check-report | main | ready | |
 | AI-06 | ai-06-window-bento-render | AI-05 | ready | |
-| AI-07 | ai-07-outline-patch-stats | main | review | round 2 findings fixed 2026-12-03 (tip `001dc82d`, ten commits); round 3 (final) owed. Reply shape changed: `applied` + `skipped` with index `i`, `ok:false` means nothing changed. Now +16,496 B over main (711,253 B) |
+| AI-07 | ai-07-outline-patch-stats | main | carried | round 3 (final) FAILED 2026-12-03 on one class: a move or resize of an element an auto-layout frame lays out replies ok but is not kept ([`reviews/AI-07-round-3.md`](reviews/AI-07-round-3.md)). All 7 criteria met; 900-patch fuzz otherwise clean. Carried by FU-48. +16,496 B |
 | AI-08 | ai-08-compact-design-system | main | ready | with FU-38 (passed 2026-12-03); propose as one branch |
 | AI-09 | ai-09-layout-role-never-drops | AI-08 | blocked → merge | FU-38 passed: merge its tip `2e3f551f` in, re-run the compact rigs, then review |
 | AI-09b | ai-09b-four-new-layouts | AI-09 | blocked → merge | FU-38 passed: merge its tip `2e3f551f` in, re-run the compact rigs, then review |
