@@ -6,7 +6,6 @@ import { type TableElement, tableStyleFor, applyChartPalette, defaultChart } fro
 import { row, toggle, section, labeledSelect, mini, number } from './fields'
 import { t } from '../../i18n'
 import { colorAlpha } from './color'
-import { parseColor } from './colorvalue'
 
 /** A table colour's theme binding (`themeRefs['style.<key>']`) goes when the
  *  person sets that colour here: left in place, the palette pass every open
@@ -19,13 +18,15 @@ function unbind(tb: TableElement, ...keys: string[]) {
   if (!Object.keys(refs).length) delete tb.themeRefs
 }
 
-/** A colour picked in the panel is the person's own; an opacity change alone
- *  keeps the binding, as in every colour field (a reference names the hue,
- *  and the field keeps its own alpha). */
-function setColour(tb: TableElement, key: 'headerBg' | 'headerColor' | 'color' | 'borderColor', v: string) {
-  if (parseColor(tb.style[key] ?? '').hex.toLowerCase() !== parseColor(v).hex.toLowerCase()) unbind(tb, key)
-  tb.style[key] = v
-}
+/** A colour committed in the panel is the person's own, so it drops the
+ *  binding, as every colour field does; the % field keeps it (a reference
+ *  names the hue, and the field keeps its own alpha). */
+const setColour = (p: PropsPanel, id: string, key: 'headerBg' | 'headerColor' | 'color' | 'borderColor') =>
+  (v: string, fin: boolean, from?: 'color' | 'alpha') => p.mutate(id, (e) => {
+    const tb = e as TableElement
+    tb.style[key] = v
+    if (fin && from === 'color') unbind(tb, key)
+  }, fin)
 
 export function buildTableProps(p: PropsPanel, el: TableElement) {
   // a count is a number field like any other: typed, stepped with ↑↓, or
@@ -75,14 +76,10 @@ export function buildTableProps(p: PropsPanel, el: TableElement) {
       }
     }, true)))
 
-  row(p, 'Header fill', colorAlpha(p, st.headerBg, (v, fin) =>
-    p.mutate(el.id, (e) => setColour(e as TableElement, 'headerBg', v), fin)))
-  row(p, 'Header text', colorAlpha(p, st.headerColor, (v, fin) =>
-    p.mutate(el.id, (e) => setColour(e as TableElement, 'headerColor', v), fin)))
-  row(p, 'Text', colorAlpha(p, st.color, (v, fin) =>
-    p.mutate(el.id, (e) => setColour(e as TableElement, 'color', v), fin)))
-  row(p, 'Grid lines', colorAlpha(p, st.borderColor, (v, fin) =>
-    p.mutate(el.id, (e) => setColour(e as TableElement, 'borderColor', v), fin)))
+  row(p, 'Header fill', colorAlpha(p, st.headerBg, setColour(p, el.id, 'headerBg')))
+  row(p, 'Header text', colorAlpha(p, st.headerColor, setColour(p, el.id, 'headerColor')))
+  row(p, 'Text', colorAlpha(p, st.color, setColour(p, el.id, 'color')))
+  row(p, 'Grid lines', colorAlpha(p, st.borderColor, setColour(p, el.id, 'borderColor')))
 
   const grid = document.createElement('div')
   grid.className = 'ed-grid2'

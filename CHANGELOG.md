@@ -15,8 +15,9 @@ pre-1.0.
   text or grid line colour set in the Table panel, and the Minimal and
   Striped looks, now hold after the deck is saved and reopened; a colour that
   followed the theme, as in the starter deck's table, used to snap back to the
-  theme's colour. Changing only a colour's opacity keeps it following the
-  theme, as in every other colour field.
+  theme's colour. As in every other colour field, choosing a colour (even the
+  one already shown) fixes it, while the opacity % field alone keeps it
+  following the theme.
 - **Speaker notes start folded, and fold out of the way.** A new editor
   opens with the whole canvas; folded, the notes take no room at all. A notes
   button beside Slideshow shows and hides them, and carries a dot when the

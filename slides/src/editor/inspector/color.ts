@@ -472,7 +472,7 @@ const choosers = new WeakMap<HTMLInputElement, (c: Choice) => void>()
 
 /** Color swatch + opacity %. Native color inputs have no alpha channel, so
  *  the pair round-trips rgba()/#rrggbbaa strings losslessly. */
-export function colorAlpha(p: PropsPanel, value: string, onEdit: (v: string, final: boolean) => void, ref?: { id: string | null; path: string; slide?: Slide }, paint?: PaintHost): HTMLElement {
+export function colorAlpha(p: PropsPanel, value: string, onEdit: (v: string, final: boolean, from?: 'color' | 'alpha') => void, ref?: { id: string | null; path: string; slide?: Slide }, paint?: PaintHost): HTMLElement {
   const parsed = parseColor(value)
   const col = document.createElement('input')
   col.type = 'color'
@@ -485,7 +485,9 @@ export function colorAlpha(p: PropsPanel, value: string, onEdit: (v: string, fin
   numeric(alpha, '%')
   alpha.title = t('Opacity %')
   alpha.setAttribute('aria-label', alpha.title) // the wrapping label's '%' would name it otherwise
-  const emit = (final: boolean) => onEdit(combineColor(col.value, alphaOf(alpha)), final)
+  // `from` says which control moved: a field without a reference that drops
+  // its own binding (the table's) does so on a colour commit only, as below
+  const emit = (final: boolean, from: 'color' | 'alpha' = 'color') => onEdit(combineColor(col.value, alphaOf(alpha)), final, from)
   col.addEventListener('input', () => emit(false))
   // picking by hand clears the palette reference — see color() for why — in
   // the same edit as the colour. The opacity % keeps the reference: a
@@ -494,8 +496,8 @@ export function colorAlpha(p: PropsPanel, value: string, onEdit: (v: string, fin
     if (ref) setRef(p, ref, combineColor(col.value, alphaOf(alpha)), null)
     else emit(true)
   })
-  alpha.addEventListener('change', () => emit(true))
-  alpha.addEventListener(SCRUB, () => emit(false))
+  alpha.addEventListener('change', () => emit(true, 'alpha'))
+  alpha.addEventListener(SCRUB, () => emit(false, 'alpha'))
   const wrap = colorField(col, alpha, !value || value.trim().toLowerCase() === 'transparent')
   popoverOn(p, col, alpha, paint)
   return ref ? themeLink(p, ref, col, wrap) : wrap
