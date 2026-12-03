@@ -18375,3 +18375,23 @@ signing or key file is touched, `plugin.json` is unchanged.
 This marks done the AI-01 follow-up "`scripts/release.mjs` still publishes
 `SKILL.md` alone" (the 2026-11-24 skill-package entry, AI-01's branch). Its
 other follow-up, the `plugin.json` bump, stays open for the maintainer.
+
+## 2026-12-03 — The skill describes role placement as the shell does it, and says so
+
+The bento-slides skill used to say the load report's `dropped` lists every
+key, element or role the loader discarded. Loading compact decks through
+`window.bento.loadDoc` on this shell showed otherwise: only text and pictures
+can take a `role`; a role-placed element keeps only its content (text: `html`
+and `link`; a picture: `src`, `fit`, `crop`, `link`) and loses its id,
+styles, bindings and `fx` without a mention; a chart, table, shape, code,
+media, svg or embed with a role is removed, also without a mention. The
+skill (`SKILL.md`'s role gotcha and workflow, `references/design-system.md`'s
+table) now states that behaviour row by row, and `scripts/test-skill-package.ts`
+runs each row through the loader.
+
+Those rows describe the shell at this point, on purpose. AI-09 (an unknown
+role never drops content), AI-09b (four new layouts) and FU-50 (report every
+loss) change role placement. When any of them lands the rows fail; whoever
+builds the next skill package re-measures each row with `loadDoc` and
+rewrites the table, the gotcha and the rows together, instead of relaxing
+the test.

@@ -636,9 +636,75 @@ const loadOpen = (j: unknown) => { const p = parseDocInputReport(JSON.stringify(
     { type: 'text', x: 96, y: 72, w: 1088, h: 84, html: 'Placed', color: '#F5F1E8', fontFamily: "'Fraunces', Georgia, serif", themeRefs: { color: '$paper', fontFamily: '$display' } }] }] })
   const pt = placed.doc.slides[0].elements[0] as unknown as Record<string, any>
   ok(pt.color === '#F5F1E8' && pt.themeRefs?.color === '$paper' && pt.themeRefs?.fontFamily === '$display', 'an element placed by x y w h without a role keeps its bound colour and font')
-  ok(/A role-placed element keeps only its content/.test(flatSkill) && /place by role only into the deck's own `layouts` \(full slides, `transition` included\)/.test(flatSkill) && /give the element `x y w h`, no `role`, and its bound `color` and `fontFamily`/.test(flatSkill), 'SKILL.md teaches the two patterns that keep the style')
+  ok(/Only text and pictures take a role, and they keep only their content/.test(flatSkill) && /place by role only into the deck's own `layouts` \(full slides, `transition` included\)/.test(flatSkill) && /give the element `x y w h`, no `role`, and its bound `color` and `fontFamily`/.test(flatSkill), 'SKILL.md teaches the two patterns that keep the style')
   ok(!/on what the built-in placed/.test(flatSkill), 'SKILL.md no longer advises styling what a built-in placed')
   ok(/Only your content goes into the slot/.test(flat(ds)) && /give it a `transition`/.test(flat(ds)), 'design-system.md says the same')
+}
+
+console.log('\nwhat a role keeps, element by element (round 2, finding 3)\n')
+{
+  // Each row of design-system.md's role table, through the loader loadDoc
+  // runs (compact expansion, layout placement, the document gate). These pin
+  // the behaviour at this shell. AI-09 (an unknown role never drops content)
+  // and AI-09b (four new layouts) change role placement and FU-50 asks the
+  // loader to report every loss: when one of them lands, these rows fail on
+  // purpose. Whoever builds the next skill package re-measures each row with
+  // loadDoc and rewrites the table, the role gotcha in SKILL.md and these.
+  const lay = (layout: string, els: unknown[], extra: Record<string, unknown> = {}) => parseDocInputReport(JSON.stringify({ format: 'bento/slides', compact: true, ...extra, slides: [{ id: 'a', layout, elements: els }] }), false)!
+  const of = (r: ReturnType<typeof lay>) => r.doc.slides[0].elements as unknown as Array<Record<string, any>>
+  const styled = lay('title-content', [{ id: 'mine', role: 'title', html: 'Hello', link: 'a', color: '#FF0000', fontFamily: 'Georgia, serif', themeRefs: { color: 'accent1' }, fx: { step: 1, enter: 'fade-up' }, fontSze: 40 }])
+  const st = of(styled).find((e) => e.role === 'title')!
+  ok(st.html === 'Hello' && st.link === 'a', 'text into a slot keeps its html and link')
+  ok(st.id === 'ltc-title' && st.color !== '#FF0000' && st.fontFamily !== 'Georgia, serif' && !st.themeRefs && !st.fx && !('fontSze' in st), `…and takes the slot's id, style and fx; the binding, the build and the unknown key are gone (id ${st.id})`)
+  ok(styled.report.dropped.length === 0, '…with nothing in dropped')
+  const md = of(lay('title-content', [{ role: 'body', md: '**bold** point' }])).find((e) => e.role === 'body')!
+  ok(md.html === '<b>bold</b> point', 'md becomes the slot\'s html')
+  const OTHERS: Record<string, Record<string, unknown>> = {
+    chart: { preset: 'bar', option: { xAxis: { data: ['a'] }, series: [{ type: 'bar', data: [1] }] } },
+    table: { columns: [{ w: 1 }], rows: [{ cells: [{ html: 'x' }] }] },
+    shape: { shape: 'rect', fill: '#00FF00' },
+    code: { content: 'let a = 1' },
+    media: { kind: 'audio', src: 'data:audio/mpeg;base64,AAAA' },
+    svg: { markup: '<svg xmlns="http://www.w3.org/2000/svg"/>' },
+    embed: { app: 'web', view: '<svg xmlns="http://www.w3.org/2000/svg"/>' },
+  }
+  ok(same(Object.keys(OTHERS), Object.keys(MODEL_KEYS.element).filter((t) => t !== 'text' && t !== 'image')), 'the rows cover every element type but text and image')
+  for (const [type, keys] of Object.entries(OTHERS)) {
+    const r = lay('title-content', [{ role: 'title', html: 'T' }, { id: `my-${type}`, type, role: 'body', ...keys }])
+    const inLayout = builtinLayouts().find((l) => l.id === 'layout-title-content')!.elements.filter((e) => e.type === type).length
+    ok(of(r).filter((e) => e.type === type).length === inLayout && r.report.dropped.length === 0, `a ${type} with a role is removed, with nothing in dropped`)
+    const placed = lay('title-content', [{ id: `my-${type}`, type, role: 'body', x: 600, y: 300, w: 400, h: 200, fx: { step: 1 }, ...keys }])
+    const kept = of(placed).find((e) => e.id === `my-${type}`)
+    ok(!!kept && kept.id === `my-${type}` && kept.fx?.step === 1 && placed.report.dropped.length === 0, `…and kept whole with all of x y w h`)
+  }
+  const many = lay('title-content', [{ role: 'body', type: 'chart', ...OTHERS.chart }, { role: 'body', type: 'table', ...OTHERS.table }])
+  ok(!of(many).some((e) => e.type === 'chart' || e.type === 'table') && many.report.dropped.some((d) => /missing required html/.test(d.reason) && /^\/slides\/0\/elements\/\d+$/.test(d.path)), `several on one slot are reported as text missing html (${many.report.dropped.map((d) => d.path).join(', ')})`)
+  const stack = of(lay('title-content', [{ role: 'body', html: 'one' }, { id: 'p2', role: 'body', html: 'two', color: '#FF0000' }, { role: 'body', html: 'three' }])).filter((e) => e.role === 'body')
+  ok(stack.map((e) => e.id).join() === 'ltc-body,ltc-body-2,ltc-body-3' && stack[1].html === 'two' && stack[1].color !== '#FF0000', `several text boxes stack in the slot's style (${stack.map((e) => e.id).join(', ')})`)
+  const blank = lay('title-content', [{ role: 'title', html: '' }, { role: 'body', html: 'B' }])
+  ok(of(blank).find((e) => e.role === 'title')?.html === '' && blank.report.dropped.length === 0, 'text with empty html is skipped and the slot stays empty')
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+  const pic = of(lay('image-left', [{ id: 'pic', type: 'image', role: 'image', src: PNG, fit: 'cover', radius: 12, fx: { step: 1 } }])).find((e) => e.type === 'image')!
+  const holder = builtinLayouts().find((l) => l.id === 'layout-image-left')!.elements.find((e) => e.role === 'image')!
+  ok(pic.id === holder.id && pic.fit === 'cover' && pic.radius === 12 && pic.fx?.step === 1, `a picture into a built-in placeholder takes its id (${pic.id}) and keeps its own fit, radius and fx`)
+  const ownPic = lay('ph', [{ id: 'mine', type: 'image', role: 'image', src: PNG, fit: 'contain', radius: 2, fx: { step: 1 } }], { layouts: [{ id: 'ph', name: 'Photo', background: '#FFFFFF', transition: 'fade', notes: '', elements: [
+    { id: 'ph-img', type: 'image', role: 'image', x: 0, y: 0, w: 640, h: 720, src: PNG, fit: 'cover', radius: 24, rotation: 0, opacity: 1 }] }] })
+  const op = of(ownPic)[0]
+  ok(op.id === 'ph-img' && op.fit === 'contain' && op.radius === 24 && !op.fx, 'a picture into a deck layout\'s image element keeps src and fit; the rest is the layout\'s')
+  const noSlot = lay('title-content', [{ id: 'pic', type: 'image', role: 'image', src: PNG }])
+  ok(!of(noSlot).some((e) => e.type === 'image') && noSlot.report.dropped.some((d) => /placed as body/.test(d.reason)), 'a picture whose role has no picture slot is removed, though the report says "placed as body"')
+  const lacks = lay('title-content', [{ role: 'caption', html: 'cap' }])
+  ok(of(lacks).find((e) => e.role === 'body')?.html === 'cap' && lacks.report.dropped.some((d) => d.path.endsWith('/role')), 'a text role the layout lacks goes to the body slot, noted in dropped')
+  const lacksBlank = lay('blank', [{ id: 'cap', role: 'caption', html: 'cap', color: '#FF0000' }])
+  ok(of(lacksBlank)[0]?.color === '#FF0000' && lacksBlank.report.dropped.some((d) => /default frame/.test(d.reason)), '…or with no body slot stays itself at the default frame, noted')
+  const clash = lay('title-content', [{ id: 'ltc-body', role: 'body', html: 'Body text' }])
+  ok(!of(clash).some((e) => e.id === 'ltc-body' || e.html === 'Body text') && clash.report.dropped.length === 0, 'an element with a role and a layout element\'s id is removed with that element, words and all')
+  const partial = of(lay('title-content', [{ role: 'title', html: 'T', x: 300, y: 300 }])).find((e) => e.role === 'title')!
+  ok(partial.html === 'T' && partial.x !== 300, 'some but not all of x y w h: placed by role, the coordinates lost')
+  const noLayout = parseDocInputReport(JSON.stringify({ format: 'bento/slides', compact: true, slides: [{ id: 'a', elements: [{ role: 'title', html: 'T' }] }] }), false)!
+  ok(noLayout.doc.slides[0].elements.length === 1 && noLayout.doc.slides[0].elements[0].x !== undefined && noLayout.report.dropped.length === 0, 'a role on a slide without layout is ignored: the element stays, at the default frame')
+  ok(/A `chart`, `table`, `shape`, `code`, `media`, `svg` or `embed` with a role is removed from the slide, also unlisted, and so is a picture whose role has no picture slot \(the report says "placed as body"\)/.test(flatSkill) && /it does not list what role placement discards/.test(flat(s3)), 'SKILL.md says which elements take a role, what they lose and that dropped does not list it')
+  ok(/\| `chart`, `table`, `shape`, `code`, `media`, `svg`, `embed` \| removed, with nothing in `dropped`/.test(ds) && /\| text with `html` or `md` \| goes into the slot and keeps `html` and `link`/.test(ds), 'design-system.md carries the table')
 }
 
 console.log('\na compact block in the file (finding 2)\n')
@@ -701,7 +767,7 @@ console.log('\nthe smaller corrections\n')
 {
   ok(/font: option\?\.textStyle\?\.fontFamily \?\? 'sans-serif'/.test(chartsSrc) && /A chart draws its text in `option\.textStyle\.fontFamily`, else a plain sans-serif/.test(flat(da)), 'a chart\'s font is option.textStyle.fontFamily, else sans-serif, as data.md says')
   ok(/photographed in the editor view/.test(flat(app)) && /out\.shots = urls \? 'slides' : 'editor view'/.test(driveJs), 'app.md and drive.cjs say the fallback pictures are the editor view')
-  const reportText = [skillRaw, ...Object.values(refs)].join('\n').match(/dropped` lists every key/g) ?? []
+  const reportText = flat([skillRaw, ...Object.values(refs)].join('\n')).match(/`dropped` lists what the document gate discarded/g) ?? []
   ok(reportText.length === 1, `the load report is explained once (${reportText.length})`)
   const dir = mkdtempSync(join(tmpdir(), 'skill-modes-'))
   try {

@@ -115,11 +115,30 @@ editor's *Save slide as layout* writes. Their text elements carry a
 - In the compact form, a slide's `"layout"` names a built-in or one of the
   deck's layouts (by `id`, or by `name`), and each element's `role` picks the
   slot it fills. Slides made from one layout share its element ids, so their
-  furniture holds still across a morph. Only your content goes into the slot
-  (`html`, an image's `src`, `fit`, `crop`, and `link`); its style is the
-  layout element's. A deck's own layout entry is a full slide: give it a
-  `transition`, which slides placed into it take (without one the report
-  notes a dropped `transition` and the slide gets `fade`).
+  furniture holds still across a morph. Only your content goes into the slot;
+  its style is the layout element's. A deck's own layout entry is a full
+  slide: give it a `transition`, which slides placed into it take (without
+  one the report notes a dropped `transition` and the slide gets `fade`).
+- What a role keeps and loses, element by element (an element "with a role"
+  has a `role` and not all four of `x y w h`):
+
+  | Element | Result |
+  |---|---|
+  | text with `html` or `md` | goes into the slot and keeps `html` and `link`; its id, box, style, `themeRefs`, `fx` and every other key (unknown ones too) are the slot's, with nothing in `dropped` |
+  | several text boxes for one slot | stacked in the slot, each in the slot's style, with ids `<slot>`, `<slot>-2`, `<slot>-3` |
+  | text with empty `html` | skipped; the slot stays empty |
+  | `image`, role `image`, into a built-in layout's picture placeholder | takes the placeholder's id, box and rotation and keeps its own other keys (`fit`, `radius`, `fx`) |
+  | `image` into an `image` element of the deck's own layout | keeps `src`, `fit`, `crop` and `link`; the rest is the layout element's |
+  | `image` whose role has no picture slot | removed, though the report says "placed as body" |
+  | `chart`, `table`, `shape`, `code`, `media`, `svg`, `embed` | removed, with nothing in `dropped` (several on one slot are reported as text "missing required html" at the built slide's element index) |
+  | a text role the layout lacks | goes to the body slot, or with none stays itself at the editor's default frame; `dropped` notes either |
+  | any element with a role whose `id` equals one of the layout's element ids | removed together with that layout element (a text box's words too), with nothing in `dropped` |
+  | some but not all of `x y w h` | placed by role; the coordinates are lost silently |
+  | any element with all of `x y w h` | kept whole, painted above the layout; its `role` is ignored |
+  | any element with a role on a slide without `layout` | the role is ignored; without `x y w h` it lands at the editor's default frame |
+
+  So place by role for words and pictures, and give everything else `x y w h`
+  (or a frame); give your own elements ids that differ from the layout's.
 - Built-in layouts: `layout-title` (roles title, subtitle),
   `layout-title-content` (title, body; also `title-body`), `layout-two-col`
   (title, body, with `left` and `right` naming the two body slots; also
@@ -128,10 +147,6 @@ editor's *Save slide as layout* writes. Their text elements carry a
   attribution), `layout-image-left` and `layout-image-right` (image, title,
   body), and `layout-blank`. The `layout-` prefix may be left out. They carry
   the editor's own look, not the deck's (see the gotchas in `SKILL.md`).
-- A role the layout lacks falls back to the layout's body slot when it has
-  one (with none, the element lands at the editor's default frame), and the
-  load report's `dropped` says so either way. More body elements than body
-  slots stack in the slot.
 - Writing the file directly, reproduce a layout by copying its elements onto
   the new slide with their ids (ids need only be unique within a slide), and
   put your text in `html` in place of the `placeholder`.

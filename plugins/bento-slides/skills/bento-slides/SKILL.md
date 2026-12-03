@@ -131,18 +131,22 @@ in one call.
 3. **Author.** Prefer what places things for you over coordinates:
    - with a browser, write the **compact form** and load it with
      `window.bento.loadDoc(json)`. It replaces the whole document, so start an
-     edit from `window.bento.read({ compact: true })`. A slide's `layout` and
-     its elements' `role` place their content (section 5); a text box without
-     `h` is sized to its text; `md` replaces `html`;
+     edit from `window.bento.read({ compact: true })`. A slide's `layout`
+     with a `role` on a text box or picture pours it into the layout's slot,
+     which keeps only its content (the role gotcha, section 5); a text box
+     without `h` is sized to its text; `md` replaces `html`;
    - for rows, columns, grids and cards, use an **auto-layout frame**: the
      app computes the children's boxes, in the file as well as in a browser;
    - write `x y w h` yourself only where no layout or frame fits.
    Without a browser, write the full form, copying geometry from the deck's
    own layouts and slides.
-4. **Check.** `loadDoc` returns a report: `dropped` lists every key, element
-   or role the loader discarded or re-placed, and `findings` is
-   `window.bento.validate()` (overflow, off-canvas, broken links and refs,
-   unknown keys). Fix and load again until nothing you caused remains.
+4. **Check.** `loadDoc` returns a report. `dropped` lists what the document
+   gate discarded (unknown keys, invalid values, elements missing a key their
+   type needs) and each role it sent to another slot; it does not list what
+   role placement discards, so compare the slides in `window.bento.read()`
+   with what you meant. `findings` is `window.bento.validate()` (overflow,
+   off-canvas, broken links and refs, unknown keys). Fix and load again until
+   nothing you caused remains.
    `past-margin`'s `margin` is in 1280-wide units, scaled to the deck (the
    default 96 is 120 px on a 1600-wide deck): for 80 px sides there pass
    `window.bento.validate(undefined, { margin: 64 })`, or `0` to turn it off.
@@ -224,13 +228,21 @@ Each of these fails silently: nothing errors, the deck just comes out wrong.
 
 And a few more that cost a guess each time:
 
-- **A role-placed element keeps only its content.** Placing by `role` copies
-  the layout's element and takes only `html` (an image's `src`, `fit`, `crop`)
-  and `link` from yours; your colour, font and `themeRefs` are dropped, and a
-  built-in layout brings a white slide, dark text and the system stack. On a
-  themed deck, place by role only into the deck's own `layouts` (full slides,
-  `transition` included) whose elements carry the bound styles, or give the
-  element `x y w h`, no `role`, and its bound `color` and `fontFamily`.
+- **Only text and pictures take a role, and they keep only their content.**
+  On a slide with `layout`, an element with a `role` and not all four of
+  `x y w h` goes into the layout's slot: a text box keeps its `html` (or
+  `md`) and `link`, a picture its `src`, `fit`, `crop` and `link`. Its id,
+  box, colour, font, `themeRefs` and `fx` become the slot's, so your own id,
+  styles, bindings, builds (`fx.step`), entrances and unknown keys are lost,
+  and `dropped` does not list them. A `chart`, `table`, `shape`, `code`,
+  `media`, `svg` or `embed` with a role is removed from the slide, also
+  unlisted, and so is a picture whose role has no picture slot (the report
+  says "placed as body"). An element with all of `x y w h` is kept whole
+  above the layout, its role ignored. A built-in layout brings a white slide,
+  dark text and the system stack. On a themed deck, place by role only into
+  the deck's own `layouts` (full slides, `transition` included) whose
+  elements carry the bound styles, or give the element `x y w h`, no `role`,
+  and its bound `color` and `fontFamily`.
 - **An omitted field means different things in the two forms.** In the full
   form a text box without `fontFamily` renders in `theme.fontFamily`. In the
   compact form an omitted field is the editor's default: the system font
