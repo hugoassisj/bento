@@ -39,7 +39,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | AI-11 | ai-11-loaddoc-findings-after-layout | main | ready | |
 | AI-12 | ai-12-binding-losses-stale-token | AI-11 | carried | by FU-36 |
 | AI-13 | ai-13-accent-one-operation | main | ready | |
-| AI-14 | ai-14-replace-from-json-robust | main | carried | by FU-39 |
+| AI-14 | ai-14-replace-from-json-robust | main | carried | by FU-39 → FU-57 |
 | SC-01 | sc-01-showcase-validates-clean | F-07 | ready | round 3 passed 11-25; unblocks SC-04 |
 | SC-03 | sc-03-tour-visible-stale-notes | main | ready | |
 | SC-05 | sc-05-start-from-scratch-choice | main | ready | |
@@ -80,7 +80,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | FU-35 | fu-35-tidy-up-fits-and-settles | DS-10 | review | round 1 owed |
 | FU-36 | fu-36-load-report-advice-true | AI-12 | review | round 1 owed |
 | FU-38 | fu-38-compact-bindings-safe | AI-08 | ready | round 2 PASSED 2026-12-03 (AI-08 + FU-38 together, tip `2e3f551f`): [`reviews/FU-38-round-2.md`](reviews/FU-38-round-2.md). Seven small notes to settle before upstream; the table-colour fix must move to FU-42. Unblocks AI-09 and AI-09b (merge this tip into them). +4,743 B |
-| FU-39 | fu-39-replace-json-nothing-unseen | AI-14 | review | round 2 findings fixed 2026-12-03 (tip `dd25f2b2`): two broken rigs updated; no editor key reaches the deck behind any kernel dialog (closes FU-49); summary computed after the derive pass; human labels. Replace rig 307/307. +9,568 B over main with AI-14. Round 3 (final) review owed |
+| FU-39 | fu-39-replace-json-nothing-unseen | AI-14 | carried | round 3 (final) FAILED 2026-12-03 on three new findings (Ctrl+V reaches the deck behind kernel dialogs; gender agreement in pt/es/it; long titles cut without ellipsis); truth test 43/43 exact ([`reviews/FU-39-round-3.md`](reviews/FU-39-round-3.md)). Carried by FU-57 |
 
 ## Verification on the new base (2026-12-02)
 
