@@ -58,8 +58,11 @@ literals (`#FFFFFF`), and becomes hard to read. Before the swap, find those
 slides (`inspect.mjs --slide` gives each slide's `backgroundBound` and each
 element's `bound` keys) and decide for each: to keep it dark, rebind its
 `background` to `bg1`, which holds the dark colour after the swap; to invert
-it, rebind its text from `tx2` and white literals to `tx1`. Swap
-`palette.bg2` and `palette.tx2` too where the deck sets them.
+it, rebind its text from `tx2` and white literals to `tx1`. `bg2` and
+`tx2` follow the swap only while `theme.palette` leaves them unset (they
+default to `theme.color` and `theme.background`); a deck that sets them, as
+the starter does with a dark panel and light text, keeps them as they are,
+so its `bg2` panels stay dark on what is now a dark background.
 
 ## Design tokens
 

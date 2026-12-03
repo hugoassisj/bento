@@ -217,6 +217,8 @@ function staleColours(oldTheme, doc, drawings = {}) {
   const before = themeColours(oldTheme), after = themeColours(doc && doc.theme)
   const changed = Object.entries(before).map(([k, v]) => [k, v, typeof v === 'string' ? coloursIn(v)[0] : null, typeof after[k] === 'string' ? coloursIn(after[k])[0] : null])
     .filter(([, , o, n]) => o && n && !sameRgb(o.rgb, n.rgb))
+    // a colour the new theme still has, in any slot, is not stale: swapping light and dark moves colours between slots
+    .filter(([, , o]) => !Object.values(after).some((v) => typeof v === 'string' && coloursIn(v).some((c) => sameRgb(c.rgb, o.rgb))))
   if (!changed.length) return []
   const out = []
   const hits = (text) => { const found = []; for (const c of coloursIn(text)) for (const [k, v, o] of changed) if (sameRgb(c.rgb, o.rgb)) found.push([k, v, c.text]); return found }

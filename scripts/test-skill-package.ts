@@ -1255,6 +1255,16 @@ console.log('\na picture placed by role keeps what applyLayout keeps (FU-63 roun
   ok(/\| `image`, role `image`, into a picture placeholder \(a text slot with role `image`, as in the built-in `image-left` and `image-right`\) \| takes the placeholder's id, box and rotation and keeps every other key of its own/.test(ds), 'design-system.md agrees')
 }
 
+console.log('\nstale-colour leaves a colour the theme still has (a light and dark swap)\n')
+{
+  const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as { staleColours: (t: unknown, d: unknown) => Array<Record<string, any>> }
+  const st = starterDoc() as unknown as Record<string, any>
+  const d = JSON.parse(JSON.stringify(st)); const { background, color } = d.theme; d.theme.background = color; d.theme.color = background
+  const o = parseDoc(JSON.stringify(d))!; derive(o, deriveMemory(o))
+  const found = drive.staleColours(st.theme, o)
+  ok(found.length === 0, `swapping the starter's background and color leaves no stale colour: both are still theme colours (${found.length})`)
+}
+
 console.log('\nthe review notes: fresh decks bind, layout-only frames, light and dark, one asset, path (FU-63 round 1)\n')
 {
   ok(/A deck you create binds to the theme you give it, the same way: each colour as its literal plus a slot ref \(`tx1` for text, `bg1` for a slide `background`, `accent1` for the accent\)/.test(flat(s2)), 'SKILL.md says a fresh deck binds to its own theme, and how')
@@ -1273,6 +1283,11 @@ console.log('\nthe review notes: fresh decks bind, layout-only frames, light and
   const whiteText = dark.elements.some((e: any) => e.type === 'text' && e.color === '#FFFFFF' && !e.themeRefs?.color)
   ok(!!dark && whiteText && swapped.background.toLowerCase() === st.theme.background.toLowerCase() && kept.background.toLowerCase() === st.theme.color.toLowerCase(), `swapping the starter's background and color turns a tx1-bound dark slide light (${swapped.background}) under its white literal text; rebound to bg1 it stays dark (${kept.background})`)
   ok(/\*\*Swapping light and dark\*\* \(exchanging `theme\.background` and `theme\.color`\) recolours every use of `bg1` and `tx1` at once/.test(flat(ds)) && /to keep it dark, rebind its `background` to `bg1`, which holds the dark colour after the swap/.test(flat(ds)), 'design-system.md says what to rebind for a light and dark swap')
+  {
+    const pal = (palette?: Record<string, string>) => paletteOf({ theme: { background: '#0D1B2E', color: '#F2F0EA', accent: '#FF9E8A', fontFamily: 'x', ...(palette ? { palette } : {}) } } as unknown as Parameters<typeof paletteOf>[0])
+    const unset = pal(), set = pal({ bg2: '#16263D', tx2: '#C9D3E0' })
+    ok(unset.bg2 === '#F2F0EA' && unset.tx2 === '#0D1B2E' && set.bg2 === '#16263D' && set.tx2 === '#C9D3E0' && /`bg2` and `tx2` follow the swap only while `theme\.palette` leaves them unset \(they default to `theme\.color` and `theme\.background`\)/.test(flat(ds)), 'paletteOf: unset bg2/tx2 follow theme.color/background, set ones stay; design-system.md says so')
+  }
   // splice.mjs --asset: one asset replaced, everything else as it was
   const dir = mkdtempSync(join(tmpdir(), 'skill-asset-'))
   try {
