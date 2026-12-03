@@ -3226,12 +3226,28 @@ export class Editor {
     document.addEventListener('dragover', (ev: DragEvent) => {
       if ([...(ev.dataTransfer?.items ?? [])].some((i) => i.kind === 'file')) ev.preventDefault()
     })
-    document.addEventListener('drop', (ev: DragEvent) => { void this.openDroppedDeck(ev) })
+    // While a dialog or menu is up (MODAL) nothing dropped or pasted reaches
+    // the deck behind it: a file let go over the dimmed page is not opened
+    // (and not left to the browser, which would navigate to it), and a paste
+    // goes only into a text field — inside the kernel dialog, when one is
+    // open — never onto the slide as a new text box or picture.
+    document.addEventListener('drop', (ev: DragEvent) => {
+      if (document.querySelector(MODAL)) {
+        if ([...(ev.dataTransfer?.items ?? [])].some((i) => i.kind === 'file')) ev.preventDefault()
+        return
+      }
+      void this.openDroppedDeck(ev)
+    })
 
     document.addEventListener('paste', (ev: ClipboardEvent) => {
       if (this.presenting) return
       const a = document.activeElement as HTMLElement | null
-      if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return // text edit owns it
+      if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) {
+        // text edit owns it — but not a field behind a kernel dialog
+        if (document.querySelector(KERNEL_DIALOG) && !a.closest(KERNEL_DIALOG)) ev.preventDefault()
+        return
+      }
+      if (document.querySelector(MODAL)) return
       if (this.canvas.ghost) { ev.preventDefault(); this.moveGhost(); return }
       const dt = ev.clipboardData
       if (!dt) return
@@ -4276,6 +4292,7 @@ export class Editor {
       // it (MODAL alone only stops the commands that check it). The keys the
       // editor takes from the browser everywhere (⌘S, ⌘P, F5, zoom: the
       // `inField` commands) are still kept from the browser, and do nothing.
+      // (A paste or a drop is its own event, held back the same way: wirePaste.)
       if (document.querySelector(KERNEL_DIALOG)) {
         if (this.commands.some((c) => c.inField && c.match?.(ev, mod))) ev.preventDefault()
         return

@@ -88,6 +88,16 @@
 //      palette-bound text and a literal on a palette-bound slide background:
 //      the binding puts each back, applying changes nothing, and the summary
 //      says nothing would change. One undo after each.
+//  17. Nothing pasted or dropped reaches the deck behind a kernel dialog.
+//      Real Ctrl+V with real text on the clipboard, in Replace from JSON,
+//      Export slides as images and Compress pictures (a deck with a noisy
+//      800×600 picture): focus on Cancel, after a click on the dialog's text, and on
+//      the page (a click on the dimmed page beside Replace from JSON, which
+//      stays open; focus let go in the other two, whose dimmed page closes
+//      them) — the deck is unchanged, and Replace's summary still stands. A
+//      .bento.html dropped on the dimmed page is not opened. Ctrl+V in the
+//      text box pastes there; with no dialog open the same Ctrl+V adds a text
+//      box to the slide.
 // Also: a fresh summary shows Apply as not ready (aria-disabled) for half a
 // second; "Reviewing…" is on show for a painted frame before a slow parse;
 // applying uses the reviewed document instead of parsing the reply again.
@@ -1034,6 +1044,106 @@ try {
     }
     ok(verrors.length === 0, `no page errors${verrors.length ? ': ' + verrors.join(' | ') : ''}`)
     await vc.close()
+  })
+  console.log('\n17. Nothing pasted or dropped reaches the deck behind a kernel dialog\n')
+  await run(async () => {
+    const xc = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    await xc.addInitScript(() => { try { localStorage.setItem('bento-slideshow-started', '1'); localStorage.setItem('bento-offline', 'on') } catch {} })
+    await xc.route(/^https?:/, (r) => r.abort())
+    if (xc.routeWebSocket) await xc.routeWebSocket(/.*/, (ws) => ws.close())
+    const x = await xc.newPage()
+    const xerrors = []
+    x.on('pageerror', (e) => xerrors.push(e.message))
+    x.on('dialog', (d) => d.accept())
+    await x.goto('file://' + SHELL)
+    await x.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-topbar'))
+    await x.waitForTimeout(400)
+    // a picture big enough for Compress pictures to offer its dialog (added
+    // just before that dialog: Replace from JSON reviews a small deck)
+    const bigPicture = () => x.evaluate(() => {
+      // noise: a lossless PNG of it is large, so it reads as a photo to re-encode
+      const c = document.createElement('canvas'); c.width = 800; c.height = 600
+      const g = c.getContext('2d'); const img = g.createImageData(800, 600)
+      for (let i = 0; i < img.data.length; i += 4) { img.data[i] = Math.random() * 256; img.data[i + 1] = Math.random() * 256; img.data[i + 2] = Math.random() * 256; img.data[i + 3] = 255 }
+      g.putImageData(img, 0, 0)
+      const d = JSON.parse(JSON.stringify(window.bento.doc))
+      d.assets = { ...d.assets, 'rig-big': c.toDataURL('image/png') }
+      d.slides[0].elements.push({ id: 'rig-big-pic', type: 'image', src: 'asset:rig-big', x: 40, y: 40, w: 300, h: 200, rotation: 0, opacity: 1 })
+      window.bento.loadDoc(JSON.stringify(d))
+    })
+    // real text on the real clipboard: what Ctrl+V pastes
+    await x.evaluate(() => { const t = document.createElement('textarea'); t.id = 'rig-clip'; t.value = 'Pasted behind a dialog'; document.body.append(t); t.select() })
+    await x.keyboard.press('Control+c')
+    await x.evaluate(() => document.getElementById('rig-clip').remove())
+    const deck = () => x.evaluate(() => JSON.stringify(window.bento.doc))
+    const status = () => x.evaluate(() => document.querySelector('[role=dialog] [role=status]')?.textContent ?? '')
+    const paste = async () => { await x.keyboard.press('Control+v'); await x.waitForTimeout(250) }
+    const focusName = () => x.evaluate(() => { const a = document.activeElement; return a === document.body ? 'the page' : a?.closest('[role=dialog]') ? (a.textContent || a.className).slice(0, 30) : a?.tagName })
+    // a .bento.html file let go over the dimmed page
+    const dropDeck = () => x.evaluate((json) => {
+      const html = '<!doctype html><script type="application/bento+json" id="bento-doc">' + json + '</' + 'script>'
+      const dt = new DataTransfer(); dt.items.add(new File([html], 'other.bento.html', { type: 'text/html' }))
+      const at = document.querySelector('.bkd-overlay')
+      at.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }))
+      const ev = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })
+      at.dispatchEvent(ev)
+      return ev.defaultPrevented
+    }, JSON.stringify({ ...JSON.parse(start0), title: 'Dropped deck', slides: JSON.parse(start0).slides.slice(0, 2) }))
+    const start0 = await deck()
+    const dialogs = [
+      ['Replace from JSON', 'replace-json', '.ed-hint'],
+      ['Export slides as images', 'export-images', '.ed-hint'],
+      ['Compress pictures in this deck', 'compress-images', '.ed-hint'],
+    ]
+    for (const [name, cmd, text] of dialogs) {
+      if (cmd === 'compress-images') { await bigPicture(); await x.waitForTimeout(400) }
+      await x.click('.ed-logo'); await x.waitForTimeout(100)
+      await x.click(`.ed-file-menu [data-cmd="${cmd}"]`)
+      await x.waitForFunction((n) => document.querySelector('.bkd-title')?.textContent === n, name, { timeout: 20000 })
+      if (cmd === 'replace-json') {
+        await x.evaluate((v) => { const ta = document.querySelector('[role=dialog] textarea'); ta.focus(); ta.value = v; ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })) }, '```json\n' + start0 + '\n```')
+        await x.waitForFunction(() => document.querySelector('[role=dialog] .ed-btn-primary')?.textContent === 'Apply changes', null, { timeout: 15000 })
+      }
+      const before = await deck()
+      // 1. focus on a button of the dialog
+      await x.locator('[role=dialog] .bkd-actions .ed-btn', { hasText: 'Cancel' }).focus()
+      const f1 = await focusName()
+      await paste()
+      ok(await deck() === before, `${name}: Ctrl+V with focus on its ${f1} button pastes nothing into the deck`)
+      // 2. a click on the dialog's own text (focus goes to the card)
+      await x.click(`[role=dialog] ${text}`)
+      const f2 = await focusName()
+      await paste()
+      ok(await deck() === before, `${name}: Ctrl+V after a click on its text (focus: ${f2}) pastes nothing into the deck`)
+      // 3. focus on the page: a click on the dimmed page beside the card (this
+      // dialog stays open), or — where that click closes the dialog — focus let go
+      if (cmd === 'replace-json') await x.mouse.click(5, 450)
+      else await x.evaluate(() => document.activeElement?.blur())
+      const f3 = await focusName()
+      const still = await x.evaluate(() => !!document.querySelector('.bkd-overlay'))
+      await paste()
+      ok(still && f3 === 'the page' && await deck() === before, `${name}: Ctrl+V with focus on the page${cmd === 'replace-json' ? ', after a click on the dimmed page,' : ''} pastes nothing into the deck (dialog open: ${still})`)
+      if (cmd === 'replace-json') {
+        ok(!/The deck changed/.test(await status()) && await x.$eval('[role=dialog] .ed-btn-primary', (b) => b.textContent) === 'Apply changes', `${name}: and its summary still stands ("${(await status()).slice(0, 40)}…")`)
+        // a file dropped on the dimmed page is not opened either
+        const kept = await dropDeck()
+        await x.waitForTimeout(600)
+        const now = JSON.parse(await deck())
+        ok(kept && now.title === JSON.parse(before).title && now.slides.length === JSON.parse(before).slides.length && x.url().endsWith('.bento.html'), `${name}: a .bento.html dropped on the dimmed page is not opened, and the page stays (${now.slides.length} slides)`)
+        // a text field in the dialog still takes a paste: the text box
+        await x.evaluate(() => { const ta = document.querySelector('[role=dialog] textarea'); ta.focus(); ta.select() })
+        await paste()
+        ok(await x.$eval('[role=dialog] textarea', (t) => t.value) === 'Pasted behind a dialog' && await deck() === before, `${name}: Ctrl+V in its text box pastes there, and only there`)
+      }
+      await x.keyboard.press('Escape'); await x.waitForTimeout(150)
+    }
+    // with no dialog open, the same Ctrl+V pastes a text box: the rows above are not passing because paste is dead
+    await x.mouse.click(5, 450)
+    await paste()
+    const after = JSON.parse(await deck())
+    ok(!(await x.$('[role=dialog]')) && after.slides.some((s) => s.elements.some((e) => /Pasted behind a dialog/.test(e.html ?? ''))), 'with no dialog open, the same Ctrl+V adds a text box to the slide')
+    ok(xerrors.length === 0, `no page errors${xerrors.length ? ': ' + xerrors.join(' | ') : ''}`)
+    await xc.close()
   })
 } finally {
   await browser.close()

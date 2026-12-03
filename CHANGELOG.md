@@ -79,7 +79,8 @@ pre-1.0.
   it could be removed. A finger or a mouse button put down before the summary
   appeared does not apply it when lifted. While this dialog (or Compress
   pictures, or Export slides as images) is open, the arrow keys and Page
-  Down scroll it and no editor shortcut reaches the slides behind it. ⌘Z
+  Down scroll it, and no editor shortcut, paste or dropped file reaches the
+  slides behind it. ⌘Z
   still undoes the whole replacement in one step, and the deck keeps its own
   identity and live collaboration.
 
