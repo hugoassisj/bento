@@ -1524,8 +1524,7 @@ export function builtinLayouts(size?: { width: number; height: number }): Slide[
       id: 'layout-chart-figures', name: 'Chart + figures', background: '#FFFFFF', themeRefs: { background: 'bg1' }, transition: 'fade', notes: '', elements: [
         tph('lcf-title', 'Click to add title', { x: 120, y: 72, w: 1360, h: 84 }, { fontSize: 44, fontWeight: 700, valign: 'middle', role: 'title' }),
         tbar('lcf-rule', { x: 120, y: 168, w: 1360, h: 3 }),
-        ph('lcf-chart', 'Add a chart', { x: 120, y: 220, w: 880, h: 600 },
-          { fontSize: 24, color: '#8A98AB', align: 'center', valign: 'middle', role: 'chart' }),
+        tph('lcf-chart', 'Add a chart', { x: 120, y: 220, w: 880, h: 600 }, { fontSize: 24, align: 'center', valign: 'middle', role: 'chart' }),
         flow('lcf-col', { x: 1064, y: 220, w: 416, h: 600 }, { dir: 'col', gap: 24, pad: [0, 0, 0, 0], align: 'stretch' }),
         ...items(3, (i) => [
           flow(`lcf-item${i}`, { x: 1064, y: 220 + (i - 1) * 208, w: 416, h: 184 }, { dir: 'col', gap: 4, pad: [0, 0, 0, 0], align: 'stretch' }, { parentId: 'lcf-col', sizing: { h: 'fill' } }),

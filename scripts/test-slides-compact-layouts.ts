@@ -263,6 +263,15 @@ console.log('\nlayouts decks are made of: stats, big number, timeline, chart + f
     ok(!!worst && worst.c >= 4.5, `${name} palette: every filled text slot of the four new layouts reads at 4.5:1 or better (weakest ${worst?.id} ${worst?.c.toFixed(2)}:1)`)
   }
   ok(s3.elements.filter((e) => e.type === 'text').every((e) => !('fontFamily' in e)), 'the new layouts\' text carries no font: it renders in the theme font')
+  // …and so does every element of the four as the picker inserts them, the
+  // chart slot's "Add a chart" prompt included (it was the editor's font stack
+  // and a fixed grey, on a slide otherwise in the deck's font and colours)
+  const unbound = newOnes.flatMap((l) => l.elements.flatMap((e) => {
+    const x = e as unknown as Obj, refs = (x.themeRefs ?? {}) as Obj
+    return [...('fontFamily' in x ? [`${e.id}.fontFamily`] : []),
+      ...['fill', 'stroke', 'color'].filter((k) => typeof x[k] === 'string' && x[k] !== 'transparent' && !refs[k]).map((k) => `${e.id}.${k}=${x[k]}`)]
+  }))
+  ok(!unbound.length, `every element of the four new layouts follows the theme: no font of its own, every colour bound to a palette slot${unbound.length ? ` (unbound: ${unbound.join(', ')})` : ''}`)
 }
 
 console.log('\nthe editor path is the same one\n')
