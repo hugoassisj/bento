@@ -58,7 +58,7 @@
 import { readFileSync, readdirSync, statSync, mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs'
 import { join, dirname, basename } from 'node:path'
 import { tmpdir } from 'node:os'
-import { spawnSync } from 'node:child_process'
+import { spawnSync, spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 // @ts-ignore: a plain module, no types
@@ -102,6 +102,19 @@ const files = (dir: string): string[] => readdirSync(join(root, dir)).flatMap((n
   return statSync(join(root, rel)).isDirectory() ? files(rel) : [rel]
 })
 const all = files(DIR)
+// The planner question (where the two rigs run) takes about a second of its
+// own; it starts now, in a child process, and is read where it is asked.
+const plannerProbe = `const p = await import(${JSON.stringify(pathToFileURL(join(root, 'scripts/lib/check-plan.mjs')).href)});
+  const view = p.treeView(${JSON.stringify(root)}); const graph = p.buildGraph(view); const cat = p.loadCatalog(view); p.annotate(cat, graph);
+  const out = {};
+  for (const s of cat.steps) for (const f of s.scripts ?? []) if (/test-skill-(package|scripts-browser)/.test(f)) out[f.split('/').pop()] = { tier: s.tier.tier, needs: s.needs, reads: [...s.reads.keys()].filter((r) => r.startsWith(${JSON.stringify(`${DIR}/`)})) };
+  console.log(JSON.stringify(out))`
+const plannerRun = new Promise<{ stdout: string; stderr: string }>((done) => {
+  const c = spawn(process.execPath, ['--input-type=module', '-e', plannerProbe], { cwd: root })
+  let stdout = '', stderr = ''
+  c.stdout.on('data', (d) => { stdout += d }); c.stderr.on('data', (d) => { stderr += d })
+  c.on('close', () => done({ stdout, stderr }))
+})
 const skillRaw = read(`${DIR}/SKILL.md`)
 const refFiles = all.filter((f) => f.startsWith(`${DIR}/references/`) && f.endsWith('.md'))
 const refs = Object.fromEntries(refFiles.map((f) => [basename(f), read(f)]))
@@ -876,12 +889,8 @@ console.log('\nwhere the two skill rigs run (round 2, finding 1)\n')
   ok(!/^(on|paths|concurrency):/m.test(slidesChecks), 'ci-slides.yml is a step list, not a workflow (no on:, paths: or concurrency:)')
   // the planner, in a child process: importing it here would make the planner
   // read this rig as one that needs a browser (its text names one as data)
-  const probe = `const p = await import(${JSON.stringify(pathToFileURL(join(root, 'scripts/lib/check-plan.mjs')).href)});
-    const view = p.treeView(${JSON.stringify(root)}); const graph = p.buildGraph(view); const cat = p.loadCatalog(view); p.annotate(cat, graph);
-    const out = {};
-    for (const s of cat.steps) for (const f of s.scripts ?? []) if (/test-skill-(package|scripts-browser)/.test(f)) out[f.split('/').pop()] = { tier: s.tier.tier, needs: s.needs, reads: [...s.reads.keys()].filter((r) => r.startsWith(${JSON.stringify(`${DIR}/`)})) };
-    console.log(JSON.stringify(out))`
-  const planned = spawnSync(process.execPath, ['--input-type=module', '-e', probe], { cwd: root, encoding: 'utf8' })
+  const planned = await plannerRun
+
   let steps: Record<string, { tier: string; needs: string[]; reads: string[] }> = {}
   try { steps = JSON.parse(planned.stdout) } catch { /* reported below */ }
   const pkg = steps['test-skill-package.ts'], br = steps['test-skill-scripts-browser.mjs']
@@ -1107,8 +1116,15 @@ console.log('\nevery script fails as JSON naming a fix, and changes nothing (rou
       ['drive.cjs', ['ok.bento.html', 'nope.json'], 1, /does not exist/], ['drive.cjs', ['ok.bento.html'], 2, /MARGIN must be a number/, { MARGIN: 'wide' }],
       ['drive.cjs', ['broken.bento.html', 'doc.json'], 1, /block is not JSON/], ['drive.cjs', ['compact.bento.html'], 1, /compact document/],
     ]
-    for (const [script, args, code, msg, extra] of cases) {
-      const r = spawnSync(process.execPath, [join(root, DIR, 'scripts', script), ...args], { cwd: dir, encoding: 'utf8', env: { ...env, ...(extra ?? {}) } })
+    const runAsync = (script: string, args: string[], extra?: Record<string, string>) => new Promise<{ status: number | null; stdout: string; stderr: string }>((done) => {
+      const c = spawn(process.execPath, [join(root, DIR, 'scripts', script), ...args], { cwd: dir, env: { ...env, ...(extra ?? {}) } })
+      let stdout = '', stderr = ''
+      c.stdout.on('data', (d) => { stdout += d }); c.stderr.on('data', (d) => { stderr += d })
+      c.on('close', (status) => done({ status, stdout, stderr }))
+    })
+    const results = await Promise.all(cases.map(([script, args, , , extra]) => runAsync(script, args, extra)))
+    for (const [k, [script, args, code, msg]] of cases.entries()) {
+      const r = results[k]
       let e: any = null
       try { e = JSON.parse(r.stderr.trim()) } catch { /* below */ }
       ok(r.status === code && !!e && msg.test(e.error) && typeof e.fix === 'string' && e.fix.length > 10 && !/\n\s+at /.test(r.stderr) && r.stdout === '', `${script} ${args.join(' ') || '(no arguments)'}: exit ${code}, {error, fix} (${e?.error ?? r.stderr.trim().split('\n')[0].slice(0, 80)})`)
