@@ -193,6 +193,14 @@ console.log('\nthe app the skill zip bundles (round 2, acceptance)\n')
   } finally { rmSync(z, { recursive: true, force: true }) }
 }
 
+console.log('\nwording (round 2, finding 4)\n')
+{
+  // The backlog's wording rule: live collaboration is "the live room" (the
+  // regex below holds the one word the rule forbids for it).
+  const hits = [['SKILL.md', skillRaw], ...Object.entries(refs)].filter(([, t]) => /\bsessions?\b/i.test(t)).map(([f]) => f)
+  ok(!hits.length, `no file of the skill uses the forbidden word for live collaboration${hits.length ? ` (${hits.join(', ')})` : ''}`)
+}
+
 console.log('\nthe five gotchas live in SKILL.md\n')
 const gotchas = section(body, /^## 5\. Gotchas$/m)
 const GOTCHAS = [

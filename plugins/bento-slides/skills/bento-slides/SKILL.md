@@ -42,12 +42,12 @@ These rules protect the user's file. They are absolute.
   required.** Everything else above the element level is filled from the
   editor's defaults (a 1280×720 canvas, a white slide, the system font stack),
   so write `size` and `theme` because you are choosing them.
-- **Handle `collab` by name only.** It holds the deck's live-session
-  credentials (minted when a deck is created, so present before any sharing),
+- **Handle `collab` by name only.** It holds the keys to the deck's live
+  room (minted when a deck is created, so present before any sharing),
   and any key in it is access to the live room. List its field names without
   their values, read the document without it, and write it back exactly as it
   was; a file without it drops out of its room. Tell the user the deck carries
-  live-session keys; if they leaked, *Share → Reset access…* revokes them.
+  live-room keys; if they leaked, *Share → Reset access…* revokes them.
 - **Pictures are the last line.** A deck saved by a current shell writes its
   `assets` map (embedded pictures, fonts, files as data URIs) last, starting on
   its own line. Stop reading at the line that starts `"assets":`, or drop the
@@ -74,7 +74,7 @@ the network:
 menu (the bento/slides wordmark, top left) has *Copy document JSON*, *Copy
 compact JSON (for agents)* and *Replace from JSON…* under "Advanced", and ⌘K
 (Ctrl+K) finds them by name. Copies made this way leave `collab` out, and
-*Replace from JSON…* keeps the open deck's identity and session. It takes the
+*Replace from JSON…* keeps the open deck's identity and live room. It takes the
 compact form too, the shortest whole deck you can return.
 
 ## 2. Precedence: the deck's design system wins
