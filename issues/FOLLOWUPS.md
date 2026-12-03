@@ -4,7 +4,7 @@ Numbered by the first run (2026-11-23 to 2026-11-25). **The full write-ups were 
 
 | ID | What | Base | State |
 |---|---|---|---|
-| FU-01 | Component signature depends on key order | main | not started |
+| FU-01 | Component signature depends on key order | main | **fixed on the FU-48 branch** (`2a447ed2`); propose with AI-07 or separately |
 | FU-02 | `deriveChartPalette` can produce NaN | main | not started |
 | FU-03 | `window.bento.render()` in player and audience files | AI-06 | not started |
 | FU-04 | A present-only file opens on a hidden first slide; also "start the show from the beginning" in the editor opens on a hidden first slide (seen 2026-12-03) | main | not started |
