@@ -383,7 +383,7 @@ for (const r of ess) {
   const type = ticks(r[0])[0] as keyof typeof MODEL_KEYS.element
   const keys = MODEL_KEYS.element[type] as readonly string[]
   const shapeKinds = unionOf(/export type ShapeKind = ([^\n]+)/)
-  const named = ticks(r[1]).filter((k) => !/[:/<" ]/.test(k) && k !== 'web' && k !== 'true' && !k.startsWith('theme.') && !shapeKinds.includes(k) && !(type === 'shape' && (MODEL_KEYS.frameLayout as readonly string[]).includes(k)))
+  const named = ticks(r[1]).filter((k) => !/[:/<" .]/.test(k) && k !== 'web' && k !== 'true' && !k.startsWith('theme.') && !shapeKinds.includes(k) && !(type === 'shape' && (MODEL_KEYS.frameLayout as readonly string[]).includes(k)))
   const bad = named.filter((k) => !keys.includes(k))
   ok(!bad.length, `${type}: every key named is a ${type} key${bad.length ? ` (not: ${bad.join(', ')})` : ''}`)
   if (type === 'shape') ok(same(ticks(r[1]).filter((k) => shapeKinds.includes(k)), shapeKinds), 'shape: every shape kind is listed')
@@ -937,7 +937,7 @@ console.log('\ndrive.cjs: every entry of its report names the fix (round 2, chec
   const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as {
     FIXES: Record<string, string>; fixFor: (c: string) => string; dropFix: (r: string) => string; roleLosses: (input: unknown, built: unknown[]) => Array<Record<string, any>>
   }
-  const OWN = ['role-element-removed', 'role-keys-replaced']
+  const OWN = ['role-element-removed', 'role-keys-replaced', 'svg-asset-prefixed', 'svg-asset-missing', 'svg-asset-not-markup', 'asset-ref-unprefixed']
   const missing = [...CODES].filter((c) => !drive.FIXES[c])
   ok(!missing.length, `every code validate.ts emits has a one-line fix (${CODES.size} codes${missing.length ? `; missing: ${missing.join(', ')}` : ''})`)
   const extra = Object.keys(drive.FIXES).filter((c) => !CODES.has(c) && !OWN.includes(c))
@@ -967,7 +967,7 @@ console.log('\ndrive.cjs: every entry of its report names the fix (round 2, chec
     { role: 'left', md: '- one point\n- see [the source](https://example.com)' }, { role: 'right', md: '**Bold** and `code`' }] }] }
   const mdLoss = drive.roleLosses(mdIn, built(mdIn))
   ok(mdLoss.length === 0, `text written as md (a list, a link, bold, code) or with entities is matched to what was built, so no loss is reported (${mdLoss.map((l) => l.message).join('; ')})`)
-  ok(/plus two of the script's own, read from the built slides: `role-element-removed` \(an element placed by `role` is not on the slide\) and `role-keys-replaced`/.test(flat(app)), 'app.md documents the report and both of the script\'s codes')
+  ok(/plus the script's own, read from the built slides: `role-element-removed` \(an element placed by `role` is not on the slide\), `role-keys-replaced`/.test(flat(app)), 'app.md documents the report and the script\'s role codes')
 }
 
 console.log('\ndrive.cjs refuses, before a browser starts, what the editor cannot open\n')
@@ -1034,6 +1034,27 @@ console.log('\nwhat the three agent trials found (round 2, item 5)\n')
   ok(/A text child without `h` is measured at the `w` you write, before the frame sets its width, and is not measured again/.test(flat(fr)), 'frames.md says a text child is measured at its written width')
   ok(/Do that once before you edit someone's deck: its findings are the ones that were already there/.test(flat(app)), 'app.md says to take the findings a deck already has before editing it')
   ok(/inner\.style\.letterSpacing = `\$\{el\.letterSpacing\}px`/.test(renderSrc) && /`letterSpacing` \(px\)/.test(flatSkill), 'letterSpacing is in px, as SKILL.md says')
+}
+
+// ---- FU-63: the round-3 findings ----------------------------------------------
+console.log('\nasset references: a bare key for svg, asset:<key> for images (round 3, finding 1)\n')
+{
+  ok(/function svgMarkup\(el: SvgElement, doc: BentoDoc\): string \{\n\s+return \(el\.asset \? doc\.assets\?\.\[el\.asset\] : el\.markup\) \?\? ''/.test(renderSrc), 'render.ts: an svg element looks its asset up by the bare key and draws the value as markup')
+  ok(/return ref\.startsWith\('asset:'\) \? \(doc\.assets\?\.\[ref\.slice\(6\)\] \?\? ''\) : ref/.test(renderSrc) && /const imgSrc = assetSrc\(doc, el\.src\)/.test(renderSrc) && /const posterSrc = assetSrc\(doc, el\.poster\)/.test(renderSrc), 'render.ts: an image or media src (and a poster) names an asset as asset:<key>, anything else is used as it is')
+  ok(/return doc\.assets\?\.\[asset\] \?\? BUILTIN_FONTS\[asset\]/.test(read('slides/src/fonts.ts')), 'fonts.ts: a font entry names its asset by the bare key')
+  ok(/`assets` map \(pictures, clips and fonts as data URIs, svg drawings as raw `<svg>` markup\)/.test(flat(s1)), 'SKILL.md\'s pictures line says svg drawings are raw markup, not data URIs')
+  const svgRow = ess.find((r) => ticks(r[0])[0] === 'svg')?.[1] ?? ''
+  ok(/`asset` \(the bare key, no `asset:` prefix, of a `doc\.assets` entry holding raw `<svg>…<\/svg>` markup\)/.test(svgRow), 'the svg row says bare key and raw markup')
+  ok(/An `image` or `media` `src` \(and `poster`\) and an embed `view` name an entry as `asset:<key>`; an `svg` element's `asset` and a `doc\.fonts` entry's `asset` take the bare key/.test(flatSkill), 'SKILL.md contrasts the two forms')
+  const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as { assetFindings: (s: unknown[], h: Record<string, string>) => Array<Record<string, any>> }
+  const MARK = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle r="5"/></svg>'
+  const heads = { dot: MARK, xml: `<?xml version="1.0"?>\n<!-- logo -->\n${MARK}`, uri: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=', png: 'data:image/png;base64,iVBORw0KGgo=' }
+  const el = (id: string, type: string, k: Record<string, string>) => ({ id, type, ...k })
+  const found = drive.assetFindings([{ id: 's', elements: [el('ok', 'svg', { asset: 'dot' }), el('okxml', 'svg', { asset: 'xml' }), el('inline', 'svg', { markup: MARK }),
+    el('pre', 'svg', { asset: 'asset:dot' }), el('gone', 'svg', { asset: 'nope' }), el('uri', 'svg', { asset: 'uri' }),
+    el('img', 'image', { src: 'asset:png' }), el('bare', 'image', { src: 'png' }), el('clip', 'media', { src: 'data:audio/mpeg;base64,AA', poster: 'png' })] }], heads)
+  const got = found.map((f) => `${f.element}:${f.code}`).sort().join(' ')
+  ok(got === 'bare:asset-ref-unprefixed clip:asset-ref-unprefixed gone:svg-asset-missing pre:svg-asset-prefixed uri:svg-asset-not-markup', `drive.cjs flags exactly the wrong forms (${got})`)
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

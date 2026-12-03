@@ -47,6 +47,11 @@ const FIXES = {
   'token-unknown': 'Add the token to `theme.tokens.set` (with a value per mode), or remove the ref.',
   'unknown-key': 'Remove the key or correct its spelling (window.bento.schema() lists every key).',
   'unreachable-hidden-slide': 'Give an element a `link` to this slide, or remove `hidden`.',
+  // found by this script, not by validate(): asset references in the wrong form
+  'svg-asset-prefixed': 'Write the bare key: an svg element\'s "asset" is "logo", not "asset:logo".',
+  'svg-asset-missing': 'Add raw <svg>…</svg> markup under that key in `doc.assets`, or point "asset" at a key that exists.',
+  'svg-asset-not-markup': 'Store raw <svg>…</svg> markup under the key (a data URI belongs to an image, as src "asset:<key>").',
+  'asset-ref-unprefixed': 'Write "asset:<key>": an image or media src names an asset with the prefix.',
   // found by this script, not by validate(): what role placement did
   'role-element-removed': 'Give the element all of x y w h (its role is then ignored), or put it in a frame.',
   'role-keys-replaced': 'Those keys come from the layout\'s slot: give the element x y w h and no role, or put the style on the deck\'s own layout.',
@@ -116,6 +121,31 @@ function roleLosses(input, built) {
       }
     })
   })
+  return out
+}
+
+// ---- asset references in the wrong form ------------------------------------
+const SVG_MARKUP = /^\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*(?:<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i
+/** `slides` as built; `heads` maps each asset key to the start of its value. */
+function assetFindings(slides, heads) {
+  const out = []
+  for (const s of slides || []) {
+    for (const e of s.elements || []) {
+      const at = { slide: s.id, element: e.id }
+      if (e.type === 'svg' && typeof e.asset === 'string' && e.asset) {
+        const k = e.asset
+        if (k.startsWith('asset:')) out.push({ severity: 'error', code: 'svg-asset-prefixed', ...at, path: 'asset', message: `"asset" is "${k}": an svg element names its asset by the bare key, so this draws nothing.` })
+        else if (!(k in heads)) out.push({ severity: 'error', code: 'svg-asset-missing', ...at, path: 'asset', message: `"asset" names "${k}", which is not in doc.assets, so this draws nothing.` })
+        else if (!SVG_MARKUP.test(heads[k])) out.push({ severity: 'error', code: 'svg-asset-not-markup', ...at, path: 'asset', message: `doc.assets["${k}"] is not raw <svg> markup (it starts "${heads[k].slice(0, 24)}"), so the drawing shows as text or nothing.` })
+      }
+      for (const key of ['src', 'poster']) {
+        const v = e[key]
+        if ((e.type === 'image' || e.type === 'media') && typeof v === 'string' && v in heads) {
+          out.push({ severity: 'error', code: 'asset-ref-unprefixed', ...at, path: key, message: `${key} is "${v}", an asset key without the "asset:" prefix, so nothing loads.` })
+        }
+      }
+    }
+  }
   return out
 }
 
@@ -236,7 +266,8 @@ async function main() {
     await page.waitForTimeout(300) // boxes measured before the fonts settled are fitted again
     const v = await page.evaluate((m) => window.bento.validate(undefined, m === null ? undefined : { margin: m }), margin ?? null)
     const built = await page.evaluate(() => window.bento.read().slides)
-    out.findings = [...roleLosses(doc, built), ...v.findings.filter((f) => f.code !== 'collab-secrets-present')]
+    const heads = await page.evaluate(() => Object.fromEntries(Object.entries(window.bento.doc.assets || {}).map(([k, v]) => [k, String(v).slice(0, 200)])))
+    out.findings = [...roleLosses(doc, built), ...assetFindings(built, heads), ...v.findings.filter((f) => f.code !== 'collab-secrets-present')]
       .map((f) => ({ severity: f.severity, code: f.code, slide: f.slide, element: f.element, path: f.path, message: f.message, fix: fixFor(f.code) }))
     out.counts = { error: 0, warning: 0, info: 0 }
     for (const f of out.findings) out.counts[f.severity] = (out.counts[f.severity] || 0) + 1
@@ -264,4 +295,4 @@ async function main() {
 if (require.main === module) {
   main().catch((e) => { console.error(JSON.stringify({ error: e.message, fix: e.fix || 'Check the arguments: node drive.cjs --help' })); process.exit(1) })
 }
-module.exports = { FIXES, fixFor, dropFix, roleLosses }
+module.exports = { FIXES, fixFor, dropFix, roleLosses, assetFindings }

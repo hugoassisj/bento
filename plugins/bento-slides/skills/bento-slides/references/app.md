@@ -28,10 +28,14 @@ the command sets `validate()`'s side margin (in 1280-wide units).
     built slide's elements, the layout's own first.
   - `findings`: `{ severity, code, slide, element, path, message, fix }`,
     `window.bento.validate()`'s findings (the sharing-key notice left out)
-    plus two of the script's own, read from the built slides:
-    `role-element-removed` (an element placed by `role` is not on the slide)
-    and `role-keys-replaced` (the slot replaced keys you wrote, named in the
-    message). `counts` totals them by severity.
+    plus the script's own, read from the built slides:
+    `role-element-removed` (an element placed by `role` is not on the slide),
+    `role-keys-replaced` (the slot replaced keys you wrote, named in the
+    message), and four for asset references in the wrong form:
+    `svg-asset-prefixed`, `svg-asset-missing` and `svg-asset-not-markup` (an
+    svg element's `asset` must be a bare key holding raw `<svg>` markup) and
+    `asset-ref-unprefixed` (an image or media `src` must say `asset:<key>`).
+    `counts` totals them by severity.
 - With a folder it writes `slide-01.png`, `slide-02.png`, … and
   `sheet.png`, all of them on one image: view the sheet, and open a single
   slide only to look closer. Each picture is a slide as the audience sees it

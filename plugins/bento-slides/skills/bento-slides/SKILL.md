@@ -49,7 +49,8 @@ These rules protect the user's file. They are absolute.
   was; a file without it drops out of its room. Tell the user the deck carries
   live-room keys; if they leaked, *Share → Reset access…* revokes them.
 - **Pictures are the last line.** A deck saved by a current shell writes its
-  `assets` map (embedded pictures, fonts, files as data URIs) last, starting on
+  `assets` map (pictures, clips and fonts as data URIs, svg drawings as raw
+  `<svg>` markup) last, starting on
   its own line. Stop reading at the line that starts `"assets":`, or drop the
   key when you parse; put it back unchanged when you write (`splice.mjs` and
   `drive.cjs` do that for you when your document has no `assets` key).
@@ -278,13 +279,22 @@ each type's own content and styling keys:
 |---|---|
 | `text` | `html`, `fontSize`, `fontWeight`, `color`, `align`, `valign`, `lineHeight`; optional `fontFamily`, `letterSpacing` (px), `role` |
 | `shape` | `shape` (`rect`, `ellipse`, `triangle`, `arrow`, `line`, `path`), `fill`, `stroke`, `strokeWidth`, `radius`; `d` and `pathBox` for a path; `layout` with `dir`, `gap` and `pad` makes a rect a frame; a `line` draws in its `fill` at `strokeWidth` across the middle of its box (no `stroke`; give it an `h`) |
-| `image` | `src` (`asset:<key>` or a data URI), `fit`, `radius` |
+| `image` | `src` (`asset:<key>`, prefix included, or a data URI), `fit`, `radius` |
 | `chart` | `preset`, `option` |
 | `table` | `columns`, `rows`, `header`, `style` |
 | `code` | `content`, `grammarName`, `fontSize`, `color`, `align`, `valign`, `lineHeight`; no `fontFamily`, so `theme.codeFontFamily` applies |
 | `media` | `kind`, `src`, `poster`, `controls`, `autoplay`, `loop`, `muted` |
-| `svg` | `markup` or `asset` |
+| `svg` | `asset` (the bare key, no `asset:` prefix, of a `doc.assets` entry holding raw `<svg>…</svg>` markup) or `markup` (that markup inline) |
 | `embed` | `app` (the app that made it, or `web` for a page) and `view` (inline svg markup or an `asset:<key>`: the picture every viewer sees); optional `doc` (the source); for a `web` page, `url` (http(s)) and `live` set to `true` lay a sandboxed live frame over the view in the show while online |
+
+**Asset references take two forms.** `doc.assets` holds data URIs for
+pictures, clips and fonts and raw `<svg>` markup for drawings. An `image` or
+`media` `src` (and `poster`) and an embed `view` name an entry as
+`asset:<key>`; an `svg` element's `asset` and a `doc.fonts` entry's `asset`
+take the bare key. The wrong form draws nothing (a data URI stored for an
+`svg` draws as its own text) and `validate()` does not say so; `drive.cjs`
+does (`svg-asset-prefixed`, `svg-asset-missing`, `svg-asset-not-markup`,
+`asset-ref-unprefixed`).
 
 Text `html` keeps `b strong i em u s code br span a p div h1 h2 ul ol li` and
 strips every attribute except an `http(s)` `href` on `a`. A slide is `id`,

@@ -179,6 +179,20 @@ try {
   const hc = hp.length === 2 ? [await sample(join(dir, 'shots-hidden', hp[0]), [[10, 10]]), await sample(join(dir, 'shots-hidden', hp[1]), [[10, 10]])].map((x) => x.at[0]) : []
   ok(!hr?.renderFailed && hp.length === 2 && near(hc[0], [255, 0, 0]) && near(hc[1], [0, 0, 255]), `a hidden first slide and a state slide are left out: two pictures, the red slide then the blue (${JSON.stringify(hc)})`)
 
+  console.log('\nsvg assets: the bare key with raw markup draws; the wrong forms are reported (round 3, finding 1)\n')
+  const svgDeck = join(dir, 'Svg.bento.html')
+  copyFileSync(shell, svgDeck)
+  const MARK = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#FF0000"/></svg>'
+  const svgEl = (id, asset, x) => ({ id, type: 'svg', x, y: 200, w: 200, h: 200, asset })
+  writeFileSync(join(dir, 'svg.json'), JSON.stringify({ format: 'bento/slides', compact: true,
+    assets: { mark: MARK, uri: 'data:image/svg+xml;base64,' + Buffer.from(MARK).toString('base64') },
+    slides: [{ id: 'a', background: '#FFFFFF', elements: [svgEl('raw', 'mark', 100), svgEl('pre', 'asset:mark', 500), svgEl('uri', 'uri', 900)] }] }))
+  const sr = report(run(svgDeck, 'svg.json', 'shots-svg'))
+  const svgCodes = (sr?.findings ?? []).filter((f) => f.code.startsWith('svg-')).map((f) => `${f.element}:${f.code}`).sort().join(' ')
+  ok(svgCodes === 'pre:svg-asset-prefixed uri:svg-asset-not-markup', `the prefixed key and the data URI are reported, the raw markup is not (${svgCodes})`)
+  const sp = pngs('shots-svg').length ? await sample(join(dir, 'shots-svg', 'slide-01.png'), [[200, 300], [600, 300]]) : { at: [] }
+  ok(near(sp.at[0], [255, 0, 0]) && near(sp.at[1], [255, 255, 255]), `the bare key with raw markup draws, the prefixed key draws nothing (${JSON.stringify(sp.at)})`)
+
   console.log('\na text child is measured at the width written, not the one the frame gives it (frames.md)\n')
   const narrowDeck = join(dir, 'Narrow.bento.html')
   copyFileSync(shell, narrowDeck)
