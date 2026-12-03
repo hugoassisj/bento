@@ -76,17 +76,21 @@ pre-1.0.
   elements are bound to your tokens and colour slots, your components and
   layouts are reused rather than imitated, and your theme is left alone unless
   you ask. Its design advice only fills gaps in a deck that has not decided.
-  It works without the network (fetching the empty app is the one exception),
-  lays slides out with layouts, roles and auto-layout frames instead of
+  It needs no network: with no deck at hand it starts from the app file the
+  skill zip carries, and downloads one only with your agreement. It lays
+  slides out with layouts, roles and auto-layout frames instead of
   hand-placed coordinates, checks its work with the app's validator and by
   looking at every slide, and says so when it could not. The skill is now a
-  short main file plus references on design systems, defaults, motion, data,
-  editing a file safely and driving the app (one script loads, checks,
-  photographs and saves a deck, with all its slides on one contact sheet); installed as a plugin it carries all of them.
-  Its motion advice is restrained (builds and morphs that explain a step, and
-  every slide readable with motion turned off), and it shows agents how to
-  keep your theme's colours and fonts on slides placed by layout, on code and
-  on charts.
+  short main file, references on design systems, defaults, motion, data,
+  editing a file safely and driving the app, and three scripts: one reads a
+  deck, one writes a document into it without a browser, and one loads,
+  checks, photographs and saves a deck in one call. That one reports every
+  problem with how to fix it, including what placing elements by layout and
+  role threw away, and its pictures are the slides as the slideshow shows
+  them, every slide on one contact sheet. Its motion advice is restrained
+  (builds and morphs that explain a step, and every slide readable with
+  motion turned off), and it shows agents how to keep your theme's colours
+  and fonts on slides placed by layout, on code and on charts.
 
 ## [1.3.0] — 2026-11-22
 
