@@ -18,9 +18,9 @@
 //     refused;
 //   - a one-element edit changes that element only (every other element's
 //     JSON identical, untouched slides the same objects);
-//   - all or nothing: one refused op and nothing changes, every op gets a
-//     reply index-aligned with the ops, each refusal says why; `partial`
-//     applies the rest; a dry run reports the same and changes nothing;
+//   - all or nothing: one refused op and nothing changes (ok: false), each
+//     refusal listed by index with why; `partial` applies the rest; a dry
+//     run reports the same and changes nothing;
 //   - an unknown verb, an address that does not resolve and a field the gate
 //     drops are each refused by name; no input throws;
 //   - docId, collab and readonly never change, whatever the ops say;
@@ -33,6 +33,14 @@
 //     detach; a component copy carries its main's sig; a frame child joins
 //     its frame;
 //   - the stale-edit guard (base hash) and stats().
+//   - the reply says what the deck holds: words that start with $ are words;
+//     a component copy keeps its texts and its slot through the derive pass
+//     (the starter's slide 17) and the reply's outline is the settled deck's;
+//     nothing is cut or coerced in silence (20,000 characters, 40 elements,
+//     chart numbers, a value the gate would hold differently); no binding is
+//     dropped without a word (a layout, a bound gap, own opacity " /a");
+//     a note is only said when true; ok means taken, every op is in applied
+//     or skipped by its index, and a reply is bounded.
 // Ported cases from upstream PR #532's scripts/test-slides-assistant.ts
 // (its ops section and condition C payloads), on the live-document patch.
 
@@ -66,6 +74,8 @@ const run = (doc: BentoDoc, ops: unknown, opts: Obj = {}) => patchDoc(doc, ops, 
 const inline = (h: string) => h.replace(/<(?!\/?(?:b|i|s|code|br)>|a href="https?:\/\/[^"]*">|\/a>)[^>]*>/gi, '')
 const runFmt = (doc: BentoDoc, ops: unknown, opts: Obj = {}) => patchDoc(doc, ops, opts, { ...env, san: { ...env.san, html: inline } })
 const rep = (r: { report: PatchReport | PatchError }) => r.report as PatchReport
+// every op is in `applied` (it passed) or in `skipped` (refused, with the reason), by its index
+const why = (R: PatchReport, i: number): string => R.skipped.find((x) => x.i === i)?.reason ?? ''
 const bytes = (s: string) => Buffer.byteLength(s, 'utf8')
 // The deck as the running editor holds it: every commit is followed by the
 // derive pass (store.ts), which is where a copy follows its main and a frame
@@ -136,12 +146,12 @@ console.log('\noutline → edits round-trips every text')
       if (e.type === 'table') e.rows.forEach((r: Obj, ri: number) => r.cells.forEach((c: Obj, ci: number) => { const f = textForm(c.html); ops.push({ op: 'cells', id: `${i + 1}/${e.id}`, row: ri + 1, col: ci + 1, ...('md' in f ? { text: f.md } : { html: f.html }) }) }))
     }))
     const R = rep(run(d, ops))
-    const changed = R.replies.filter((x) => !x.unchanged)
-    ok(R.ok && !R.committed && changed.length === 0, `${name}: ${ops.length} texts and cells sent back as the outline prints them are all unchanged (${html} printed as html; changed: ${changed.slice(0, 3).map((x) => x.op + (x.reason ? ' ' + x.reason : '')).join('; ') || 'none'})`)
+    const changed = R.applied.filter((x) => !x.unchanged)
+    ok(R.ok && !R.committed && R.applied.length === ops.length && changed.length === 0, `${name}: ${ops.length} texts and cells sent back as the outline prints them are all unchanged (${html} printed as html; changed: ${[...changed.map((x) => x.op), ...R.skipped.map((x) => `${x.op} ${x.reason}`)].slice(0, 3).join('; ') || 'none'})`)
   }
   const d = starterDoc()
   const one = rep(run(d, [{ op: 'edits', id: '1/sd-title', text: 'The file\nis the\nsoftware.' }]))
-  ok(one.replies[0].unchanged && !one.committed, 'the starter title with its line breaks, as printed, is unchanged')
+  ok(one.applied[0]?.unchanged && !one.committed, 'the starter title with its line breaks, as printed, is unchanged')
   const re = runFmt(d, [{ op: 'edits', id: '1/sd-title', text: 'The deck\nis the\nsoftware.' }])
   ok((re.next!.slides[0].elements.find((e) => e.id === 'sd-title') as Obj).html === 'The deck<br>is the<br>software.', 'changing one word keeps the line breaks')
   const b = d.slides[1].elements.find((e: Obj) => e.type === 'text' && /<b>/.test(e.html)) as Obj
@@ -153,7 +163,7 @@ console.log('\noutline → edits round-trips every text')
   const lst = starterDoc()
   lst.slides[1].elements.push({ ...(lst.slides[1].elements.find((e) => e.type === 'text') as Obj), id: 'list', html: '<ul><li>one</li><li>two</li></ul>' } as any)
   ok(/2\/list html "<ul><li>one<\/li><li>two<\/li><\/ul>"/.test(outlineDoc(lst)), 'a list is printed as html "…"')
-  ok(rep(run(lst, [{ op: 'edits', id: '2/list', html: '<ul><li>one</li><li>two</li></ul>' }])).replies[0].unchanged, 'and taken back unchanged with {id, html}')
+  ok(rep(run(lst, [{ op: 'edits', id: '2/list', html: '<ul><li>one</li><li>two</li></ul>' }])).applied[0]?.unchanged, 'and taken back unchanged with {id, html}')
   const flat = rep(run(lst, [{ op: 'edits', id: '2/list', text: 'one two three' }]))
   ok(flat.committed && (flat.notes ?? []).some((x) => /2\/list: its old formatting had no markdown form/.test(x)), 'replacing it with markdown says the formatting went')
   const long = starterDoc()
@@ -186,7 +196,7 @@ console.log('\npatch: one edit changes one element')
   const before = JSON.stringify(d)
   const r = run(d, { edits: [{ id: '1/sd-title', text: 'X' }] })
   const R = rep(r)
-  ok(R.ok && R.committed && R.replies.length === 1 && R.replies[0].ok && R.replies[0].op === 'edit 1/sd-title', `applied: ${JSON.stringify(R.replies)}`)
+  ok(R.ok && R.committed && R.applied.length === 1 && R.applied[0].i === 0 && R.applied[0].op === 'edit 1/sd-title' && R.skipped.length === 0, `applied: ${JSON.stringify(R.applied)}`)
   ok(JSON.stringify(d) === before, 'the input document is not mutated')
   const n = r.next!
   let other = 0, same = 0
@@ -200,10 +210,10 @@ console.log('\npatch: one edit changes one element')
   ok((n.slides[0].elements.find((e) => e.id === 'sd-title') as Obj).html === 'X', 'the title reads X')
   ok(R.hash === deckHash(n) && R.hash !== deckHash(d), 'the report carries the new hash')
   const again = run(n, { edits: [{ id: '1/sd-title', text: 'X' }] })
-  ok(rep(again).replies[0].unchanged && !rep(again).committed, 'the same edit again is a no-op (unchanged), not a second change')
+  ok(rep(again).ok && rep(again).applied[0]?.unchanged && !rep(again).committed, 'the same edit again is a no-op (unchanged), not a second change')
 }
 
-console.log('\npatch: all or nothing, replies, dry run')
+console.log('\npatch: all or nothing, applied and skipped, dry run')
 {
   const d = starterDoc()
   const ops = [
@@ -215,18 +225,18 @@ console.log('\npatch: all or nothing, replies, dry run')
   ]
   const r = run(d, ops)
   const R = rep(r)
-  ok(R.ok && !R.committed && r.next === null, 'one refused op: nothing is committed')
-  ok(R.replies.length === ops.length && R.replies[0].ok && R.replies[4].ok, 'every op gets a reply, index-aligned')
-  ok(/unknown op "frobnicate"/.test(R.replies[1].reason ?? ''), `an unknown verb is refused by name: ${R.replies[1].reason}`)
-  ok(/no element "nope" on slide 3 \(with words there: /.test(R.replies[2].reason ?? ''), `an address that does not resolve says what is there: ${R.replies[2].reason?.slice(0, 90)}`)
-  ok(/bogusKey: unknown key for a text element/.test(R.replies[3].reason ?? '') && /onclick/.test(R.replies[3].reason ?? ''), 'fields the gate drops are refused, with the path and the reason')
-  ok(R.skipped.map((s) => s.i).join() === '1,2,3' && /nothing was changed/.test(R.hint ?? ''), 'skipped lists the refused ops by index; the hint says what to do')
+  ok(!R.ok && R.err === 'refused' && !R.committed && r.next === null, 'one refused op: nothing is committed, and the reply is ok: false, err: "refused"')
+  ok(R.applied.length === 0 && R.skipped.length === 3, 'nothing is listed as applied; the three refused ops are listed')
+  ok(/unknown op "frobnicate"/.test(why(R, 1)), `an unknown verb is refused by name: ${why(R, 1)}`)
+  ok(/no element "nope" on slide 3 \(with words there: /.test(why(R, 2)), `an address that does not resolve says what is there: ${why(R, 2).slice(0, 90)}`)
+  ok(/bogusKey: unknown key for a text element/.test(why(R, 3)) && /onclick/.test(why(R, 3)), 'fields the gate drops are refused, with the path and the reason')
+  ok(R.skipped.map((s) => s.i).join() === '1,2,3' && /nothing was changed/.test(R.detail ?? '') && /partial: true/.test(R.detail ?? ''), 'skipped lists the refused ops by index; detail says what to do')
   const p = rep(run(d, ops, { partial: true }))
-  ok(p.committed && p.replies[0].ok && p.replies[4].ok && p.skipped.length === 3, '{ partial: true } applies what passes and still lists the rest')
+  ok(p.ok && p.committed && p.applied.map((x) => x.i).join() === '0,4' && p.skipped.map((x) => x.i).join() === '1,2,3', '{ partial: true } applies what passes (ops 0 and 4) and still lists the rest (1, 2, 3)')
   const good = [{ op: 'edits', id: '1/sd-title', text: 'Y' }, { op: 'add', after: 19, layout: 'title', title: 'The end' }]
   const real = rep(run(d, good)), dry = run(d, good, { dryRun: true })
-  const strip = (x: PatchReport) => JSON.stringify({ replies: x.replies, skipped: x.skipped, findings: x.findings })
-  ok(rep(dry).dryRun && !rep(dry).committed && dry.next === null && strip(rep(dry)) === strip(real), 'a dry run reports the same replies, refusals and findings, and changes nothing')
+  const strip = (x: PatchReport) => JSON.stringify({ ok: x.ok, applied: x.applied, skipped: x.skipped, findings: x.findings })
+  ok(rep(dry).dryRun && !rep(dry).committed && dry.next === null && strip(rep(dry)) === strip(real), 'a dry run reports the same applied, skipped and findings, and changes nothing')
   const junk: unknown[] = [null, 5, 'not json', '[1,2]', [], {}, { edits: 'x' }, { edits: [null, 5, 'x', { id: 7 }] }, { set: [{ id: '1/sd-title', __proto__: { x: 1 } }] }, { add: [{ after: -4 }, { after: 'zz' }, { after: 2, from: 999 }] }, { move: [{ slide: 1, to: 1 }, { slide: 'a', to: 'b' }] }, { remove: [1, 1, 99] }, [{ op: 'insert', slide: 1 }], [{ insert: { slide: 1, type: 'nope' } }], [{ op: 'chart', id: '8/sd-main-chart', series: 'x' }], [{ op: 'cells', id: '11/sd-table', row: 99, col: 1, text: 'x' }]]
   let threw = 0
   for (const j of junk) { try { const x = run(d, j); if (!x.report) threw++ } catch { threw++ } }
@@ -294,7 +304,7 @@ console.log('\npatch: order, numbering, caller ids')
   ])
   const A = rep(a)
   const copy = a.next!.slides[2]
-  ok(A.committed && copy.id === 'copy-2' && A.replies[0].ids?.[0] === 'copy-2', 'add takes the caller\'s slide id and returns it')
+  ok(A.committed && copy.id === 'copy-2' && A.applied[0].ids?.[0] === 'copy-2', 'add takes the caller\'s slide id and returns it')
   ok((copy.elements.find((e) => e.id === 'sd-title') as Obj).html === 'Edited in the same patch' && (copy.elements.find((e) => e.id === 'note-box') as Obj).fontSize === 30, 'later ops name what earlier ops created')
   ok(copy.elements.filter((e) => e.id !== 'note-box').every((e) => d.slides[1].elements.some((x) => x.id === e.id)), 'a duplicate keeps its element ids, so it morphs with its source')
   const dup = rep(run(a.next!, [{ op: 'add', after: 2, id: 'copy-2', title: 'again' }]))
@@ -302,7 +312,7 @@ console.log('\npatch: order, numbering, caller ids')
   const gone = rep(run(d, [{ op: 'remove', slide: 5 }, { op: 'notes', slide: 5, text: 'x' }]))
   ok(/removed earlier in this patch/.test(gone.skipped[0]?.reason ?? ''), 'naming a slide an earlier op removed is refused clearly')
   const states = run(d, { remove: [8] })
-  ok(rep(states).replies[0].op === 'remove 8 (+2 states)' && !states.next!.slides.some((s) => s.stateOf === 'sd-s-charts'), 'removing a slide takes its states with it')
+  ok(rep(states).applied[0].op === 'remove 8 (+2 states)' && !states.next!.slides.some((s) => s.stateOf === 'sd-s-charts'), 'removing a slide takes its states with it')
   ok(normalizeOps({ move: [], edits: [{}] }).map((o: Obj) => o.verb).join() === 'edits', 'object form: content verbs run before structure')
 }
 
@@ -331,14 +341,14 @@ console.log('\npatch: partial never keeps part of a refused op')
   const d = starterDoc()
   const t0 = d.slides[0].elements.find((e) => e.id === 'sd-title') as Obj
   const a = run(d, [{ op: 'set', id: '1/sd-title', x: 999, type: 'shape' }], { partial: true })
-  ok(!rep(a).committed && a.next === null && !rep(a).replies[0].ok, 'a set refused for one field commits none of its fields (x stays)')
+  ok(!rep(a).ok && !rep(a).committed && a.next === null && rep(a).skipped[0]?.i === 0, 'a set refused for one field commits none of its fields (x stays)')
   const b = run(d, [{ op: 'set', id: '1/sd-title', y: 5, fontWeight: 'javascript:alert(1)' }, { op: 'notes', slide: 1, text: 'kept' }], { partial: true })
   const tb = b.next!.slides[0].elements.find((e) => e.id === 'sd-title') as Obj
   ok(rep(b).committed && tb.y === t0.y && tb.fontWeight === t0.fontWeight && b.next!.slides[0].notes === 'kept', 'a set the gate refuses leaves y as it was; the op that passed applies')
   const c = run(d, [{ op: 'style', id: '1/sd-title', size: 'bigger' }, { op: 'set', id: '1/sd-title', bogus: 1 }, { op: 'edits', id: '2/nope', text: 'x' }], { partial: true })
   const tc = c.next!.slides[0].elements.find((e) => e.id === 'sd-title') as Obj
   ok(tc.fontSize === Math.round(t0.fontSize * 1.25), `a relative op that passes applies once across the retries (${t0.fontSize} → ${tc.fontSize})`)
-  ok(rep(c).replies[1].ok === false && /bogus/.test(rep(c).replies[1].reason ?? '') && /no element "nope"/.test(rep(c).replies[2].reason ?? ''), 'and the refused ops keep their own reasons')
+  ok(rep(c).applied.map((x) => x.i).join() === '0' && /bogus/.test(why(rep(c), 1)) && /no element "nope"/.test(why(rep(c), 2)), 'and the refused ops keep their own reasons')
 }
 
 console.log('\npatch: fields a verb does not take')
@@ -351,8 +361,8 @@ console.log('\npatch: fields a verb does not take')
     { op: 'notes', slide: 1, text: 'x', append: true },
     { op: 'move', slide: 2, to: 3, after: true },
   ]))
-  ok(R.skipped.length === 5 && /edits does not take "txt"; its fields are id, text, html/.test(R.replies[0].reason ?? ''), `each unknown field is refused with the valid ones (${R.replies[0].reason})`)
-  ok(/add does not take "subtitel"; its fields are after, from, layout/.test(R.replies[2].reason ?? '') && /subtitle/.test(R.replies[2].reason ?? ''), 'add names its fields, roles included')
+  ok(R.skipped.length === 5 && /edits does not take "txt"; its fields are id, text, html/.test(why(R, 0)), `each unknown field is refused with the valid ones (${why(R, 0)})`)
+  ok(/add does not take "subtitel"; its fields are after, from, layout/.test(why(R, 2)) && /subtitle/.test(why(R, 2)), 'add names its fields, roles included')
 }
 
 console.log('\npatch: the design system')
@@ -373,13 +383,13 @@ console.log('\npatch: the design system')
   const t = dt.next!.slides[1].elements.find((e) => e.id === 'sd-title') as Obj
   ok(t.color === '#123456' && !t.themeRefs?.color && t.themeRefs?.fontFamily, '"detach": true writes the literal and drops only that binding')
   const bad = rep(run(d, [{ op: 'set', id: '2/sd-title', color: '$radius.md' }, { op: 'set', id: '2/sd-title', fontSize: '$nope' }]))
-  ok(/radius\.md is a number token/.test(bad.replies[0].reason ?? '') && /no token named \$nope/.test(bad.replies[1].reason ?? ''), 'a token of the wrong type, or no such token, is refused by name')
+  ok(/radius\.md is a number token/.test(why(bad, 0)) && /no token named \$nope/.test(why(bad, 1)), 'a token of the wrong type, or no such token, is refused by name')
   const c = run(d, [{ op: 'insert', slide: 2, use: 'Key hint', x: 96, y: 600, texts: { 'sd-hint-key': 'S', 'sd-hint-label': 'SAVE' } }])
   const C = rep(c)
   const comp = components(d).find((x) => x.name === 'Key hint')!
   const copies = c.next!.slides[1].elements.filter((e) => e.component?.id === comp.id) as Obj[]
   ok(C.committed && copies.length === comp.main.length && copies.every((e) => e.component.sig === mainSig(comp.main as any)), `a component copy carries its main's sig (${copies.length} elements)`)
-  ok(copies.some((e) => e.html === 'S') && copies.some((e) => e.html === 'SAVE') && C.replies[0].ids?.length === copies.length, 'texts fill the copy; the reply lists the new addresses')
+  ok(copies.some((e) => e.html === 'S') && copies.some((e) => e.html === 'SAVE') && C.applied[0].ids?.length === copies.length, 'texts fill the copy; the reply lists the new addresses')
   const f = run(d, [{ op: 'insert', slide: 3, type: 'text', id: 'stat-x', md: 'NEW', parentId: 'sd-stat-0' }])
   ok((f.next!.slides[2].elements.find((e) => e.id === 'stat-x') as Obj)?.parentId === 'sd-stat-0', 'an insert with parentId joins the frame')
   const nf = rep(run(d, [{ op: 'insert', slide: 3, type: 'text', md: 'x', parentId: 'sd-title' }]))
@@ -435,7 +445,7 @@ console.log('\npatch: a component copy keeps its words and its slot (the starter
   const r = run(d, [INS], { outline: true })
   const R = rep(r)
   const n = settled(r.next!)
-  const ids = (R.replies[0].ids ?? []).map((a) => a.split('/')[1])
+  const ids = (R.applied[0]?.ids ?? []).map((a) => a.split('/')[1])
   const head = s17(n).elements.find((e) => ids.includes(e.id) && e.component?.key === 'k2') as Obj
   ok(R.committed && ids.length === 4 && head?.html === 'Fourth', `the copy's own words are in the committed deck after the derive pass (reads ${JSON.stringify(head?.html)})`)
   ok((head?.component.over ?? []).includes('html'), 'they are kept as an override of the main (component.over names html)')
@@ -445,19 +455,19 @@ console.log('\npatch: a component copy keeps its words and its slot (the starter
   const e2 = run(n, [{ op: 'edits', id: `17/${head?.id}`, text: 'Fourth, again' }])
   ok(rep(e2).committed && (settled(e2.next!).slides[16].elements.find((e) => e.id === head?.id) as Obj)?.html === 'Fourth, again', 'a later edit of the copy\'s text sticks')
   const at1 = run(d, [{ ...INS, at: 1 }])
-  const a1 = (rep(at1).replies[0].ids ?? [])[0]?.split('/')[1]
+  const a1 = (rep(at1).applied[0]?.ids ?? [])[0]?.split('/')[1]
   ok(row(settled(at1.next!)).join() === ['sd-card-0', a1, 'sd-card-1', 'sd-card-2'].join(), `at: 1 puts it second (${row(settled(at1.next!)).join(', ')})`)
   // one patch inserts a copy and edits its main: the copy follows the main's look and keeps its own words
   const both = run(d, [INS, { op: 'edits', id: '17/sd-card-body', text: 'A new body for every card that has none of its own.' }, { op: 'set', id: '17/sd-card-0', radius: 12 }])
   const nb = settled(both.next!)
-  const bi = (rep(both).replies[0].ids ?? []).map((a) => a.split('/')[1])
+  const bi = (rep(both).applied[0]?.ids ?? []).map((a) => a.split('/')[1])
   const k = (key: string) => s17(nb).elements.find((e) => bi.includes(e.id) && e.component?.key === key) as Obj
   ok(rep(both).committed && k('k2')?.html === 'Fourth' && k('k3')?.html === 'A new body for every card that has none of its own.' && k('k0')?.radius === 12, `a copy inserted beside an edit of its main keeps "Fourth" and follows the main's new body and radius (${JSON.stringify([k('k2')?.html, k('k0')?.radius])})`)
   ok(byId(nb, 'sd-card-head-1').html === 'Components' && row(nb).length === 4 && row(nb)[3] === bi[0], 'the other copies keep their words, and the new one its slot')
   // a free copy (no frame) keeps its words too
   const free = run(d, [{ op: 'insert', slide: 2, use: 'Key hint', x: 96, y: 600, texts: { 'sd-hint-key': 'S', 'sd-hint-label': 'SAVE' } }, { op: 'set', id: `${d.slides.findIndex((s) => s.elements.some((e) => e.id === 'sd-hint-key')) + 1}/sd-hint-key`, fontWeight: 900 }])
   const nf = settled(free.next!)
-  const fi = (rep(free).replies[0].ids ?? []).map((a) => a.split('/')[1])
+  const fi = (rep(free).applied[0]?.ids ?? []).map((a) => a.split('/')[1])
   const ft = nf.slides[1].elements.filter((e) => fi.includes(e.id) && e.type === 'text') as Obj[]
   ok(rep(free).committed && ft.some((e) => e.html === 'S' && e.fontWeight === 900) && ft.some((e) => e.html === 'SAVE'), 'a free copy whose main is restyled in the same patch keeps its texts and takes the new weight')
 }
@@ -539,7 +549,7 @@ console.log('\npatch: no binding is dropped without a word')
   const lyd = run(d, [{ op: 'slide', slide: 3, layout: 'title', detach: true }])
   const note = (rep(lyd).notes ?? []).find((x) => /^slide 3: layout "title"/.test(x)) ?? ''
   ok(rep(lyd).committed && s3(lyd.next!).background === '#FFFFFF' && /background=accent1/.test(note) && /3\/sd-title fontFamily=\$font\.display/.test(note), `with "detach": true it applies, and a note lists the bindings it dropped (${note.slice(0, 110)}…)`)
-  ok((rep(lyd).replies[0].ids ?? []).includes('3/lt-title') && /3\/sd-title is now 3\/lt-title/.test(note), 'the note and the reply say where the title went (its new address)')
+  ok((rep(lyd).applied[0]?.ids ?? []).includes('3/lt-title') && /3\/sd-title is now 3\/lt-title/.test(note), 'the note and the reply say where the title went (its new address)')
   const again = run(lyd.next!, [{ op: 'slide', slide: 3, layout: 'title' }])
   ok(rep(again).skipped.length === 0, 'a layout that drops no binding (the slide is already on it) needs no detach')
   // --- a frame whose gap is bound: the rest of its layout is free
@@ -576,7 +586,7 @@ console.log('\npatch: no binding is dropped without a word')
   const full = outlineDoc(d, { slide: 17 })
   ok(/"color":"rgba\(185, 195, 212, 0\.6\)"[^\n]*"themeRefs":\{"color":"tx2 \+4% \/a"/.test(full), 'the slide view prints it too, with the literal that holds the opacity')
   const back = rep(run(d, refs.map((r) => ({ op: 'set', id: r.addr, [r.k]: r.ref }))))
-  ok(!back.committed && back.skipped.length === 0 && back.replies.every((x) => x.unchanged), `all ${refs.length} written back as printed, top-level and nested, are unchanged`)
+  ok(!back.committed && back.skipped.length === 0 && back.applied.length === refs.length && back.applied.every((x) => x.unchanged), `all ${refs.length} written back as printed, top-level and nested, are unchanged`)
   const cap = d.slides[16].elements.find((e) => e.name === 'Caption') as Obj // its id is minted per starterDoc()
   const reb = run(d, [{ op: 'set', id: `17/${cap.id}`, color: 'accent1 /a' }])
   const capA = reb.next!.slides[16].elements.find((e) => e.id === cap.id) as Obj
@@ -615,6 +625,56 @@ console.log('\npatch: a note is only said when it is true')
   ok(JSON.stringify(loud.loads) === '["tracker.example/p.gif"]', `loads names the picture the svg fetches, and nothing else (${JSON.stringify(loud.loads)})`)
   const ns = [...remoteUrls({ markup: '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink=\'http://www.w3.org/1999/xlink\'><a xlink:href="https://real.example/a"><image href="https://pic.example/b.png"/></a></svg>' })]
   ok(ns.join() === 'real.example/a,pic.example/b.png', `a namespace is not a host the deck loads from; a link and a picture beside it are (${ns.join(', ')})`)
+}
+
+console.log('\npatch: what ok means, and how long a reply can be')
+{
+  const d = opened()
+  const good = { op: 'notes', slide: 1, text: 'hello' }, bad = { op: 'edits', id: '1/nope', text: 'x' }
+  const refused = rep(run(d, [good, bad]))
+  ok(refused.ok === false && refused.err === 'refused' && !refused.committed && refused.applied.length === 0 && refused.skipped[0].i === 1, 'ok is false when an op was refused and nothing changed (err "refused", applied empty)')
+  const none = rep(run(d, [bad, bad], { partial: true }))
+  ok(none.ok === false && !none.committed && !/partial/.test(none.detail ?? ''), 'with partial, ok is false when no op passed')
+  const part = rep(run(d, [good, bad], { partial: true }))
+  ok(part.ok === true && part.committed && part.applied.length === 1 && part.skipped.length === 1, 'with partial, ok is true when one did: applied and skipped split the ops between them')
+  const dry = rep(run(d, [good], { dryRun: true }))
+  ok(dry.ok === true && dry.dryRun === true && !dry.committed && dry.applied.length === 1, 'a dry run that would apply is ok, marked dryRun, committed false')
+  const same = rep(run(d, [{ op: 'notes', slide: 1, text: d.slides[0].notes }]))
+  ok(same.ok === true && !same.committed && same.applied[0].unchanged === true, 'an op that is already true is ok and unchanged: nothing to commit, nothing refused')
+  const quiet = rep(run(d, [{ op: 'slide', slide: 3, layout: 'title', detach: true }, bad]))
+  ok(!quiet.ok && quiet.notes === undefined && quiet.loads === undefined, 'a refused patch carries no notes: nothing it describes happened')
+  // --- bounded
+  const t0 = Date.now()
+  const flood = run(d, Array.from({ length: 100000 }, () => bad)).report as PatchError
+  const fb = bytes(JSON.stringify(flood))
+  ok(flood.ok === false && flood.err === 'bad-patch' && /500 ops at most and this one has 100000/.test(flood.detail) && fb < 400, `100,000 ops are refused in one line (${fb} B, ${Date.now() - t0} ms): ${flood.detail.slice(0, 60)}…`)
+  const five = rep(run(d, Array.from({ length: 500 }, (_, k) => ({ op: 'set', id: `1/nope-${k}`, x: 1 }))))
+  const vb = bytes(JSON.stringify(five))
+  ok(!five.ok && five.skipped.length === 40 && five.moreSkipped === 460 && vb < 16000, `500 refused ops: the first 40 listed, 460 counted (${vb} B)`)
+  const fat = rep(run(d, [{ op: 'set', id: '1/' + 'x'.repeat(1000000), y: 1 }, { op: 'set', id: '1/sd-title', ...Object.fromEntries(Array.from({ length: 3000 }, (_, k) => [`junk${k}`, k])) }]))
+  const ob = bytes(JSON.stringify(fat))
+  ok(!fat.ok && fat.skipped.length === 2 && ob < 2500 && fat.skipped.every((x) => x.reason.length <= 601 && x.op.length <= 121), `an op naming a megabyte, and one with 3,000 unknown fields, are each answered in a few lines (${ob} B)`)
+  const every = rep(run(d, d.slides.map((_, k) => ({ op: 'notes', slide: k + 1, text: 'n'.repeat(900) + k })), { outline: true }))
+  ok(every.committed && (every.outline ?? '').length <= 34000 + 80 && (every.outline ?? '').split('\n').filter((l) => l.startsWith('## ')).length === 19, `{ outline: true } after touching every slide is the deck view of them all (${(every.outline ?? '').length} chars), capped at the outline's own limit`)
+  // every move a patch can make inside the frames of the two component slides
+  // is where the layout pass leaves it (so the "layout pass orders…" note is silent)
+  let tried = 0
+  const undone: string[] = []
+  for (const n of [1, 17]) for (const e of d.slides[n - 1].elements) {
+    if (!e.parentId) continue
+    const moves: Obj[] = [0, 1, 2, 5].map((at) => ({ op: 'set', id: `${n}/${e.id}`, at }))
+    for (const f of d.slides[n - 1].elements as Obj[]) if (f.layout && f.id !== e.parentId && f.id !== e.id) moves.push({ op: 'set', id: `${n}/${e.id}`, parentId: f.id, at: 0 })
+    for (const op of moves) {
+      const r = run(d, [op]); tried++
+      if (!r.next) continue
+      const fid = String(op.parentId ?? e.parentId)
+      const order = (x: BentoDoc) => frameChildren(x.slides[n - 1], x.slides[n - 1].elements.find((k) => k.id === fid) as any).map((k) => k.id).join()
+      if (order(settled(r.next)) !== order(r.next) || rep(r).notes) undone.push(JSON.stringify(op))
+    }
+  }
+  ok(tried > 150 && undone.length === 0, `${tried} moves inside and between the frames of slides 1 and 17 (mains, copies, their members) all stay where the op put them after the derive pass (undone: ${undone.slice(0, 2).join(' ') || 'none'})`)
+  const moved = rep(run(d, [{ op: 'set', id: '17/sd-card-0', at: 2 }]))
+  ok(moved.committed && moved.notes === undefined, 'an order the layout pass keeps needs no note')
 }
 
 console.log('\nwhat it costs an agent (bytes / 4 ≈ tokens)')

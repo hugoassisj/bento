@@ -12,6 +12,11 @@
 // nothing executes; text inserted without a height is measured on the
 // deck's fonts; a deck carrying sharing keys never shows them in an outline;
 // the stale-edit guard and a retried patch.
+// And what the reply promises, with the editor's own derive pass and the
+// real sanitizers: a component copy keeps its words and its slot (slide 17);
+// nothing is cut or coerced; a layout, a bound gap and an own-opacity binding
+// (" /a") are never dropped in silence; notes are only said when true; a
+// reply is bounded and ok means taken.
 //
 // The network is closed: http(s) aborted, WebSockets answered by a closed
 // mock, offline mode on before the page loads.
@@ -77,12 +82,12 @@ try {
       await page.evaluate(() => window.bento.undo())
       ok(await snap(page) === j0, 'control: undo() on a fresh deck changes nothing')
       const dry = await page.evaluate(() => window.bento.patch([{ op: 'edits', id: '1/sd-title', text: 'X' }], { dryRun: true }))
-      ok(dry.ok && dry.dryRun && !dry.committed && dry.replies[0].ok, 'a dry run reports the edit')
+      ok(dry.ok && dry.dryRun && !dry.committed && dry.applied.length === 1 && dry.applied[0].i === 0, 'a dry run reports the edit as applied (ok, dryRun, not committed)')
       ok(await snap(page) === j0, 'a dry run leaves the document as it was')
       await page.evaluate(() => window.bento.undo())
       ok(await snap(page) === j0, 'and leaves no undo step behind')
       const refused = await page.evaluate(() => window.bento.patch([{ op: 'edits', id: '1/sd-title', text: 'X' }, { op: 'edits', id: '1/no-such', text: 'Y' }]))
-      ok(refused.ok && !refused.committed && refused.skipped.length === 1 && refused.skipped[0].i === 1, 'a patch with a refused op commits nothing and says which op')
+      ok(refused.ok === false && refused.err === 'refused' && !refused.committed && refused.applied.length === 0 && refused.skipped.length === 1 && refused.skipped[0].i === 1, 'a patch with a refused op is not ok, commits nothing, lists nothing as applied and says which op was refused')
       await page.evaluate(() => window.bento.undo())
       ok(await snap(page) === j0, 'a refused patch leaves no undo step either')
 
@@ -91,7 +96,7 @@ try {
       await page.waitForTimeout(200)
       const real = await page.evaluate(() => window.bento.patch([{ op: 'edits', id: '1/sd-title', text: 'X marks the spot' }], { outline: true }))
       ok(real.ok && real.committed && real.dryRun === undefined, 'the patch commits')
-      ok(real.replies[0].op === dry.replies[0].op, `the dry run named the same op (${real.replies[0].op})`)
+      ok(JSON.stringify(real.applied) === JSON.stringify(dry.applied) && JSON.stringify(real.skipped) === JSON.stringify(dry.skipped) && JSON.stringify(real.findings) === JSON.stringify(dry.findings), `the dry run reported the same applied, skipped and findings (${real.applied[0].op})`)
       ok(/1\/sd-title title "X marks the spot"/.test(real.outline ?? ''), 'with { outline: true } the report shows the touched slide after')
       const active = await page.evaluate(() => document.querySelector('.ed-thumb.active')?.dataset.index)
       ok(active === '4', `the editor stays on the slide it was on (active thumb ${active})`)
@@ -141,7 +146,7 @@ try {
         window.bento.undo()
         return { text, same, one, html }
       })
-      ok(fmt.text.includes('\n') && fmt.same.replies[0].unchanged && !fmt.same.committed, `the title as printed (${JSON.stringify(fmt.text)}) sent back changes nothing`)
+      ok(fmt.text.includes('\n') && fmt.same.ok && fmt.same.applied[0].unchanged && !fmt.same.committed, `the title as printed (${JSON.stringify(fmt.text)}) sent back changes nothing`)
       ok(fmt.one.committed && (fmt.html.match(/<br>/g) ?? []).length === 2 && fmt.html.includes('deck'), `changing one word keeps both line breaks (${fmt.html})`)
       const bold = await page.evaluate(() => {
         const s2 = window.bento.doc.slides[1]
@@ -220,7 +225,7 @@ try {
       const block = () => page.evaluate(() => { const o = window.bento.outline(); const a = o.indexOf('\n## 17 '); const b = o.indexOf('\n## 18 '); return o.slice(a + 1, b) })
       const cp = await page.evaluate(() => {
         const r = window.bento.patch([{ op: 'insert', slide: 17, use: 'Feature card', parentId: '17/sd-cards', texts: { 'sd-card-head': 'Fourth' } }], { outline: true })
-        const ids = (r.replies[0].ids ?? []).map((a) => a.split('/')[1])
+        const ids = (r.applied[0].ids ?? []).map((a) => a.split('/')[1])
         const s = window.bento.doc.slides[16]
         const head = s.elements.find((e) => ids.includes(e.id) && e.component?.key === 'k2')
         const row = s.elements.filter((e) => e.parentId === 'sd-cards').sort((a, b) => a.x - b.x).map((e) => e.id)
@@ -294,7 +299,7 @@ try {
       ok(!bind.layout.committed && /background=accent1/.test(lwhy) && /3\/sd-title fontFamily=\$font\.display/.test(lwhy), `slide {layout} that would unbind the background and the title's font is refused by name (${lwhy.slice(0, 120)}…)`)
       ok(bind.pad.committed && JSON.stringify(bind.cards.layout.pad) === '[8,8,8,8]' && bind.cards.themeRefs['layout.gap'] === '$space.cards', 'a pad change on a frame with a bound gap applies and the gap keeps its token, after the derive pass')
       ok(bind.gap.committed && bind.cards2.layout.gap === 16 && bind.cards2.themeRefs['layout.gap'] === '$space.gap', `"layout.gap": "$space.gap" rebinds the gap (${bind.cards2.layout.gap})`)
-      ok(bind.n > 50 && !bind.back.committed && bind.back.skipped.length === 0 && bind.back.replies.every((x) => x.unchanged), `all ${bind.n} own-opacity bindings written back as stored are unchanged`)
+      ok(bind.n > 50 && !bind.back.committed && bind.back.ok && bind.back.skipped.length === 0 && bind.back.applied.length === bind.n && bind.back.applied.every((x) => x.unchanged), `all ${bind.n} own-opacity bindings written back as stored are unchanged`)
       ok(/\{color=tx2 \+4% \/a\}/.test(bind.line ?? ''), `the outline prints the mark (${(bind.line ?? '').slice(-24)})`)
       ok(bind.plain.committed && bind.after.themeRefs.color === 'tx2 +4%' && /^#/.test(bind.after.color) && (bind.plain.notes ?? []).some((x) => /opacity/.test(x)), `without " /a" the colour is the plain slot, and a note says the opacity went (${(bind.plain.notes ?? [])[0]})`)
       ok(await snap(page) === j0, 'all undone')
@@ -320,6 +325,21 @@ try {
       ok(noisy.length === 0, `bullets, double and edge spaces, a tab, CRLF, html as stored, a cell and an svg with its xmlns: ${nt.clean.length} clean writes, no note and no load (${JSON.stringify(noisy).slice(0, 200)})`)
       ok(nt.dirty.notes.some((x) => /1\/sd-title html: markup the format does not keep was removed/.test(x)) && nt.dirty.notes.some((x) => /2\/ns-art markup:/.test(x)) && nt.dirty.loads.length === 0, `markup that was removed is said, and a namespace is not a load (${JSON.stringify(nt.dirty)})`)
       ok(await snap(page) === j0 && await page.evaluate(() => window.__pwn === undefined), 'undone, and nothing ran')
+
+      console.log('\na reply is bounded, and ok means taken')
+      const big = await page.evaluate(() => {
+        const t0 = performance.now()
+        const flood = window.bento.patch(Array.from({ length: 100000 }, () => ({ op: 'edits', id: '1/nope', text: 'x' })))
+        const ms = Math.round(performance.now() - t0)
+        const five = window.bento.patch(Array.from({ length: 500 }, (_, k) => ({ op: 'set', id: `1/nope-${k}`, x: 1 })))
+        const part = window.bento.patch([{ op: 'notes', slide: 1, text: 'kept' }, { op: 'edits', id: '1/nope', text: 'x' }], { partial: true })
+        window.bento.undo()
+        return { flood, floodBytes: JSON.stringify(flood).length, ms, fiveBytes: JSON.stringify(five).length, five: { ok: five.ok, n: five.skipped.length, more: five.moreSkipped }, part: { ok: part.ok, committed: part.committed, applied: part.applied.map((x) => x.i), skipped: part.skipped.map((x) => x.i) } }
+      })
+      ok(big.flood.ok === false && big.flood.err === 'bad-patch' && big.floodBytes < 400, `100,000 ops: one line back, ${big.floodBytes} B in ${big.ms} ms (it was 20 MB)`)
+      ok(big.five.ok === false && big.five.n === 40 && big.five.more === 460 && big.fiveBytes < 16000, `500 refused ops: 40 listed, 460 counted, ${big.fiveBytes} B`)
+      ok(big.part.ok === true && big.part.committed && big.part.applied.join() === '0' && big.part.skipped.join() === '1', 'partial: ok, the op that passed in applied, the refused one in skipped')
+      ok(await snap(page) === j0, 'undone')
     }
     ok(errors.length === 0, `no page errors (${errors.slice(0, 2).join(' | ')})`)
     await ctx.close()

@@ -429,11 +429,13 @@ dismissSplash()
    * through the gate pasted JSON meets before anything changes; then ALL of
    * it applies as ONE undo step, or none of it does. Never touches docId,
    * collab or readonly; never throws. Returns `{ ok: true, committed,
-   * replies (one per op), skipped, hint?, findings (only new ones), fixed,
-   * slides, hash }` or `{ ok: false, err: 'bad-patch' | 'stale' | 'readonly'
-   * | 'failed', detail }`. Options: `base` (the hash from outline(): refused
+   * applied: [{ i, op, ids?, unchanged? }], skipped: [{ i, op, reason }],
+   * findings (only new ones), fixed, notes?, loads?, slides, hash }`, or,
+   * when nothing changed, `{ ok: false, err, detail }`: err `refused` (an op
+   * was refused: `skipped` says which and why), `bad-patch`, `stale`,
+   * `readonly` or `failed`. Options: `base` (the hash from outline(): refused
    * as stale if the deck changed since), `dryRun`, `partial` (apply what
-   * passes), `outline` (the touched slides, after).
+   * passes), `outline` (every slide that reads differently, after).
    */
   patch(ops: unknown, opts?: PatchOpts) {
     return patchStore(store, ops, opts)

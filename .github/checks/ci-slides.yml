@@ -714,5 +714,7 @@ jobs:
         # the undo history alone; the editor keeps its slide and draws the new
         # words; the real sanitizers keep img onerror, svg script and a
         # javascript: link out of the stored deck; text without a height is
-        # measured; no outline of a shared deck shows its keys; stale base.
+        # measured; no outline of a shared deck shows its keys; stale base;
+        # a component copy keeps its words and slot; own-opacity bindings
+        # round-trip; nothing is cut or coerced; a reply is bounded.
         run: node scripts/test-slides-patch-api-browser.mjs

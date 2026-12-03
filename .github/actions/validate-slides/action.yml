@@ -757,7 +757,10 @@ runs:
       # edit changes one element; one refused op and nothing changes (every op
       # answered, by index, with the reason); docId/collab/readonly never
       # move; hostile markup never reaches the document; slide numbers mean
-      # the deck as read; slot and token names bind; the stale-edit hash.
+      # the deck as read; slot and token names bind; the stale-edit hash. And
+      # the reply says what the deck holds: a copy keeps its words and slot
+      # through the derive pass, nothing is cut, coerced or unbound behind an
+      # ok, a note is only said when true, and a reply is bounded.
       shell: bento-step {0}
       run: |
         slides/node_modules/.bin/esbuild scripts/test-slides-ops.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-ops.mjs"

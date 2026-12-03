@@ -42,25 +42,43 @@
 // read as; a slide the patch added is named by its id. The object form runs
 // its content verbs first, then add, remove, move.
 //
-// ALL OR NOTHING (Google Slides' batchUpdate contract). Every op is run on a
-// copy and every result gated before anything is committed; if any op is
-// refused, nothing changes and every op still gets its reply — index-aligned,
-// each saying what it resolved to, or why it was refused and what to do
-// instead. `{ partial: true }` applies what passes (the Assistant's old
-// behaviour), and a refused op leaves nothing behind (patchDoc re-runs the
-// patch without it). New element and slide ids may be the caller's own (checked
-// unique across the deck), so later ops can name them. `{ base }` takes the
-// hash outline() printed: a deck that changed since is refused as stale.
-// Re-applying an op that is already true is a no-op (`unchanged`); re-adding
-// an id is refused by name.
+// ALL OR NOTHING (the batch-update contract). Every op is run on a copy and
+// every result gated before anything is committed; if any op is refused,
+// nothing changes. The report sorts the ops into `applied` and `skipped`,
+// each entry with its index `i` in the patch: what the op resolved to, or
+// why it was refused and what to do instead. `ok` says the patch was TAKEN
+// (every op passed; with `{ partial: true }`, at least one did): `ok: false`
+// always means nothing changed. `{ partial: true }` applies what passes (the
+// Assistant's old behaviour), and a refused op leaves nothing behind
+// (patchDoc re-runs the patch without it). New element and slide ids may be
+// the caller's own (checked unique across the deck), so later ops can name
+// them. `{ base }` takes the hash outline() printed: a deck that changed
+// since is refused as stale. Re-applying an op that is already true is a
+// no-op (`unchanged`); re-adding an id is refused by name.
+//
+// WHAT THE REPLY SAYS IS WHAT THE DECK HOLDS. Nothing is cut, coerced or
+// unbound behind an ok: a text over the limit, a list over its limit, chart
+// data that are not numbers and a value the gate would hold differently
+// (`x: "12"`) are refused with the reason; what a patch does beyond its ops
+// as written (markup the sanitizer removed, bindings a layout dropped, an
+// opacity lost) is in `notes`; the outline it returns is printed from the
+// deck as it stands after the derive pass. A reply is bounded however large
+// the patch: a patch over OPS_MAX ops is refused in one line.
 //
 // VALUES. A paint or type field may name the deck's design system instead of
 // a literal: `"$color.card"` (a token) or `"accent1"`, `"accent2 -20%"` (a
 // palette slot, colours only). The literal and the binding are written
-// together, so the value follows the token or slot from then on. A field
+// together, so the value follows the token or slot from then on. Only a key
+// that can be bound reads a name: "$9 a month" in a text is words. A field
 // that is bound already is never silently overwritten by a literal — the op
 // says `"detach": true` for that, or names a slot/token to rebind. Objects
-// merge one level (`set {fx: {step: 2}}` keeps `fx.enter`); null deletes.
+// merge one level, key by key (`set {fx: {step: 2}}` keeps `fx.enter`, and
+// `set {layout: {pad: …}}` leaves a bound `layout.gap` alone); a name inside
+// an object binds there (`{layout: {gap: "$space.gap"}}`), as does a dotted
+// key at any depth (`"fillGradient.stops.0.color": "accent2 /a"`); null
+// deletes. A trailing ` /a` is the palette's mark for a field that keeps an
+// opacity of its own: the outline prints it, and written back the opacity
+// stays; without it the colour is the slot's own and a note says so.
 //
 // TRUST. The result passes the same element and slide gate a pasted clip
 // meets (untrusted.ts), element by element: a field the gate drops is named
@@ -79,11 +97,11 @@ import { applyLayout, isWebUrl, layoutElementIds, type BentoDoc, type Slide, typ
 import { OWN_ALPHA, keepAlpha, paletteOf, paletteSignature, parseThemeRef, resolveRef, formatThemeRef } from './palette.ts'
 import { tokenName, tokenSignature, tokenValue } from './tokens.ts'
 import { adoptComponents, components, instanceOf } from './components.ts'
-import { isFrame, moveInFrame, moveIntoFrame, reflowByArray, withDescendants } from './layout.ts'
+import { frameChildren, isFrame, moveInFrame, moveIntoFrame, reflowByArray, withDescendants } from './layout.ts'
 import { sanitizeElement, sanitizeSlide, withDropReport, TOKEN_KEYS, SLIDE_TOKEN_KEYS } from './untrusted.ts'
 import { derive } from './derive.ts'
 import type { Finding, ValidateResult } from './validate.ts'
-import { CUT, ELIDED, deckHash, slideOutline, textForm } from './outline.ts'
+import { CUT, ELIDED, OUTLINE_MAX, deckHash, slideOutline, textForm } from './outline.ts'
 import { moveBlock, parentOf, unitOf } from './editor/slidesel.ts'
 
 type Obj = Record<string, unknown>
@@ -103,6 +121,10 @@ export const SERIES_MAX = 500
 export const DEFAULT_FONT_SIZE = 32
 /** introduced findings a report lists, errors first */
 export const FINDINGS_MAX = 20
+/** what a report lists of the rest: refused ops, notes and loads (the count of the others is said) */
+export const LIST_MAX = 40
+/** one op's reason, however many of its fields were refused */
+export const REASON_MAX = 600
 const SIZE_STEP = 1.25
 
 /** Fields a patch never writes: identity and type, the review thread, the
@@ -196,8 +218,9 @@ function dropRefs(h: { themeRefs?: Record<string, string> }, k: string) {
   for (const p of refsUnder(h, k)) delete h.themeRefs![p]
   if (h.themeRefs && !Object.keys(h.themeRefs).length) delete h.themeRefs
 }
+const cut = (t: string, max: number) => (t.length > max ? `${t.slice(0, max)}…` : t)
 /** a value as a reply quotes it: short, whatever was sent */
-const short = (v: unknown) => { const t = JSON.stringify(v) ?? String(v); return t.length > 60 ? `${t.slice(0, 60)}…` : t }
+const short = (v: unknown) => cut(JSON.stringify(v) ?? String(v), 60)
 /** Where two values first differ, key order aside (the gate rebuilds objects
  *  in its own): the path, what the first holds there and what the second
  *  does. null = equal. */
@@ -257,7 +280,8 @@ export function normalizeOps(input: unknown): Op[] | string {
   return out
 }
 
-/** What became of one op, index-aligned with the op list. */
+/** What became of one op, index-aligned with the op list (applyOps); a
+ *  report sorts them into `applied` and `skipped`, each with its index. */
 export interface Reply {
   /** the op, said back with the address it resolved to (`set 3/sd-title`) */
   op: string
@@ -281,6 +305,8 @@ export interface OpsOutcome {
   stacks: ExpandStats['stacks']
   /** remote addresses the patch introduced: a picture the deck will now fetch, a link it now points to */
   loads: string[]
+  /** frames an op put something in or reordered: [slide id, frame id] */
+  placed: Array<[string, string]>
 }
 
 /**
@@ -297,8 +323,10 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
   const autoHeight: ExpandStats['autoHeight'] = []
   const stacks: ExpandStats['stacks'] = []
   let i = 0
-  const name = (s: string) => { replies[i].op = s }
-  const refuse = (reason: string, at = i) => { const r = replies[at]; r.ok = false; r.reason = r.reason ? `${r.reason}; ${reason}` : reason; delete r.unchanged }
+  // a reply quotes what it was sent, and is bounded however much that was
+  const name = (s: string) => { replies[i].op = cut(s, 120) }
+  const refuse = (reason: string, at = i) => { const r = replies[at]; r.ok = false; delete r.unchanged; r.reason = cut(r.reason ? `${r.reason}; ${reason}` : reason, REASON_MAX) }
+  const placed: Array<[string, string]> = []
   const writers = new Map<object, Set<number>>()
   const wrote = (o: object) => { const s = writers.get(o) ?? new Set<number>(); s.add(i); writers.set(o, s) }
   const keyBy = new Map<object, Map<string, number>>()
@@ -372,11 +400,17 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
         inst.set(g, [...(inst.get(g) ?? []), e])
       }
       for (const els of inst.values()) {
-        // the offset most members share: one moved alone keeps its own place
-        const ds = els.filter((e) => !e.component!.over?.includes('x')).map((e) => { const m = main.get(e.component!.key)!; return [e.x - m.x, e.y - m.y] })
-        const n = (d: number[]) => ds.filter((x) => Math.abs(x[0] - d[0]) < 0.01 && Math.abs(x[1] - d[1]) < 0.01).length
+        // the offset most members share; one that stands elsewhere was
+        // moved alone and keeps its own place (x and y become its own, the
+        // rule syncComponents applies to a member moved by hand)
+        const free = els.filter((e) => !e.component!.over?.includes('x'))
+        const ds = free.map((e) => { const m = main.get(e.component!.key)!; return [e.x - m.x, e.y - m.y] })
+        const near = (a: number[], b: number[]) => Math.abs(a[0] - b[0]) < 0.01 && Math.abs(a[1] - b[1]) < 0.01
+        const n = (d: number[]) => ds.filter((x) => near(x, d)).length
         const off = ds.reduce((a, b) => (n(b) > n(a) ? b : a), ds[0])
-        if (off) for (const e of els) e.component!.off = [off[0], off[1]]
+        if (!off) continue
+        for (const e of els) e.component!.off = [off[0], off[1]]
+        free.forEach((e, k) => { if (!near(ds[k], off)) e.component!.over = [...new Set([...(e.component!.over ?? []), 'x', 'y'])].sort() })
       }
     }
   }
@@ -607,11 +641,11 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
         delete o.parentId
         if (p === null) { if (h.el.parentId) { delete h.el.parentId; delete h.el.sizing; did++ } }
         else if (str(p) && h.el.parentId === p.replace(/^[^/]+\//, '')) { /* already there */ }
-        else if (str(p) && moveIntoFrame(h.slide, [h.el.id], p.replace(/^[^/]+\//, ''), int(at) ? at : Infinity)) did++
+        else if (str(p) && moveIntoFrame(h.slide, [h.el.id], p.replace(/^[^/]+\//, ''), int(at) ? at : Infinity)) { did++; placed.push([h.slide.id, h.el.parentId!]) }
         else refuse(`parentId: ${JSON.stringify(p)} is not an unlocked auto-layout frame on slide ${num(h.slide)} that can take ${h.el.id}`)
       } else if (int(at)) {
         if (!h.el.parentId) refuse('at: the element is not in a frame (set parentId to put it in one)')
-        else if (moveInFrame(h.slide, h.el.id, at)) did++
+        else if (moveInFrame(h.slide, h.el.id, at)) { did++; placed.push([h.slide.id, h.el.parentId]) }
       }
       if (did) reoff(h.slide)
       did += writeFields(h.el, o, false, detach, h.addr)
@@ -661,6 +695,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
           for (const x of roots) { const m = comp.main[els.indexOf(x)]; if (comp.slideId === s.id && m.parentId === parent && m.sizing) x.sizing = clone(m.sizing) }
           reflowByArray(s, parent)
           reoff(s)
+          placed.push([s.id, parent])
         }
         replies[i].ids = els.map((x) => `${num(s)}/${x.id}`)
         return
@@ -684,7 +719,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       for (const k of Object.keys(fields)) wroteKey(el, k)
       s.elements.push(el)
       wrote(el)
-      if (parent) moveIntoFrame(s, [elId], parent, at)
+      if (parent) { moveIntoFrame(s, [elId], parent, at); placed.push([s.id, parent]) }
       replies[i].ids = [`${num(s)}/${elId}`]
     },
     delete(d) {
@@ -844,7 +879,6 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
 
   for (i = 0; i < list.length; i++) {
     const o = list[i]
-    if (i >= OPS_MAX) { refuse(`over the limit of ${OPS_MAX} ops in one patch; send the rest in another`); continue }
     if (o.bad) { refuse(o.bad); continue }
     try { run[o.verb](o.arg) } catch (err) { refuse(`could not apply: ${String((err as Error)?.message ?? err)}`) }
   }
@@ -914,7 +948,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
     const res = ns as unknown as Slide
     return o && JSON.stringify(o) === JSON.stringify(res) ? o : res
   })
-  return { slides: next, replies, notes, autoHeight, stacks, loads: [...loads] }
+  return { slides: next, replies, notes, autoHeight, stacks, loads: [...loads], placed }
 }
 
 /** The elements and attributes of markup, its text aside. A sanitizer that
@@ -974,24 +1008,46 @@ export interface PatchOpts {
   outline?: boolean
 }
 
+/** An op that passed, by its index in the patch. */
+export interface Applied {
+  i: number
+  /** the op, said back with the address it resolved to (`edit 3/sd-title`) */
+  op: string
+  /** addresses the op created, to name in later ops */
+  ids?: string[]
+  /** it changed nothing: the deck already read that way */
+  unchanged?: true
+}
+
+/**
+ * What a patch did. `ok: true` — the patch was TAKEN: every op passed (with
+ * `partial`, at least one did), and each op in `applied` is in the deck now
+ * (`committed`), would be (`dryRun`), or already was (`unchanged`).
+ * `ok: false, err: 'refused'` — an op was refused and NOTHING changed;
+ * `skipped` says which and why, `detail` what to do. Every op is in
+ * `applied` or in `skipped`, never both, each with its index `i` in the
+ * patch (the object form: content verbs, then add, remove, move).
+ */
 export interface PatchReport {
-  ok: true
+  ok: boolean
+  err?: 'refused'
+  detail?: string
   /** whether the document changed (one undo step) */
   committed: boolean
   dryRun?: true
-  /** one per op, in op order (the object form: content verbs, then add, remove, move) */
-  replies: Reply[]
-  /** the refused ops alone, with their index in `replies` */
+  /** the ops that passed (none when the patch was refused) */
+  applied: Applied[]
+  /** the refused ops, the first LIST_MAX of them */
   skipped: Array<Skip & { i: number }>
-  /** when ops were refused and nothing changed: what to do */
-  hint?: string
+  /** refused ops past those listed */
+  moreSkipped?: number
   /** validate() findings the patch introduced (not ones the deck already had), errors first */
   findings: Finding[]
   /** introduced findings past the first FINDINGS_MAX (validate() lists them all) */
   moreFindings?: number
   /** findings the deck had that the patch made go away */
   fixed: number
-  /** what the patch did on its own: markup cleaned, a role placed in another slot */
+  /** what the patch did beyond the ops as written: markup removed, bindings a layout dropped, an opacity lost */
   notes?: string[]
   /** remote addresses the patch introduced (a picture the deck will now fetch, a link it now points to) */
   loads?: string[]
@@ -999,7 +1055,7 @@ export interface PatchReport {
   slides: number
   /** the deck's hash as it now stands: pass it as `base` to the next patch */
   hash: string
-  /** with { outline: true }: the touched slides, after */
+  /** with { outline: true }: every slide that reads differently, after */
   outline?: string
 }
 
@@ -1025,6 +1081,8 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
     if (str(ops)) { try { ops = JSON.parse(ops) } catch (e) { return { next: null, report: { ok: false, err: 'bad-patch', detail: `the patch is not JSON (${(e as Error).message}); send a list of ops or an object of verbs`, hash: now } } } }
     const list = normalizeOps(ops)
     if (typeof list === 'string') return { next: null, report: { ok: false, err: 'bad-patch', detail: list, hash: now } }
+    // refused whole and in one line: a reply per op would be as long as the patch
+    if (list.length > OPS_MAX) return { next: null, report: { ok: false, err: 'bad-patch', detail: `a patch carries ${OPS_MAX} ops at most and this one has ${list.length}; send it in parts (the hash each reply returns is the next one's base)`, hash: now } }
     if (opts.base !== undefined && opts.base !== now) {
       return { next: null, report: { ok: false, err: 'stale', detail: `the deck changed since the outline this patch was written against (base ${String(opts.base)}, now ${now}); read outline() again and rebuild the patch`, hash: now } }
     }
@@ -1045,8 +1103,10 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
       for (const [k, x] of held) r.replies[k] = x
     }
     const refused = r.replies.filter((x) => !x.ok).length
+    // taken: every op passed, or with `partial` at least one did
+    const taken = !refused || (!!opts.partial && refused < list.length)
     const changed = r.slides.length !== doc.slides.length || r.slides.some((s, k) => s !== doc.slides[k])
-    const usable = changed && (!refused || !!opts.partial)
+    const usable = changed && taken
     const next = { ...doc, slides: r.slides } as BentoDoc
     if (usable && env.fit && (r.autoHeight.length || r.stacks.length)) env.fit(next, r)
     let findings: Finding[] = []
@@ -1057,6 +1117,12 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
     // describes. The palette and the tokens are the document's own, unmoved.
     const cand = usable ? clone(next) : doc
     if (usable) derive(cand, { palette: paletteSignature(doc), tokens: tokenSignature(doc) })
+    // an order an op asked for that the layout pass did not keep is said
+    if (usable) for (const [sid, fid] of r.placed) {
+      const order = (d: BentoDoc) => { const s = d.slides.find((x) => x.id === sid), f = s?.elements.find((e) => e.id === fid); return s && isFrame(f) ? frameChildren(s, f).map((e) => e.id).join(', ') : '' }
+      const note = `${sid}/${fid}: the layout pass orders its children ${order(cand)}, not ${order(next)} as the patch placed them`
+      if (order(cand) !== order(next) && !r.notes.includes(note)) r.notes.push(note)
+    }
     if (usable && env.validate) {
       const had = env.validate(doc).findings
       const after = env.validate(cand).findings
@@ -1069,21 +1135,30 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
       fixed = had.filter((f) => !nowKeys.has(findingKey(f))).length
     }
     const commit = usable && !opts.dryRun
-    const skipped = r.replies.map((x, k) => ({ x, k })).filter(({ x }) => !x.ok).map(({ x, k }) => ({ i: k, op: x.op, reason: x.reason ?? 'refused' }))
+    const all = r.replies.map((x, k) => ({ ...x, i: k }))
+    const skipped = all.filter((x) => !x.ok).map((x) => ({ i: x.i, op: x.op, reason: x.reason ?? 'refused' }))
+    // a list in a reply is bounded; what it leaves out is counted
+    const some = (a: string[]) => (a.length > LIST_MAX ? [...a.slice(0, LIST_MAX), `… and ${a.length - LIST_MAX} more`] : a)
     const report: PatchReport = {
-      ok: true, committed: commit, ...(opts.dryRun ? { dryRun: true as const } : {}),
-      replies: r.replies, skipped,
-      ...(refused && !opts.partial ? { hint: `nothing was changed: ${refused} of ${r.replies.length} ops were refused (see skipped). Fix them and send the whole patch again, or pass { partial: true } to apply the others.` } : {}),
+      ok: taken,
+      ...(taken ? {} : { err: 'refused' as const, detail: `nothing was changed: ${refused} of ${list.length} ops were refused (see skipped). Fix them and send the whole patch again${opts.partial ? '' : ', or pass { partial: true } to apply the others'}.` }),
+      committed: commit, ...(opts.dryRun ? { dryRun: true as const } : {}),
+      applied: taken ? all.filter((x) => x.ok).map((x) => ({ i: x.i, op: x.op, ...(x.ids ? { ids: x.ids } : {}), ...(x.unchanged ? { unchanged: true as const } : {}) })) : [],
+      skipped: skipped.slice(0, LIST_MAX), ...(skipped.length > LIST_MAX ? { moreSkipped: skipped.length - LIST_MAX } : {}),
       findings, ...(more ? { moreFindings: more } : {}), fixed,
-      ...(r.notes.length ? { notes: r.notes } : {}),
-      ...(r.loads.length && usable ? { loads: r.loads } : {}),
+      // a note or a load describes a change: a patch that changed nothing has none
+      ...(r.notes.length && usable ? { notes: some(r.notes.map((n) => cut(n, REASON_MAX))) } : {}),
+      ...(r.loads.length && usable ? { loads: some(r.loads) } : {}),
       slides: (commit ? r.slides : doc.slides).length,
       hash: commit ? deckHash(next) : now,
     }
     if (opts.outline && usable) {
       // every slide that reads differently, a copy that followed its main on another slide included
       const was = new Map(doc.slides.map((s) => [s.id, JSON.stringify(s)]))
-      report.outline = cand.slides.map((s, k) => (was.get(s.id) === JSON.stringify(s) ? '' : slideOutline(cand, k + 1))).filter(Boolean).join('\n')
+      const blocks = cand.slides.map((s, k) => (was.get(s.id) === JSON.stringify(s) ? '' : slideOutline(cand, k + 1))).filter(Boolean)
+      let size = 0
+      const fit = blocks.filter((b) => (size += b.length + 1) <= OUTLINE_MAX)
+      report.outline = [...fit, ...(fit.length < blocks.length ? [`# … ${blocks.length - fit.length} more slides changed: outline() shows them`] : [])].join('\n')
     }
     return { next: commit ? next : null, report, fit: { autoHeight: r.autoHeight, stacks: r.stacks } }
   } catch (e) {
