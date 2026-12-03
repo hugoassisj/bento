@@ -74,7 +74,7 @@ try {
       const o = await page.evaluate(() => window.bento.outline())
       const st = await page.evaluate(() => window.bento.stats())
       ok(Buffer.byteLength(o) < 15000 && o.includes('1/sd-title title'), `outline() of the starter: ${Buffer.byteLength(o)} B, addressed`)
-      ok(st.slides === 19 && st.bytes > 100000 && o.includes(`hash ${st.hash}`) && st.outlineBytes === o.length, `stats(): ${st.slides} slides, ${st.bytes} B, the outline's hash`)
+      ok(st.slides === 19 && st.bytes > 100000 && o.includes(`hash ${st.hash}`) && Object.keys(st).sort().join() === 'assets,bound,bytes,elements,fonts,hash,literal,shown,slides', `stats(): ${st.slides} slides, ${st.bytes} B, the outline's hash, and only the issue's fields (${Object.keys(st).join(', ')})`)
 
       console.log('\none patch, one undo step')
       // a fresh page has no history: undo() is the control
@@ -171,6 +171,30 @@ try {
       })
       ok(chain.a.committed && chain.b.committed && chain.b.hash !== chain.a.hash, 'a patch whose base is the previous report\'s hash applies (the hash is taken after the editor\'s derive pass)')
       ok(await snap(page) === j0, 'both undone')
+
+      console.log('\na write the layout pass would undo is refused, in the running editor')
+      // the four writes the review found: each replied ok and the editor's derive pass put the value back
+      const undoneW = await page.evaluate(() => [['3/sd-stat-2', { w: 414 }], ['1/sd-hint', { y: 480 }], ['9/sd-btn-label', { y: 10 }], ['17/sd-card-1', { x: 10 }]].map(([id, f]) => {
+        const r = window.bento.patch([{ op: 'set', id, ...f }])
+        return { id, ok: r.ok, committed: r.committed, why: r.skipped[0]?.reason ?? '' }
+      }))
+      ok(undoneW.every((x) => !x.ok && !x.committed && x.why.includes(`${x.id} `) && /lays it out at/.test(x.why)), `each is refused, naming the frame that lays it out (${undoneW.map((x) => x.why.slice(0, 70)).join(' | ')})`)
+      ok(await snap(page) === j0, 'the document is as it was')
+      await page.evaluate(() => window.bento.undo())
+      ok(await snap(page) === j0, 'and no undo step was made')
+      await page.evaluate(() => document.querySelectorAll('.ed-thumb')[2].click())
+      await page.waitForTimeout(300)
+      const statW = () => page.evaluate(() => document.querySelector('.ed-stage-scale [data-el-id="sd-stat-2"]').getBoundingClientRect().width)
+      const w0 = await statW()
+      const fixW = await page.evaluate(() => window.bento.patch([{ op: 'set', id: '3/sd-stat-2', sizing: { w: 'fixed' }, w: 414 }]))
+      await page.waitForTimeout(300)
+      const w1 = await statW()
+      const kept = await page.evaluate(() => window.bento.doc.slides[2].elements.find((e) => e.id === 'sd-stat-2').w)
+      ok(fixW.committed && kept === 414 && Math.abs(w1 / w0 - 414 / 352) < 0.01, `the advice ("sizing": {"w": "fixed"}) applies: the deck keeps w 414 and the drawn card widens ${w0.toFixed(1)} → ${w1.toFixed(1)} px`)
+      await page.evaluate(() => window.bento.undo())
+      ok(await snap(page) === j0, 'one undo restores it')
+      await page.evaluate(() => document.querySelectorAll('.ed-thumb')[0].click())
+      await page.waitForTimeout(200)
 
       console.log('\ntext measured while a font is still loading is fitted again once it lands')
       const late = await page.evaluate(async () => {

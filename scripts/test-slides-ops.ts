@@ -415,7 +415,9 @@ console.log('\npatch: stale edits, stats')
   const st = docStats(fixture(), JSON.stringify(fixture()))
   ok(st.assets[0].key === 'photo' && st.assets[0].bytes === PNG.length && st.assets.every((a, k) => k === 0 || a.bytes <= st.assets[k - 1].bytes), 'stats() lists the largest assets first')
   ok(docStats(starterDoc(), '{}').fonts.every((f) => f.builtin === true && f.bytes === 0), 'stats() marks the fonts the shell carries as builtin')
-  ok(st.slides === 19 && st.shown === 15 && st.tokens === 18 && st.components === 3 && st.bound > 0 && st.literal > 0 && st.outlineBytes < st.bytes / 5, `stats(): ${st.slides} slides, ${st.shown} shown, ${st.bound} bound / ${st.literal} literal, outline ${st.outlineBytes} B of ${st.bytes} B`)
+  ok(st.slides === 19 && st.shown === 15 && st.bound > 0 && st.literal > 0 && Object.keys(st).sort().join() === 'assets,bound,bytes,elements,fonts,literal,shown,slides', `stats() is the issue's list and nothing more: ${st.slides} slides, ${st.shown} shown, ${st.bound} bound / ${st.literal} literal (${Object.keys(st).join(', ')})`)
+  const euro = JSON.stringify({ t: '€9 · 料金' })
+  ok(docStats(starterDoc(), euro).bytes === bytes(euro) && bytes(euro) > euro.length, `stats().bytes counts UTF-8 bytes, not characters (${bytes(euro)} B for ${euro.length} chars)`)
 }
 
 console.log('\npatch: words that start with $ are words (only a bindable key reads $name)')

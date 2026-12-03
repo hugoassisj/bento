@@ -336,7 +336,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
   const wroteKey = (o: object, k: string) => { const m = keyBy.get(o) ?? new Map<string, number>(); m.set(k, i); keyBy.set(o, m) }
   const view = (): BentoDoc => ({ ...doc, slides: work }) as BentoDoc
   const counts: Record<string, number> = {}
-  const over = (verb: string, max: number) => (counts[verb] = (counts[verb] ?? 0) + 1) > max
+  const over = (verb: string, max: number) => (counts[verb] = (counts[verb] ?? 0) + 1) > max && (refuse(`over ${max} ${verb} ops in one patch; send the rest in another`), true)
 
   // ids: unique across the whole deck — a new element sharing an id with one
   // on another slide would morph with it (the morph idiom pairs by id)
@@ -347,7 +347,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
   const ownId = (want: unknown): string | null | false => {
     if (want === undefined) return null
     if (!str(want) || !NEW_ID.test(want)) { refuse(`id ${JSON.stringify(want)} is not an id: a letter, then letters, digits, . _ : - (64 at most)`); return false }
-    if (taken.has(want)) { refuse(`id ${JSON.stringify(want)} is taken in this deck; choose another, or leave id out to have one minted`); return false }
+    if (taken.has(want)) { refuse(`id ${JSON.stringify(want)} is taken; choose another, or leave id out`); return false }
     taken.add(want)
     return want
   }
@@ -449,7 +449,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
         did++
         return
       }
-      if (nameOnly) { refuse(`${path}: a dotted key binds a value inside an object to a slot or token name; write a literal through the object ({"${path.split('.')[0]}": {…}})`); return }
+      if (nameOnly) { refuse(`${path}: a dotted key binds a slot or token name; write a literal as {"${path.split('.')[0]}": {…}}`); return }
       const bound = refsUnder(holder, path)
       if (bound.length && !detach) {
         if (sameValue(cur, v)) return
@@ -465,7 +465,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       const top = k.split('.')[0]
       wroteKey(holder, top)
       if (LOCKED_FIELDS.has(top)) { refuse(`${top} cannot be changed by a patch`); continue }
-      if (str(v) && ELIDED.test(v)) { refuse(`${k}: that is the outline's placeholder for a long value; leave the field out to keep it`); continue }
+      if (str(v) && ELIDED.test(v)) { refuse(`${k}: the outline's placeholder; leave the field out to keep it`); continue }
       if (k !== top) one(k, v, true)
       else if (isObj(v) && isObj(holder[k])) { for (const [sk, sv] of Object.entries(v)) if (sk !== '__proto__') one(`${k}.${sk}`, sv) }
       else one(k, v)
@@ -509,16 +509,18 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
     return !bad.length
   }
   /** a text one op may write: over the limit it is refused whole, never cut */
-  const fits = (t: unknown, what = 'text'): boolean => !str(t) || t.length <= TEXT_EDIT_MAX || (refuse(`${what} is ${t.length} characters; one op writes ${TEXT_EDIT_MAX} at most (split it over two elements)`), false)
+  const fits = (t: unknown, what = 'text'): boolean => !str(t) || t.length <= TEXT_EDIT_MAX || (refuse(`${what} is ${t.length} characters; one op writes ${TEXT_EDIT_MAX} at most`), false)
+  /** a text the outline printed cut short (`…(+N chars)`), sent back */
+  const cutShort = (t: string, addr: string) => CUT.test(t) && (refuse(`cut short in the outline; read outline({ slide: ${addr.split('/')[0]} }) for all of it`), true)
   /** the new html for a text the outline printed: unchanged when the text is the outline's own */
   const newHtml = (o: Obj, old: string, addr: string): string | null => {
     if (str(o.html)) return fits(o.html, 'html') ? o.html : null
     if (!str(o.text)) { refuse('give text (markdown, as the outline prints it) or html'); return null }
-    if (CUT.test(o.text)) { refuse(`that text was cut short in the outline; read outline({ slide: ${addr.split('/')[0]} }) for the whole of it`); return null }
+    if (cutShort(o.text, addr)) return null
     if (!fits(o.text)) return null
     const was = textForm(old)
     if ('md' in was && was.md === o.text) return old
-    if ('html' in was) notes.push(`${addr}: its old formatting had no markdown form and was replaced; send {id, html} to keep markup`)
+    if ('html' in was) notes.push(`${addr}: its old formatting had no markdown form and was replaced; send {id, html} to keep it`)
     return toHtml(o.text)
   }
 
@@ -534,10 +536,10 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       if (h.el.type === 'text') { const html = newHtml(o, String(h.el.html ?? ''), h.addr); if (html === null) return; h.el.html = html }
       else if (h.el.type === 'code') {
         if (!str(o.text)) { refuse('a code element takes text'); return }
-        if (CUT.test(o.text)) { refuse(`that text was cut short in the outline; read outline({ slide: ${h.addr.split('/')[0]} }) for the whole of it`); return }
+        if (cutShort(o.text, h.addr)) return
         if (!fits(o.text)) return
         h.el.content = o.text
-      } else { refuse(`${h.addr} is a ${h.el.type}; edits change text and code elements (cells for a table, chart for a chart, set for anything else)`); return }
+      } else { refuse(`${h.addr} is a ${h.el.type}; edits take text and code (cells: a table, chart: a chart, set: the rest)`); return }
       if (JSON.stringify(h.el) === before) replies[i].unchanged = true
       wrote(h.el); wroteKey(h.el, h.el.type === 'code' ? 'content' : 'html')
     },
@@ -548,7 +550,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       if (!only(n, 'notes', ['slide', 'text'])) return
       const text = (n as Obj).text
       if (!str(text)) { refuse('text must be a string'); return }
-      if (CUT.test(text)) { refuse(`those notes were cut short in the outline; read outline({ slide: ${num(s)} }) for the whole of them`); return }
+      if (cutShort(text, num(s))) return
       if (!fits(text, 'notes')) return
       if (s.notes === text) { replies[i].unchanged = true; return }
       s.notes = text
@@ -580,7 +582,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       if (!only(ch, 'chart', ['id', 'series', 'categories'])) return
       if (h.el.type !== 'chart') { refuse(`${h.addr} is a ${h.el.type}, not a chart`); return }
       const src = isObj(h.el.source) ? h.el.source.tableId : undefined
-      if (src) { refuse(`the chart follows table ${String(src)} on its slide; change that table's cells instead`); return }
+      if (src) { refuse(`the chart follows table ${String(src)}; change its cells`); return }
       const before = JSON.stringify(h.el)
       const opt = isObj(h.el.option) ? h.el.option : {}
       const o = ch as Obj
@@ -596,7 +598,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
         if (nums.length > SERIES_MAX) { refuse(`a series is ${nums.length} values; one holds ${SERIES_MAX} at most`); continue }
         // a pie keeps its slice names; the numbers land by position
         if (target.type === 'pie' && Array.isArray(target.data)) {
-          if (target.data.length !== nums.length) { refuse(`the pie has ${target.data.length} slices; give ${target.data.length} numbers, in the outline's order`); continue }
+          if (target.data.length !== nums.length) { refuse(`the pie has ${target.data.length} slices: give ${target.data.length} numbers, in order`); continue }
           target.data = (target.data as unknown[]).map((d, k) => isObj(d) ? { ...d, value: nums[k] } : nums[k])
         } else target.data = [...nums]
         did++
@@ -622,7 +624,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       const o = st as Obj
       const before = JSON.stringify(h.el)
       let asked = 0
-      const guard = (k: string) => { if (refsUnder(h.el, k).length) { refuse(`${k} is bound to ${h.el.themeRefs![k]}; use set with a token name, or set with "detach": true`); return false } return true }
+      const guard = (k: string) => { if (refsUnder(h.el, k).length) { refuse(`${k} is bound to ${h.el.themeRefs![k]}; set it by token name, or with "detach": true`); return false } return true }
       if (o.size === 'bigger' || o.size === 'smaller') {
         asked++
         if (guard('fontSize')) { const cur = typeof h.el.fontSize === 'number' ? h.el.fontSize : DEFAULT_FONT_SIZE; h.el.fontSize = Math.round(o.size === 'bigger' ? cur * SIZE_STEP : cur / SIZE_STEP) }
@@ -639,7 +641,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       const h = isObj(e) ? elRef(e.id) : 'a set op is {id: "<slide>/<element id>", …fields}'
       if (typeof h === 'string') { name(said('set', e)); refuse(h); return }
       name(`set ${h.addr}`)
-      if (over('set', SET_MAX)) { refuse(`over the limit of ${SET_MAX} set ops in one patch; send the rest in another`); return }
+      if (over('set', SET_MAX)) return
       const o = { ...(e as Obj) }
       const detach = o.detach === true
       const at = o.at
@@ -653,9 +655,9 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
         if (p === null) { if (h.el.parentId) { delete h.el.parentId; delete h.el.sizing; did++ } }
         else if (str(p) && h.el.parentId === p.replace(/^[^/]+\//, '')) { /* already there */ }
         else if (str(p) && moveIntoFrame(h.slide, [h.el.id], p.replace(/^[^/]+\//, ''), int(at) ? at : Infinity)) { did++; placed.push([h.slide.id, h.el.parentId!]) }
-        else refuse(`parentId: ${JSON.stringify(p)} is not an unlocked auto-layout frame on slide ${num(h.slide)} that can take ${h.el.id}`)
+        else refuse(`parentId: ${JSON.stringify(p)} is not an unlocked auto-layout frame on slide ${num(h.slide)} that takes ${h.el.id}`)
       } else if (int(at)) {
-        if (!h.el.parentId) refuse('at: the element is not in a frame (set parentId to put it in one)')
+        if (!h.el.parentId) refuse('at: not in a frame (set parentId)')
         else if (moveInFrame(h.slide, h.el.id, at)) { did++; placed.push([h.slide.id, h.el.parentId]) }
       }
       if (did) reoff(h.slide)
@@ -668,7 +670,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       if (typeof s === 'string') { name(said('insert on', e, 'slide')); refuse(s); return }
       const o = { ...(e as Obj) }
       name(`insert on ${num(s)}`)
-      if (over('insert', INSERT_MAX)) { refuse(`over the limit of ${INSERT_MAX} inserts in one patch; send the rest in another`); return }
+      if (over('insert', INSERT_MAX)) return
       const parent = str(o.parentId) ? o.parentId.replace(/^[^/]+\//, '') : undefined
       const frame = parent !== undefined ? s.elements.find((x) => x.id === parent) : undefined
       if (parent !== undefined && !(isFrame(frame) && !frame.locked)) { refuse(`parentId: ${JSON.stringify(o.parentId)} is not an unlocked auto-layout frame on slide ${num(s)}`); return }
@@ -752,7 +754,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       let did = 0
       if (o.layout !== undefined) {
         const ly = str(o.layout) ? findLayout(o.layout, view() as unknown as Obj) : undefined
-        if (!ly) refuse(`no layout ${JSON.stringify(o.layout)}; the outline's header lists the layouts`)
+        if (!ly) refuse(`no layout ${JSON.stringify(o.layout)}; the outline's header lists them`)
         else {
           // "Apply layout" (editor.ts applyLayoutToCurrent): content matched
           // by id, then role; the layout gives frame, type and background.
@@ -773,7 +775,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
             for (const [k, r] of Object.entries(d.themeRefs ?? {})) if (to.themeRefs?.[k] !== r) lost.push(`${num(s)}/${d.id} ${k}=${r}`)
           }
           const some = (a: string[]) => `${a.slice(0, 8).join(', ')}${a.length > 8 ? ` (+${a.length - 8} more)` : ''}`
-          if (lost.length && !detach) refuse(`layout ${JSON.stringify(o.layout)} restyles the slide to the layout and would drop ${lost.length} of its bindings: ${some(lost)}. Add "detach": true to apply it all the same`)
+          if (lost.length && !detach) refuse(`layout ${JSON.stringify(o.layout)} would drop ${lost.length} bindings: ${some(lost)}; add "detach": true to apply it anyway`)
           else {
             s.elements = els
             if (rebg) { s.background = ly.background; dropRefs(s as unknown as Obj, 'background') }
@@ -807,14 +809,14 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       if (typeof anchor === 'string') { name(`add after ${String(a.after)}`); refuse(anchor); return }
       name(`add after ${anchor ? num(anchor) : 0}`)
       if (!only(a, 'add', ['after', 'from', 'layout', 'id', 'notes', 'elements', 'background', 'transition', 'hidden', 'unnumbered', 'name', ...ADD_ROLES])) return
-      if (over('add', ADD_MAX)) { refuse(`over the limit of ${ADD_MAX} new slides in one patch; send the rest in another`); return }
+      if (over('add', ADD_MAX)) return
       const id = ownId(a.id)
       if (id === false) return
       const sid = id ?? freshId('slide')
       const roleTexts = ADD_ROLES.filter((r) => str(a[r]) && (a[r] as string).trim())
       if (![...roleTexts.map((r) => fits(a[r], r)), fits(a.notes, 'notes')].every(Boolean)) return
       const given = Array.isArray(a.elements) ? (a.elements as unknown[]) : []
-      if (given.length > INSERT_MAX) { refuse(`elements: ${given.length} elements; an add takes ${INSERT_MAX} at most (insert the rest in later ops, naming the slide by its id)`); return }
+      if (given.length > INSERT_MAX) { refuse(`elements: ${given.length} elements; an add takes ${INSERT_MAX} at most (insert the rest by the slide's id)`); return }
       let slide: Slide
       if (a.from !== undefined) {
         // a duplicate (editor.ts duplicateSlide): element ids kept, so it
@@ -829,7 +831,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
         for (const r of roleTexts) {
           const bodies = slide.elements.filter((x) => x.role === 'body')
           const t = (r === 'left' ? bodies[0] : r === 'right' ? bodies[1] : slide.elements.find((x) => x.role === r)) as El | undefined
-          if (!t || t.type !== 'text') { refuse(`${r}: slide ${num(src)} has no text with role ${r === 'left' || r === 'right' ? 'body' : r}; its roles are ${[...new Set(slide.elements.map((x) => x.role).filter(Boolean))].join(', ') || 'none'} (or edit its texts by id in a later op)`); continue }
+          if (!t || t.type !== 'text') { refuse(`${r}: slide ${num(src)} has no text with role ${r === 'left' || r === 'right' ? 'body' : r}; its roles are ${[...new Set(slide.elements.map((x) => x.role).filter(Boolean))].join(', ') || 'none'}`); continue }
           t.html = toHtml(a[r] as string)
         }
       } else {
@@ -843,7 +845,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
           raw.push(el)
         }
         const layout = str(a.layout) ? a.layout : roleTexts.length ? ADD_LAYOUT_DEFAULT : undefined
-        if (layout && !findLayout(layout, view() as unknown as Obj)) { refuse(`no layout ${JSON.stringify(layout)}; the outline's header lists the layouts (or use from: <slide> to duplicate one of this deck's slides)`); taken.delete(sid); return }
+        if (layout && !findLayout(layout, view() as unknown as Obj)) { refuse(`no layout ${JSON.stringify(layout)}; the outline's header lists them (or add from: <slide>)`); taken.delete(sid); return }
         const { doc: x, stats } = expandDocWithStats({ compact: true, size: doc.size, theme: doc.theme, layouts: doc.layouts, slides: [{ id: sid, ...(layout ? { layout } : {}), elements: raw }] })
         slide = x.slides[0]
         for (const n of stats.notes) notes.push(`add ${sid}: ${n.reason}`)
@@ -1134,9 +1136,9 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
     const list = normalizeOps(ops)
     if (typeof list === 'string') return { next: null, report: { ok: false, err: 'bad-patch', detail: list, hash: now } }
     // refused whole and in one line: a reply per op would be as long as the patch
-    if (list.length > OPS_MAX) return { next: null, report: { ok: false, err: 'bad-patch', detail: `a patch carries ${OPS_MAX} ops at most and this one has ${list.length}; send it in parts (the hash each reply returns is the next one's base)`, hash: now } }
+    if (list.length > OPS_MAX) return { next: null, report: { ok: false, err: 'bad-patch', detail: `a patch carries ${OPS_MAX} ops at most and this one has ${list.length}; send it in parts`, hash: now } }
     if (opts.base !== undefined && opts.base !== now) {
-      return { next: null, report: { ok: false, err: 'stale', detail: `the deck changed since the outline this patch was written against (base ${String(opts.base)}, now ${now}); read outline() again and rebuild the patch`, hash: now } }
+      return { next: null, report: { ok: false, err: 'stale', detail: `the deck changed since base ${String(opts.base)} (now ${now}); read outline() again`, hash: now } }
     }
     // Run, settle, read back. A refused op must leave nothing behind, not
     // even the fields it wrote before it was refused: with `partial` the
@@ -1205,7 +1207,7 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
     const some = (a: string[]) => (a.length > LIST_MAX ? [...a.slice(0, LIST_MAX), `… and ${a.length - LIST_MAX} more`] : a)
     const report: PatchReport = {
       ok: taken,
-      ...(taken ? {} : { err: 'refused' as const, detail: `nothing was changed: ${refused} of ${list.length} ops were refused (see skipped). Fix them and send the whole patch again${opts.partial ? '' : ', or pass { partial: true } to apply the others'}.` }),
+      ...(taken ? {} : { err: 'refused' as const, detail: `nothing was changed: ${refused} of ${list.length} ops were refused (see skipped). Fix and resend${opts.partial ? '' : ', or pass { partial: true }'}.` }),
       committed: commit, ...(opts.dryRun ? { dryRun: true as const } : {}),
       applied: taken ? all.filter((x) => x.ok).map((x) => ({ i: x.i, op: x.op, ...(x.ids ? { ids: x.ids } : {}), ...(x.unchanged ? { unchanged: true as const } : {}) })) : [],
       skipped: skipped.slice(0, LIST_MAX), ...(skipped.length > LIST_MAX ? { moreSkipped: skipped.length - LIST_MAX } : {}),

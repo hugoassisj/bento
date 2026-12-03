@@ -472,29 +472,21 @@ export interface DeckStats {
   /** slides in the show (states and hidden slides left out) */
   shown: number
   elements: number
-  byType: Record<string, number>
-  /** the document JSON an agent would otherwise read (sharing keys left out) */
+  /** the document JSON an agent would otherwise read (sharing keys left out), in UTF-8 bytes */
   bytes: number
-  /** the outline of the whole deck */
-  outlineBytes: number
   /** the largest assets first (inline bytes, or an offloaded blob's size) */
   assets: Array<{ key: string; bytes: number }>
   /** embedded font faces */
   fonts: Array<{ family: string; bytes: number; builtin?: true }>
-  tokens: number
-  components: number
   /** paint and type values (fill, stroke, color, fontFamily, fontSize, radius,
    *  strokeWidth, shadow; a slide's background) bound to a slot or token */
   bound: number
   /** …and the same values written as literals */
   literal: number
-  /** slides with speaker notes */
-  notes: number
 }
 
 /** A tiny summary of the deck. Pure; `bytes` is measured on `agentJson`. */
 export function docStats(doc: BentoDoc, agentJson: string): DeckStats {
-  const byType: Record<string, number> = {}
   let elements = 0, bound = 0, literal = 0
   const count = (holder: { themeRefs?: Record<string, string> }, keys: readonly string[]) => {
     const r = holder.themeRefs ?? {}
@@ -507,7 +499,7 @@ export function docStats(doc: BentoDoc, agentJson: string): DeckStats {
   }
   for (const s of doc.slides) {
     count(s, ['background'])
-    for (const e of s.elements) { elements++; byType[e.type] = (byType[e.type] ?? 0) + 1; count(e, STYLE_KEYS) }
+    for (const e of s.elements) { elements++; count(e, STYLE_KEYS) }
   }
   const assets = new Map<string, number>()
   for (const [k, v] of Object.entries(doc.assets ?? {})) if (typeof v === 'string') assets.set(k, v.length)
@@ -517,15 +509,10 @@ export function docStats(doc: BentoDoc, agentJson: string): DeckStats {
     slides: doc.slides.length,
     shown: doc.slides.filter(inLinearFlow).length,
     elements,
-    byType,
-    bytes: agentJson.length,
-    outlineBytes: outlineDoc(doc).length,
+    bytes: new TextEncoder().encode(agentJson).length,
     assets: [...assets].map(([key, bytes]) => ({ key, bytes })).sort((a, b) => b.bytes - a.bytes).slice(0, 10),
     fonts: (doc.fonts ?? []).map((f) => /^builtin:/.test(f.asset) ? { family: f.family, bytes: 0, builtin: true as const } : { family: f.family, bytes: fontBytes(f.asset) }),
-    tokens: Object.keys(doc.theme.tokens?.set ?? {}).length,
-    components: components(doc).length,
     bound,
     literal,
-    notes: doc.slides.filter((s) => s.notes?.trim()).length,
   }
 }

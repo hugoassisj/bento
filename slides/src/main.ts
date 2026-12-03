@@ -441,8 +441,8 @@ dismissSplash()
     return patchStore(store, ops, opts)
   },
   /** A tiny summary: slide and element counts, bytes, the largest assets,
-   *  embedded fonts, tokens, components, bound vs literal paint/type
-   *  values, and the content hash patch() takes as `base`. */
+   *  embedded fonts, bound vs literal paint/type values, and the content
+   *  hash patch() takes as `base`. */
   stats() {
     return { ...docStats(store.doc, JSON.stringify(agentCopy(store.doc))), hash: deckHash(store.doc) }
   },
