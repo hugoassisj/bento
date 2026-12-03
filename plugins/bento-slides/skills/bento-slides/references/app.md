@@ -17,7 +17,8 @@ on, so a deck with `collab` keys does not join its live room.
 // loads doc.json (full or compact) when given, prints the load report and
 // validate() findings as JSON, writes one PNG per slide in the show plus
 // sheet.png (every slide on one image) to shots-dir when given, and saves the
-// deck back to its path after a load. Arguments go by kind: a .json file is
+// deck back to its path after a load. A doc.json with no "assets" key keeps
+// the deck's own (as splice.mjs does). Arguments go by kind: a .json file is
 // the document, a .html file the deck, anything else the folder for pictures.
 // Needs the playwright package. MARGIN=64 sets validate()'s side margin
 // (1280-wide units).
@@ -47,10 +48,20 @@ const { chromium } = require('playwright')
   await page.waitForFunction(() => window.bento && window.bento.loadDoc)
   const out = {}
   if (json) {
+    const doc = JSON.parse(readFileSync(json, 'utf8'))
+    // as splice.mjs does: a document with no "assets" key keeps the deck's own
+    // pictures, fonts and files (read from the file's block, not the page, so
+    // an empty app does not hand on its starter deck's)
+    if (doc && typeof doc === 'object' && !('assets' in doc)) {
+      const block = /<script[^>]*\bid="bento-doc"[^>]*>([\s\S]*?)<\/script>/.exec(readFileSync(deck, 'utf8'))
+      let old = null
+      try { old = block && block[1].trim() ? JSON.parse(block[1]) : null } catch { /* not a readable block: nothing to keep */ }
+      if (old && old.assets && typeof old.assets === 'object') { doc.assets = old.assets; out.assetsKept = Object.keys(old.assets).length }
+    }
     out.load = await page.evaluate((j) => {
       const r = window.bento.loadDoc(j)
       return r && { dropped: r.dropped, expanded: r.expanded, fitted: r.fitted, laidOut: r.laidOut }
-    }, readFileSync(json, 'utf8'))
+    }, JSON.stringify(doc))
     if (!out.load) throw new Error('not a bento/slides document: nothing was loaded')
   }
   await page.evaluate(() => document.fonts.ready)
@@ -104,7 +115,9 @@ const { chromium } = require('playwright')
 - `doc.json` is a whole document, full or compact (`"compact": true`): it
   replaces the deck's content and keeps its `docId` and `collab`, so start an
   edit from the deck's own document (`window.bento.read({ compact: true })` in
-  the page, or the block itself).
+  the page, or the block itself). Leave `assets` out of it and the deck's own
+  `assets` are put back, as `splice.mjs` does (`assetsKept` counts them);
+  write an `assets` key only to replace the whole map.
 - `load` and `findings` are the report `SKILL.md` section 3 describes, minus
   the sharing-key notice.
 - The pictures are the slides in the show, in order, without hidden and state

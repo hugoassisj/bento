@@ -418,7 +418,8 @@ jobs:
         # and a pictures folder with no document (one picture per slide, the
         # deck untouched); a compact document from the skill's own examples
         # with the arguments reordered (nothing dropped, no error, saved, and
-        # it reopens with the same findings). The network stays closed.
+        # it reopens with the same findings); the starter deck edited by a
+        # document without assets keeps its 7 assets. The network stays closed.
         run: node scripts/test-skill-scripts-browser.mjs
 
   slides-editor-browser:

@@ -13,7 +13,11 @@
 //     show plus one contact sheet, the deck left byte for byte;
 //   - a compact document built from the skill's own examples, the arguments
 //     in another order: nothing dropped, no error finding, the deck saved,
-//     and the saved deck reopens with the same findings.
+//     and the saved deck reopens with the same findings;
+//   - the starter deck with two slides added by a document that has no
+//     `assets` key (as the skill says to parse): its 7 assets are kept, as
+//     splice.mjs keeps them; a new deck written into the empty app inherits
+//     nothing from the app's own starter deck.
 //
 // drive.cjs itself aborts every http(s) request, closes every socket and turns
 // the app's offline switch on; the rig adds no network of its own.
@@ -22,7 +26,7 @@
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
 
 let checks = 0
@@ -84,6 +88,49 @@ try {
   ok(!block.includes('<'), 'the saved block escapes every <')
   const again = report(run(deck))
   ok(again && JSON.stringify(again.counts) === JSON.stringify(r2?.counts), 'the saved deck reopens with the same findings')
+
+  console.log('\nthe starter deck: a document without assets keeps the deck\'s pictures (round 2, finding 2)\n')
+  // The skill says to parse a deck without its assets map; drive.cjs must put
+  // the deck's own back when doc.json has none, exactly as splice.mjs does.
+  const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+  const browser = await chromium.launch()
+  let starterFile = '', starterDoc = null
+  try {
+    const ctx = await browser.newContext()
+    await ctx.addInitScript(() => localStorage.setItem('bento-offline', 'on'))
+    if (ctx.routeWebSocket) await ctx.routeWebSocket(/.*/, (ws) => ws.close())
+    await ctx.route(/^https?:/, (r) => r.abort())
+    const page = await ctx.newPage()
+    await page.goto(pathToFileURL(shell).href)
+    await page.waitForFunction(() => window.bento && window.bento.read)
+    starterFile = await page.evaluate(() => window.bento.serialize())
+    starterDoc = await page.evaluate(() => window.bento.read())
+  } finally { await browser.close() }
+  const starter = join(dir, 'Starter.bento.html')
+  writeFileSync(starter, starterFile)
+  const assetsIn = Object.keys(starterDoc?.assets ?? {})
+  ok(assetsIn.length === 7, `the starter deck carries 7 assets (${assetsIn.length})`)
+  const edit = JSON.parse(JSON.stringify(starterDoc))
+  delete edit.assets
+  const usesAsset = (e) => typeof e.asset === 'string' || (typeof e.src === 'string' && e.src.startsWith('asset:'))
+  const pictured = edit.slides.find((sl) => sl.elements.some(usesAsset))
+  for (const n of [1, 2]) edit.slides.push({ ...JSON.parse(JSON.stringify(pictured)), id: `added-${n}` })
+  writeFileSync(join(dir, 'starter-edit.json'), JSON.stringify(edit))
+  const kept = run(starter, 'starter-edit.json')
+  const r3 = report(kept)
+  const savedStarter = JSON.parse(/<script[^>]*\bid="bento-doc"[^>]*>([\s\S]*?)<\/script>/.exec(readFileSync(starter, 'utf8'))?.[1] || '{}')
+  const assetsOut = Object.keys(savedStarter.assets ?? {})
+  ok(kept.status === 0 && savedStarter.slides?.length === starterDoc.slides.length + 2, `two slides added and saved (${savedStarter.slides?.length})${kept.stderr ? ` (${kept.stderr.trim().slice(0, 200)})` : ''}`)
+  ok(assetsOut.length === 7 && assetsIn.every((k) => savedStarter.assets[k] === starterDoc.assets[k]), `7 assets in, 7 out, byte for byte (${assetsOut.length} out)`)
+  ok(r3?.assetsKept === 7, `the report says the deck's assets were kept (assetsKept ${r3?.assetsKept})`)
+  ok(!JSON.stringify(r3?.findings ?? []).includes('missing-asset'), 'no picture reference is left dangling (no missing-asset finding)')
+  // an empty app's block has no assets, so nothing is handed on from its starter deck
+  const fresh = join(dir, 'Fresh.bento.html')
+  copyFileSync(shell, fresh)
+  writeFileSync(join(dir, 'fresh.json'), JSON.stringify({ format: 'bento/slides', compact: true, slides: [{ id: 'one', elements: [{ type: 'text', x: 96, y: 96, w: 600, html: 'New' }] }] }))
+  const fr = report(run(fresh, 'fresh.json'))
+  const savedFresh = JSON.parse(/<script[^>]*\bid="bento-doc"[^>]*>([\s\S]*?)<\/script>/.exec(readFileSync(fresh, 'utf8'))?.[1] || '{}')
+  ok(!!fr && !('assetsKept' in fr) && Object.keys(savedFresh.assets ?? {}).length === 0, `a new deck written into the empty app carries no assets (${Object.keys(savedFresh.assets ?? {}).length})`)
 } finally {
   rmSync(dir, { recursive: true, force: true })
 }

@@ -51,7 +51,8 @@ These rules protect the user's file. They are absolute.
 - **Pictures are the last line.** A deck saved by a current shell writes its
   `assets` map (embedded pictures, fonts, files as data URIs) last, starting on
   its own line. Stop reading at the line that starts `"assets":`, or drop the
-  key when you parse; put it back unchanged when you write.
+  key when you parse; put it back unchanged when you write (`splice.mjs` and
+  `drive.cjs` do that for you when your document has no `assets` key).
 - **Never regenerate `docId`**: it is the document's identity for recovery and
   sync. A new deck omits both `docId` and `collab`; the app mints them on first
   open.

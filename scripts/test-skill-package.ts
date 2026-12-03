@@ -806,6 +806,14 @@ console.log('\ndrive.cjs details (item 5)\n')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
+console.log('\na document without assets keeps the deck\'s (round 2, finding 2)\n')
+{
+  // run end to end on the starter deck by test-skill-scripts-browser.mjs
+  ok(/if \(old\.assets\) doc\.assets = old\.assets|if \(!\('assets' in doc\) && old\.assets\) doc\.assets = old\.assets/.test(spliceJs) && /!\('assets' in doc\)/.test(driveJs) && /doc\.assets = old\.assets; out\.assetsKept/.test(driveJs), 'splice.mjs and drive.cjs both put the deck\'s assets back when the document has none')
+  ok(/Leave `assets` out of it and the deck's own `assets` are put back, as `splice\.mjs` does \(`assetsKept` counts them\)/.test(flat(app)), 'app.md says drive.cjs keeps the deck\'s assets')
+  ok(/\(`splice\.mjs` and `drive\.cjs` do that for you when your document has no `assets` key\)/.test(flat(s1)), 'SKILL.md says both scripts put them back')
+}
+
 console.log('\nmotion in the material table (item 6)\n')
 {
   const material = section(body, /^## 4\. Material to feature$/m)
