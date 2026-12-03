@@ -135,8 +135,10 @@ export function touchesGlyphs(root: HTMLElement, range: Range): boolean {
   return glyphsIn(root, range).length > 0
 }
 
-/** `caret` (and `end`, for a selection) are text offsets to put back on ⌘Z. */
-let last: { root: HTMLElement; before: string; after: string; caret: number; end?: number } | null = null
+/** `caret` (and `end`, for a selection) are text offsets to put back on ⌘Z;
+ *  `spots`, when given, the exact selection as child-index paths. */
+type Spots = { anchor: number[]; focus: number[] }
+let last: { root: HTMLElement; before: string; after: string; caret: number; end?: number; spots?: Spots | null } | null = null
 
 /**
  * Indent (+1) or outdent (−1) what `range` touches inside `root`. Returns
@@ -181,9 +183,18 @@ export function shiftList(root: HTMLElement, range: Range, dir: 1 | -1, keepCare
 
 /** Let ⌘Z take back a list step made elsewhere (Tab on a plain line or on a
  *  selection, typedlist.ts), on the same one-shot terms as an indent. With
- *  `end`, ⌘Z selects caret…end again rather than placing a caret. */
-export function rememberStep(root: HTMLElement, before: string, caret: number, end?: number) {
-  last = { root, before, after: root.innerHTML, caret, end }
+ *  `spots` ⌘Z puts that exact selection back; else, with `end`, it selects
+ *  caret…end again rather than placing a caret. */
+export function rememberStep(root: HTMLElement, before: string, caret: number, end?: number, spots?: Spots | null) {
+  last = { root, before, after: root.innerHTML, caret, end, spots }
+}
+
+/** The node a child-index path from root leads to (the path's last entry is
+ *  the offset in that node, and is not followed). */
+export function nodeAtPath(root: Node, path: number[]): Node | null {
+  let n: Node | null = root
+  for (let i = 0; i < path.length - 1 && n; i++) n = n.childNodes[path[i]] ?? null
+  return n
 }
 
 /** ⌘Z straight after an indent/outdent: put the box back. One-shot — it only
@@ -191,6 +202,14 @@ export function rememberStep(root: HTMLElement, before: string, caret: number, e
 export function undoIndent(root: HTMLElement): boolean {
   if (!last || last.root !== root || root.innerHTML !== last.after) return false
   root.innerHTML = last.before
+  const sa = last.spots && nodeAtPath(root, last.spots.anchor)
+  const sf = last.spots && nodeAtPath(root, last.spots.focus)
+  if (sa && sf && last.spots) {
+    const { anchor, focus } = last.spots
+    document.getSelection()?.setBaseAndExtent(sa, anchor[anchor.length - 1], sf, focus[focus.length - 1])
+    last = null
+    return true
+  }
   const a = last.end !== undefined ? pointAt(root, last.caret, true) : null
   const b = last.end !== undefined ? pointAt(root, last.end) : null
   if (a && b) document.getSelection()?.setBaseAndExtent(a.node, a.off, b.node, b.off)

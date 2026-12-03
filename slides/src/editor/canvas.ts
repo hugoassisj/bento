@@ -12,7 +12,7 @@ import { defaultShape, internAsset, ratioLocked, readableInk, uid, type ShapeEle
 import { estimatedFrames, fencedElements, splitFences, toggleCodeOnSelection, type FencePart, type PartFrame } from './codefence'
 import { cssColor, renderSlide, sanitizeHtml } from '../render'
 import { autoformatAtCaret, autolinkAtCaret, clearAutoformat, markdownToHtml, stripMarkerEscapes, undoAutoformat } from './markdown'
-import { enterInEmptyNested, itemToLine, lineToList, shiftLines } from './typedlist'
+import { enterInEmptyNested, itemToLine, shiftLines } from './typedlist'
 import { inList, shiftList, shiftListHtml, undoIndent } from './listindent'
 import { bulletsToLists } from './bullets'
 import { clipboardToHtml } from './paste'
@@ -2266,20 +2266,17 @@ export class SlideCanvas {
       // plain line Tab makes a first-level bullet, as typing "- " there does;
       // Shift+Tab on a first-level bullet makes it a plain line again
       // (typedlist.ts; ⌘Z straight after takes either back). With text
-      // selected, every selected line moves and the selection stays, so
-      // typing still replaces it (shiftLines). Code is not text here.
+      // selected, every selected line moves one level and the selection
+      // stays, so typing still replaces it (shiftLines). Code is not text here.
       if (ev.key === 'Tab' && !ev.metaKey && !ev.ctrlKey && !ev.altKey && model?.type !== 'code') {
         ev.preventDefault()
         this.editAutoSelected = false
         const sel = document.getSelection()
         const range = sel?.rangeCount ? sel.getRangeAt(0) : null
         if (!range) return
-        if (!range.collapsed && shiftLines(inner, ev.shiftKey ? -1 : 1)) return
-        if (inList(inner, range)) {
-          if (!shiftList(inner, range, ev.shiftKey ? -1 : 1, true) && ev.shiftKey) itemToLine(inner)
-        } else if (!ev.shiftKey) {
-          lineToList(inner)
-        }
+        const dir = ev.shiftKey ? -1 : 1
+        if (!(range.collapsed && inList(inner, range)) && shiftLines(inner, dir)) return
+        if (inList(inner, range) && !shiftList(inner, range, dir, true) && dir < 0) itemToLine(inner)
         return
       }
       // ` on a selection wraps each selected line as code (on code: unwraps);

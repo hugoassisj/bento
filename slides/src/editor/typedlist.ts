@@ -15,7 +15,7 @@
  * null and keep the glyph path in markdown.ts, which commit still converts
  * (bullets.ts), as it does pasted text and decks saved before this.
  */
-import { indentItem, offsetOf, outdentItem, pointAt, rememberStep, shiftList, touchesGlyphs, placeAt } from './listindent.ts'
+import { indentItem, nodeAtPath, offsetOf, outdentItem, placeAt, pointAt, rememberStep, shiftList, touchesGlyphs } from './listindent.ts'
 
 const BLOCK = new Set(['DIV', 'P', 'UL', 'OL', 'LI', 'H1', 'H2', 'H3', 'PRE', 'TABLE'])
 const isZw = (n: Node) => n.nodeType === Node.TEXT_NODE && /^[​]*$/.test((n as Text).data)
@@ -130,123 +130,249 @@ export function enterInEmptyNested(root: HTMLElement): boolean {
   return shiftList(root, r, -1, true)
 }
 
-/**
- * Tab on a plain line (canvas.ts): the caret's line becomes a first-level
- * bullet, exactly what typing "- " at its start makes, because that is what
- * it does: the marker is put at the line's start and converted by
- * typedListAtCaret. The caret stays where it was in the text, and ⌘Z
- * straight after takes the step back (undoIndent). A line the typed marker
- * would not convert (a heading, a table cell) is left alone.
- */
-export function lineToList(root: HTMLElement): boolean {
-  const sel = document.getSelection()
-  if (!sel?.rangeCount) return false
-  const range = sel.getRangeAt(0)
-  if (!root.contains(range.startContainer)) return false
-  const before = root.innerHTML
-  const caret = offsetOf(root, range.startContainer, range.startOffset)
-  const keep = range.startContainer instanceof Text ? { node: range.startContainer, off: range.startOffset } : null
-  // the caret as a child index of its line's host: the box, or a line <div> in it
-  let host: Node = range.startContainer
-  let at = range.startOffset
-  const index = (n: Node) => Array.prototype.indexOf.call(n.parentNode!.childNodes, n) as number
-  if (host instanceof Text) { at = index(host); host = host.parentNode! }
-  while (host !== root && !(host instanceof HTMLDivElement && host.parentNode === root)) {
-    if (host instanceof HTMLElement && BLOCK.has(host.tagName)) return false
-    at = index(host)
-    host = host.parentNode!
-  }
-  // an empty line <div> holds only the <br> that gives it height
-  if (host !== root && [...host.childNodes].every((c) => c.nodeName === 'BR' || isZw(c))) {
-    (host as HTMLElement).replaceChildren()
-    at = 0
-  }
-  let start = at
-  const kids = host.childNodes
-  while (start > 0 && kids[start - 1] && kids[start - 1].nodeName !== 'BR' && !(kids[start - 1] instanceof HTMLElement && BLOCK.has((kids[start - 1] as HTMLElement).tagName))) start--
-  const marker = document.createTextNode('-\u00a0')
-  host.insertBefore(marker, kids[start] ?? null)
-  if (!typedListAtCaret(marker, 2)) {
-    root.innerHTML = before
-    placeAt(root, caret)
-    return false
-  }
-  if (keep && keep.node.isConnected && root.contains(keep.node)) {
-    const r = document.createRange()
-    r.setStart(keep.node, Math.min(keep.off, keep.node.data.length)); r.collapse(true)
-    sel.removeAllRanges(); sel.addRange(r)
-  }
-  rememberStep(root, before, caret)
-  return true
+// ── Tab and Shift+Tab on lines (canvas.ts) ──────────────────────────────
+//
+// A line, for Tab, is what the reader sees as one line. A list item (any
+// depth) is one. Outside lists a line is a run of text between line breaks,
+// in the box itself or in a line block (<div>, <p>, a heading): a <br> ends
+// one wherever it sits, even inside bold or a coloured span (liftBreaks), and
+// a block starts and ends one. Every line the selection covers (with the
+// caret, the caret's line) moves exactly one level: Tab makes a plain line a
+// first-level item and nests an item under the one before it; Shift+Tab
+// un-nests an item and makes a first-level item a plain line. Nothing else
+// changes, the same text stays selected, and ⌘Z straight after restores the
+// box and the selection exactly (undoIndent).
+//
+// Two rules come from the list itself (listindent.ts): an item carries its
+// sub-items along, so a selected sub-item of a selected item rides with it
+// instead of moving twice; and the first item of a list has nothing to nest
+// under, so Tab leaves it where it is.
+
+/** A line block that stays around its text inside the item, so a heading
+ *  keeps its size and weight; a <div> or <p> line gives its text to the
+ *  item (a <p> inside an item would add a paragraph's margins). */
+const KEEP = new Set(['H1', 'H2', 'H3', 'PRE'])
+const isBlock = (n: Node | null): n is HTMLElement => n instanceof HTMLElement && BLOCK.has(n.tagName)
+const isList = (n: Node | null): n is HTMLElement => n instanceof HTMLElement && (n.tagName === 'UL' || n.tagName === 'OL')
+const breaksLine = (n: Node) => n.nodeName === 'BR' || isBlock(n)
+/** Shows nothing: a comment (the selection pins below) or empty / caret-spacer text. */
+const blank = (n: Node | null) => !!n && (n.nodeType === Node.COMMENT_NODE || isZw(n))
+const indexIn = (n: Node) => Array.prototype.indexOf.call(n.parentNode!.childNodes, n) as number
+
+function itemOf(root: HTMLElement, n: Node): HTMLLIElement | null {
+  const li = (n instanceof Element ? n : n.parentElement)?.closest('li')
+  return li && root.contains(li) ? (li as HTMLLIElement) : null
 }
 
-/**
- * Shift+Tab on a first-level bullet (canvas.ts): the item becomes a plain
- * line where it stood. The items after it carry on as a list of their own
- * below, and a list nested in the item follows the line. ⌘Z straight after
- * takes the step back. Anything but a top-level item is left alone.
- */
+/** The block a plain line lives in: the box itself, or a line block in it. */
+function hostOf(root: HTMLElement, n: Node): HTMLElement {
+  let h = n.parentElement
+  while (h && h !== root && !BLOCK.has(h.tagName)) h = h.parentElement
+  return h ?? root
+}
+
+/** n, or its ancestor that is a child of host. */
+function topIn(host: Node, n: Node): Node {
+  while (n.parentNode !== host) n = n.parentNode!
+  return n
+}
+
+/** An element holding nothing that shows is replaced by what it holds. */
+function dissolveIfBlank(el: HTMLElement) {
+  if ([...el.childNodes].every(blank)) el.replaceWith(...el.childNodes)
+}
+
+/** A <br> inside an inline wrapper (bold, a span, a link) still ends the
+ *  line, so the wrapper is split there: `<b>One<br>Two</b>` becomes
+ *  `<b>One</b><br><b>Two</b>`, which looks the same and lets each line move
+ *  on its own. Text nodes are moved, never remade, so a selection in them
+ *  holds. */
+function liftBreaks(root: HTMLElement, n: Node) {
+  const host = hostOf(root, n)
+  const top = topIn(host, n)
+  if (!(top instanceof HTMLElement)) return
+  for (const br of [...top.querySelectorAll('br')]) {
+    if (hostOf(root, br) !== host) continue
+    let wrap = br.parentNode as HTMLElement
+    while (wrap !== host) {
+      const up = wrap.parentNode as HTMLElement
+      const rest = wrap.cloneNode(false) as HTMLElement
+      while (br.nextSibling) rest.append(br.nextSibling)
+      wrap.after(br, rest)
+      dissolveIfBlank(rest)
+      dissolveIfBlank(wrap)
+      wrap = up
+    }
+  }
+}
+
+/** The plain line around n: its nodes in its host and the <br> that ends it. */
+function lineAt(root: HTMLElement, n: Node): { host: HTMLElement; nodes: ChildNode[]; ender: ChildNode | null } {
+  const host = hostOf(root, n)
+  const kids = host.childNodes
+  let s = indexIn(topIn(host, n))
+  let e = s + 1
+  while (s > 0 && !breaksLine(kids[s - 1])) s--
+  while (e < kids.length && !breaksLine(kids[e])) e++
+  return { host, nodes: Array.prototype.slice.call(kids, s, e), ender: kids[e]?.nodeName === 'BR' ? kids[e] : null }
+}
+
+/** The plain line around n becomes a first-level item where it stood, in a
+ *  list right above it or, failing that, right below it (bulleted or
+ *  numbered); a list of the same kind right below then carries on in it. The
+ *  lines before and after it in the same block stay in copies of that block.
+ *  Returns what must not be left empty (the item, or the heading in it). */
+function lineToItem(root: HTMLElement, n: Node): HTMLElement {
+  const { host, nodes, ender } = lineAt(root, n)
+  const li = document.createElement('li')
+  const mark = document.createComment('')
+  let keep: HTMLElement = li
+  if (host === root) {
+    host.insertBefore(mark, nodes[0])
+    li.append(...nodes)
+    ender?.remove()
+  } else {
+    const kids = [...host.childNodes]
+    const s = kids.indexOf(nodes[0])
+    const head = kids.slice(0, s)
+    const tail = kids.slice(s + nodes.length + (ender ? 1 : 0))
+    ender?.remove()
+    if (head.length) { const b = host.cloneNode(false) as HTMLElement; b.append(...head); host.before(b); dissolveIfBlank(b) }
+    if (tail.length) { const a = host.cloneNode(false) as HTMLElement; a.append(...tail); host.after(a); dissolveIfBlank(a) }
+    host.before(mark)
+    if (KEEP.has(host.tagName)) { li.append(host); keep = host } else { li.append(...host.childNodes); host.remove() }
+  }
+  const parent = mark.parentNode!
+  let prev = mark.previousSibling
+  while (prev && blank(prev)) prev = prev.previousSibling
+  let next = mark.nextSibling
+  while (next && blank(next)) next = next.nextSibling
+  if (isList(parent)) parent.insertBefore(li, mark)
+  else if (isList(prev)) {
+    prev.append(li)
+    if (isList(next) && next.tagName === prev.tagName) { prev.append(...next.childNodes); next.remove() }
+  } else if (isList(next)) next.prepend(li)
+  else { const ul = document.createElement('ul'); ul.append(li); parent.insertBefore(ul, mark) }
+  mark.remove()
+  return keep
+}
+
+/** A top-level item becomes a plain line where it stood: the items after it
+ *  carry on as a list of their own below, a list nested in it follows the
+ *  line. An item that holds one line block (a heading Tab made an item)
+ *  gives that block back as the line. Returns the line (null when the item
+ *  had no line of its own, only a nested list, which simply moves out). */
+function toLine(li: HTMLElement): HTMLElement | null {
+  const list = li.parentElement!
+  const own: Node[] = []
+  const nested: Node[] = []
+  for (const c of [...li.childNodes]) (isList(c) ? nested : own).push(c)
+  const solid = own.filter((c) => !blank(c))
+  const rest: Element[] = []
+  for (let s = li.nextElementSibling; s; s = s.nextElementSibling) rest.push(s)
+  const tail = rest.length ? document.createElement(list.tagName.toLowerCase()) : null
+  if (tail) tail.append(...rest)
+  let line: HTMLElement | null = null
+  if (!solid.length && nested.length) list.after(...own, ...nested, ...(tail ? [tail] : []))
+  else if (solid.length === 1 && isBlock(solid[0]) && !/^(UL|OL|LI)$/.test(solid[0].nodeName)) {
+    line = solid[0] as HTMLElement
+    list.after(...own, ...nested, ...(tail ? [tail] : []))
+  } else {
+    line = document.createElement('div')
+    line.append(...own)
+    list.after(line, ...nested, ...(tail ? [tail] : []))
+  }
+  li.remove()
+  if (!list.children.length) list.replaceWith(...list.childNodes)
+  return line
+}
+
+/** A line or item with nothing left in it needs a <br>, or it has no height
+ *  to hold a caret. */
+function fillEmpty(el: HTMLElement) {
+  const hollow = (c: Node) => c.nodeType === Node.COMMENT_NODE || (c.nodeType === Node.TEXT_NODE && !(c as Text).data) || isList(c)
+  if (el.isConnected && [...el.childNodes].every(hollow)) el.prepend(document.createElement('br'))
+}
+
+/** Shift+Tab on a first-level bullet with the caret (canvas.ts): the item
+ *  becomes a plain line where it stood (toLine). ⌘Z straight after takes the
+ *  step back. Anything but a top-level item is left alone. */
 export function itemToLine(root: HTMLElement): boolean {
   const sel = document.getSelection()
   if (!sel?.rangeCount) return false
   const range = sel.getRangeAt(0)
   const start = range.startContainer
-  const li = (start instanceof Element ? start : start.parentElement)?.closest('li')
+  const li = itemOf(root, start)
   const list = li?.parentElement
-  if (!li || !list || !root.contains(li) || !/^(UL|OL)$/.test(list.tagName) || root.contains(list.parentElement?.closest('li') ?? null)) return false
+  if (!li || !isList(list ?? null) || itemOf(root, list!)) return false
   const before = root.innerHTML
   const caret = offsetOf(root, start, range.startOffset)
-  const keep = start instanceof Text ? { node: start, off: range.startOffset } : null
+  const spots = spotsOf(root, before, sel)
+  const pins = [pinAt(start, range.startOffset)]
   const line = toLine(li)
-  const r = document.createRange()
-  if (keep && keep.node.isConnected && line.contains(keep.node)) r.setStart(keep.node, Math.min(keep.off, keep.node.data.length))
-  else r.setStart(line, 0)
-  r.collapse(true)
-  sel.removeAllRanges(); sel.addRange(r)
-  rememberStep(root, before, caret)
+  restore(root, pins, [caret], false)
+  if (line) fillEmpty(line)
+  rememberStep(root, before, caret, undefined, spots)
   return true
 }
 
-/** A top-level item becomes a plain line where it stood: the items after it
- *  carry on as a list of their own below, a list nested in it follows. */
-function toLine(li: HTMLElement): HTMLDivElement {
-  const list = li.parentElement!
-  const line = document.createElement('div')
-  const nested: Node[] = []
-  for (const c of [...li.childNodes]) {
-    if (c.nodeName === 'UL' || c.nodeName === 'OL') nested.push(c)
-    else line.append(c)
-  }
-  if (![...line.childNodes].some((c) => !isZw(c))) line.append(document.createElement('br'))
-  const rest: Element[] = []
-  for (let s = li.nextElementSibling; s; s = s.nextElementSibling) rest.push(s)
-  const tail = rest.length ? document.createElement(list.tagName.toLowerCase()) : null
-  if (tail) tail.append(...rest)
-  list.after(line, ...nested, ...(tail ? [tail] : []))
-  li.remove()
-  if (!list.children.length) list.remove()
-  return line
+// ── the selection across the move ──
+// A boundary in a text node is kept as that node (text nodes are moved,
+// never remade); one between nodes is pinned with an empty comment that
+// moves with its neighbours and is taken out afterwards.
+
+type Pin = { node: Node; off: number }
+
+function pinAt(node: Node, off: number): Pin {
+  if (node.nodeType === Node.TEXT_NODE) return { node, off }
+  const c = document.createComment('')
+  node.insertBefore(c, node.childNodes[off] ?? null)
+  return { node: c, off: -1 }
 }
 
-const breaksLine = (n: Node) => n.nodeName === 'BR' || (n instanceof HTMLElement && BLOCK.has(n.tagName))
-
-/** The plain line a text node sits on, as the box (or the line <div> in it)
- *  and the node its line starts with; null inside any other block. */
-function lineOf(root: HTMLElement, t: Node): { host: Node; first: Node } | null {
-  let n = t
-  while (n.parentNode !== root && !(n.parentNode instanceof HTMLDivElement && n.parentNode.parentNode === root)) {
-    n = n.parentNode!
-    if (!n || n === root || (n instanceof HTMLElement && BLOCK.has(n.tagName))) return null
-  }
-  let first = n
-  while (first.previousSibling && !breaksLine(first.previousSibling)) first = first.previousSibling
-  return { host: n.parentNode!, first }
+/** Put the selection back at the pins (in the same direction), taking the
+ *  pin comments out; a pin the move lost falls back to its text offset. */
+function restore(root: HTMLElement, pins: Pin[], offsets: number[], backward: boolean) {
+  const at = pins.map((p) => {
+    if (p.off >= 0) return root.contains(p.node) ? { node: p.node, off: Math.min(p.off, (p.node as Text).data.length) } : null
+    if (!root.contains(p.node)) return null
+    return { node: p.node.parentNode!, off: indexIn(p.node), pin: p.node }
+  })
+  // each comment pin's offset as if the other pins were already gone
+  for (const x of at) if (x && 'pin' in x) x.off -= at.filter((y) => y && 'pin' in y && y !== x && y.node === x.node && y.off < x.off).length
+  for (const p of pins) if (p.off < 0) (p.node as ChildNode).remove()
+  const pts = at.map((x, i) => x ?? pointAt(root, offsets[i], i === 0 && pins.length > 1))
+  const sel = document.getSelection()
+  const [a, b] = [pts[0], pts[pts.length - 1]]
+  if (!sel || !a || !b) { placeAt(root, offsets[0]); return }
+  if (backward) sel.setBaseAndExtent(b.node, b.off, a.node, a.off)
+  else sel.setBaseAndExtent(a.node, a.off, b.node, b.off)
 }
 
-/** A selection boundary as a point in a text node, so it survives the lines
- *  being moved into (or out of) a list: text nodes move, they are not
- *  remade. A boundary between nodes goes to the next text (a start) or the
- *  previous one (an end). */
+/** The selection as child-index paths from root, for an exact ⌘Z; null when
+ *  the box would not parse back to the same nodes (adjacent text nodes, say),
+ *  and ⌘Z then falls back to text offsets. */
+function spotsOf(root: HTMLElement, before: string, sel: Selection): { anchor: number[]; focus: number[] } | null {
+  const path = (n: Node | null, off: number): number[] | null => {
+    const out = [off]
+    for (; n && n !== root; n = n.parentNode) out.unshift(indexIn(n))
+    return n === root ? out : null
+  }
+  const anchor = path(sel.anchorNode, sel.anchorOffset)
+  const focus = path(sel.focusNode, sel.focusOffset)
+  if (!anchor || !focus) return null
+  const copy = document.createElement('div')
+  copy.innerHTML = before
+  const same = (p: number[], n: Node) => {
+    const m = nodeAtPath(copy, p)
+    return !!m && m.nodeType === n.nodeType && m.nodeName === n.nodeName && (m.textContent ?? '') === (n.textContent ?? '')
+  }
+  return same(anchor, sel.anchorNode!) && same(focus, sel.focusNode!) ? { anchor, focus } : null
+}
+
+/** A selection boundary as a point in a text node, for telling which
+ *  characters are selected. A boundary between nodes goes to the next text
+ *  (a start) or the previous one (an end). */
 function textEdge(node: Node, off: number, texts: Text[], start: boolean): { node: Text; off: number } | null {
   if (node instanceof Text && node.data.length) return { node, off }
   const p = document.createRange()
@@ -256,81 +382,134 @@ function textEdge(node: Node, off: number, texts: Text[], start: boolean): { nod
   return null
 }
 
+/** Does the item have a line of its own with something to read on it? */
+const hasOwnText = (li: HTMLElement) => [...li.childNodes].some((c) => !isList(c) && (c.textContent ?? '').replace(/​/g, '') !== '')
+
 /**
- * Tab / Shift+Tab with text selected (canvas.ts): EVERY line the selection
- * covers moves one level, and the same text stays selected, so what is typed
- * next replaces it, as it would have without the Tab. A plain line is the
- * level above a first-level bullet: Tab makes it one (what lineToList does
- * for the caret's line, joined to a list right before or after it),
- * Shift+Tab makes a first-level bullet a plain line again (itemToLine). A
- * bullet already in a list nests or un-nests (listindent.ts). Only lines with
- * a selected character count: a blank line, or one the selection merely
- * starts at the end of, stays as it is. ⌘Z straight after takes it back,
- * selection and all. False when nothing moved, and on typed bullet glyphs
- * (a table cell's), which stay with shiftList.
+ * Tab / Shift+Tab with text selected, or Tab with the caret on a plain line
+ * (canvas.ts): every line the selection covers moves one level (see the
+ * section comment above). With a selection, a line counts when one of its
+ * characters is selected, so the line a selection merely starts at the end
+ * of, or ends at the start of, stays; an empty item counts when it lies
+ * inside the selection; an empty plain line stays plain, because Tab never
+ * makes an empty bullet out of a selection. With the caret, its line moves
+ * even when empty: Tab on an empty line starts a bullet there, as typing "- "
+ * does. False when nothing moved, with the caret in a list (listindent.ts
+ * does that), and on typed bullet glyphs (shiftList).
  */
 export function shiftLines(root: HTMLElement, dir: 1 | -1): boolean {
   const sel = document.getSelection()
-  if (!sel?.rangeCount || sel.isCollapsed) return false
+  if (!sel?.rangeCount) return false
   const range = sel.getRangeAt(0)
   if (!root.contains(range.startContainer) || !root.contains(range.endContainer) || touchesGlyphs(root, range)) return false
-  const texts: Text[] = []
-  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-  for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) if (n.data.length) texts.push(n)
-  const a = textEdge(range.startContainer, range.startOffset, texts, true)
-  const b = textEdge(range.endContainer, range.endOffset, texts, false)
-  if (!a || !b) return false
-  const backward = !(sel.anchorNode === range.startContainer && sel.anchorOffset === range.startOffset)
+  const caretMode = range.collapsed
+  const plain: Node[] = []
   const items: HTMLLIElement[] = []
-  const lines: { host: Node; first: Node }[] = []
-  for (let i = texts.indexOf(a.node), end = texts.indexOf(b.node); i >= 0 && i <= end; i++) {
-    const t = texts[i]
-    const picked = t.data.slice(t === a.node ? a.off : 0, t === b.node ? b.off : t.data.length)
-    if (!picked.replace(/​/g, '')) continue
-    const li = t.parentElement?.closest('li')
-    if (li && root.contains(li)) { if (!items.includes(li)) items.push(li); continue }
-    const line = lineOf(root, t)
-    if (line && !lines.some((l) => l.first === line.first)) lines.push(line)
+  let caretPoint: { node: Node; off: number } | null = null
+  if (caretMode) {
+    if (dir < 0) return false
+    // a caret between blocks belongs to the line block beside it
+    let node: Node = range.startContainer
+    let off = range.startOffset
+    for (;;) {
+      if (node instanceof Text) break
+      const kid = node.childNodes[off]
+      const prior = node.childNodes[off - 1]
+      if (isBlock(kid ?? null) && !isList(kid)) { node = kid; off = 0 } else if (!kid && isBlock(prior ?? null) && !isList(prior)) { node = prior; off = prior.childNodes.length } else break
+    }
+    if (itemOf(root, node) || isList(node as Node)) return false
+    caretPoint = { node, off }
+  } else {
+    const texts: Text[] = []
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) if (n.data.length) texts.push(n)
+    const a = textEdge(range.startContainer, range.startOffset, texts, true)
+    const b = textEdge(range.endContainer, range.endOffset, texts, false)
+    if (a && b) {
+      for (let i = texts.indexOf(a.node), end = texts.indexOf(b.node); i >= 0 && i <= end; i++) {
+        const t = texts[i]
+        const picked = t.data.slice(t === a.node ? a.off : 0, t === b.node ? b.off : t.data.length)
+        if (!picked.replace(/​/g, '')) continue
+        const li = itemOf(root, t)
+        if (li) { if (!items.includes(li)) items.push(li) } else plain.push(t)
+      }
+    }
+    // an empty item counts when its line lies inside the selection: from its
+    // start up to (not including) the selection's end
+    const probe = document.createRange()
+    for (const li of root.querySelectorAll('li')) {
+      if (hasOwnText(li) || items.includes(li as HTMLLIElement)) continue
+      probe.setStart(range.startContainer, range.startOffset)
+      if (probe.comparePoint(li, 0) < 0) continue
+      probe.setStart(range.endContainer, range.endOffset)
+      if (probe.comparePoint(li, 0) >= 0) continue
+      items.push(li as HTMLLIElement)
+    }
+    items.sort((x, y) => (x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
   }
+  if (dir > 0 ? !caretMode && !plain.length && !items.some((li) => li.previousElementSibling?.tagName === 'LI') : !items.length) return false
+
   const before = root.innerHTML
-  const from = offsetOf(root, a.node, a.off)
-  const to = offsetOf(root, b.node, b.off)
+  const spots = spotsOf(root, before, sel)
+  const backward = !caretMode && !(sel.anchorNode === range.startContainer && sel.anchorOffset === range.startOffset)
+  const from = offsetOf(root, range.startContainer, range.startOffset)
+  const to = offsetOf(root, range.endContainer, range.endOffset)
+  // the end first, so pinning the start cannot shift it
+  const endPin = caretMode ? null : pinAt(range.endContainer, range.endOffset)
+  const startPin = caretMode ? pinAt(caretPoint!.node, caretPoint!.off) : pinAt(range.startContainer, range.startOffset)
+  const pins = endPin ? [startPin, endPin] : [startPin]
+  if (caretMode) plain.push(startPin.node)
+  const fill: HTMLElement[] = []
   let moved = false
   if (dir > 0) {
-    // lines first, top to bottom, so each joins the list the one above made
-    const made: HTMLElement[] = []
-    for (const line of lines) {
-      const marker = document.createTextNode('- ')
-      line.host.insertBefore(marker, line.first)
-      if (!typedListAtCaret(marker, 2)) { marker.remove(); continue }
-      if (line.first.parentElement) made.push(line.first.parentElement)
+    // plain lines first, top to bottom, each split out of any wrapper a <br>
+    // runs through, so each joins the list the one above it made
+    for (const n of plain) liftBreaks(root, n)
+    const firsts = new Set<Node>()
+    for (const n of plain) {
+      if (!n.isConnected || itemOf(root, n)) continue
+      const first = lineAt(root, n).nodes[0]
+      if (firsts.has(first)) continue
+      firsts.add(first)
+      fill.push(lineToItem(root, n))
       moved = true
     }
-    // a list straight after the new items carries on from them
-    for (const li of made) {
-      const list = li.parentElement
-      let next = list?.nextSibling ?? null
-      while (next && isZw(next)) next = next.nextSibling
-      if (list?.tagName === 'UL' && next instanceof HTMLUListElement) { list.append(...next.children); next.remove() }
+    // then the items that were already there go one deeper; a sub-item of
+    // one that moved has moved with it
+    const went = new Set<HTMLLIElement>()
+    for (const li of items) {
+      let up = li.parentElement?.closest('li')
+      while (up && !went.has(up as HTMLLIElement)) up = up.parentElement?.closest('li')
+      if (up && root.contains(up)) continue
+      if (indentItem(li)) { went.add(li); moved = true }
     }
-    // then the bullets that were already there go one deeper
-    for (const li of items) moved = indentItem(li) || moved
   } else {
-    // bottom to top, so a later item never becomes an earlier one's child
+    // bottom to top, so a later item never becomes an earlier one's child;
+    // a sub-item of a selected item moves out with it
     for (const li of [...items].reverse()) {
+      let up = li.parentElement?.closest('li')
+      while (up && !items.includes(up as HTMLLIElement)) up = up.parentElement?.closest('li')
+      if (up && root.contains(up)) continue
       const list = li.parentElement
-      if (!list || !/^(UL|OL)$/.test(list.tagName)) continue
-      if (root.contains(list.parentElement?.closest('li') ?? null)) moved = outdentItem(li) || moved
-      else { toLine(li); moved = true }
+      if (!isList(list)) continue
+      if (itemOf(root, list)) moved = outdentItem(li) || moved
+      else {
+        const line = toLine(li)
+        if (line) fill.push(line)
+        moved = true
+      }
     }
   }
-  if (!moved) return false
-  const p = a.node.isConnected && root.contains(a.node) ? a : pointAt(root, from, true)
-  const q = b.node.isConnected && root.contains(b.node) ? b : pointAt(root, to)
-  if (p && q) {
-    if (backward) sel.setBaseAndExtent(q.node, q.off, p.node, p.off)
-    else sel.setBaseAndExtent(p.node, p.off, q.node, q.off)
-  } else placeAt(root, from)
-  rememberStep(root, before, from, to)
+  if (!moved) {
+    root.innerHTML = before
+    const a = spots && nodeAtPath(root, spots.anchor)
+    const f = spots && nodeAtPath(root, spots.focus)
+    if (a && f) sel.setBaseAndExtent(a, spots!.anchor[spots!.anchor.length - 1], f, spots!.focus[spots!.focus.length - 1])
+    else placeAt(root, from)
+    return false
+  }
+  restore(root, pins, caretMode ? [from] : [from, to], backward)
+  for (const el of fill) fillEmpty(el)
+  rememberStep(root, before, from, caretMode ? undefined : to, spots)
   return true
 }
