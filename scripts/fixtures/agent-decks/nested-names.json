@@ -1,0 +1,42 @@
+{
+  "compact": true,
+  "title": "Names inside nested styles",
+  "theme": {
+    "background": "#101820",
+    "color": "#F5F7FA",
+    "accent": "#2F6FEB",
+    "palette": { "accent2": "#0E9F6E" },
+    "tokens": {
+      "set": {
+        "color.card": { "type": "color", "values": { "default": "#16273E" } },
+        "radius.md": { "type": "number", "values": { "default": 14 } }
+      }
+    }
+  },
+  "slides": [
+    {
+      "id": "pricing",
+      "elements": [
+        { "id": "title", "type": "text", "x": 96, "y": 56, "w": 1088, "h": 72, "html": "Pricing", "fontSize": 48, "fontWeight": 700, "align": "left" },
+        { "id": "plans", "type": "table", "x": 96, "y": 160, "w": 640, "h": 240,
+          "columns": [{ "w": 2 }, { "w": 1 }],
+          "rows": [
+            { "cells": [{ "html": "Plan" }, { "html": "Per seat" }] },
+            { "cells": [{ "html": "Team" }, { "html": "12" }] },
+            { "cells": [{ "html": "Company" }, { "html": "20" }] }
+          ],
+          "style": { "headerBg": "accent1", "headerColor": "#FFFFFF", "zebra": "$color.card", "borderColor": "tx1 -60%", "borderWidth": 1,
+                     "cellPadX": 16, "cellPadY": 11, "fontSize": 18, "color": "tx1", "radius": "$radius.md" } },
+        { "id": "glow", "type": "shape", "shape": "rect", "x": 800, "y": 160, "w": 384, "h": 240, "radius": "$radius.md",
+          "fillGradient": { "angle": 135, "stops": [{ "at": 0, "color": "accent1" }, { "at": 1, "color": "accent2" }] },
+          "shadow": { "x": 0, "y": 12, "blur": 32, "color": "accent1 -40%" } },
+        { "id": "card-bg", "type": "shape", "shape": "rect", "x": 96, "y": 440, "w": 320, "h": 200, "fill": "$color.card", "radius": "$radius.md",
+          "groupId": "card", "groupName": "Offer card", "component": { "id": "card", "key": "bg", "main": true } },
+        { "id": "card-title", "name": "title", "type": "text", "x": 120, "y": 464, "w": 272, "h": 48, "html": "Team", "fontSize": 28, "fontWeight": 700, "align": "left",
+          "groupId": "card", "component": { "id": "card", "key": "title", "main": true } },
+        { "id": "hot", "use": "Offer card", "x": 448, "y": 440, "over": { "bg": { "fill": "#CC0000" }, "title": { "html": "Company", "color": "#FFFFFF" } } },
+        { "id": "plain", "use": "Offer card", "x": 800, "y": 440 }
+      ]
+    }
+  ]
+}

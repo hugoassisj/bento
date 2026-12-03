@@ -86,6 +86,8 @@ for (const [name, doc] of decks) {
   if (name === 'starter deck') ok(canon(back) === canon(doc), 'the starter deck (editor-shaped: every default present) round-trips canonical-JSON byte-identical')
   else ok(addedKeys.every((k) => ['radius', 'fit', 'autoplay', 'loop', 'muted', 'controls', 'preset', 'rotation', 'opacity', 'fontFamily', 'codeFontFamily', 'fontWeight', 'lineHeight', 'align', 'valign', 'stroke', 'strokeWidth', 'header', 'notes', 'transition', 'background', 'style', 'color', 'fontSize'].includes(k)), `${name}: the only additions are editor insert defaults the script left out (${addedKeys.join(', ') || 'none'})`)
   ok(!(COMPACT_FLAG in (back as unknown as Obj)), `${name}: the flag does not survive expansion`)
+  const said = expandDocWithStats(c).stats.notes
+  ok(said.length === 0, `${name}: expanding its compact form reports nothing (no colour word or binding of a real deck reads as a name that failed)${said.length ? `: ${said.slice(0, 3).map((n) => `${n.path} ${n.reason}`).join(' | ')}` : ''}`)
   ok(JSON.stringify(c).length < JSON.stringify(doc).length, `${name}: the compact form is smaller`)
 }
 ok(decks.length === 3, `the starter deck and the two gallery fixtures were measured (${decks.length})`)
@@ -417,6 +419,232 @@ console.log('\nround four: the deck\'s design system (AI-08)\n')
   ok(!('color' in rc2[0]) && !rc2[0].themeRefs && rc2[1].color === '#1E2A3A', 'on a bg1 slide compactDoc strips a text colour only with its tx1 ref; an equal but unbound ink is kept')
   ok(canon(expandDoc(compactDoc(rt2))) === canon(rt2), 'and that round-trips deep-equal')
   ok(canon(expandDoc(rc)) === canon(rt), 'expandDoc(compactDoc(d)) deep-equals d around every bound default')
+}
+
+console.log('\nbindings never ship unreadable text or overwrite the author (FU-38)\n')
+{
+  type R = Obj & { themeRefs?: Record<string, string>; style?: Record<string, string> }
+  const L = (hex: string) => { const n = parseInt(hex.replace('#', '').slice(0, 6), 16); const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }; return 0.2126 * f((n >> 16) & 255) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255) }
+  const rgbHex = (c: string) => { if (c.startsWith('#')) return c; const m = c.match(/[\d.]+/g)!.map(Number); return '#' + m.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, '0')).join('') }
+  const over = (c: string, bg: string) => { // a tint composited over the slide
+    const m = c.match(/[\d.]+/g)!.map(Number); const a = c.startsWith('rgba') ? m[3] : 1; const b = parseInt(bg.slice(1), 16)
+    return '#' + [0, 1, 2].map((i) => Math.round(m[i] * a + ((b >> (16 - 8 * i)) & 255) * (1 - a)).toString(16).padStart(2, '0')).join('')
+  }
+  const cr = (a: string, b: string) => { const x = L(rgbHex(a)), y = L(rgbHex(b)); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
+  const tbl = { type: 'table', x: 0, y: 0, w: 400, h: 120, columns: [{ w: 1 }], rows: [{ cells: [{ html: 'h' }] }, { cells: [{ html: 'a' }] }, { cells: [{ html: 'b' }] }] }
+  const els = [{ type: 'text', x: 0, y: 0, w: 100, html: 'Hi' }, { type: 'code', x: 0, y: 0, w: 100, h: 50, content: 'x' }, tbl]
+  const themes: Record<string, Obj> = {
+    'background only (dark)': { background: '#0B1F33' },
+    'background only (dark) + accent': { background: '#0B1F33', accent: '#38BDF8' },
+    full: { background: '#FFFFFF', color: '#1E2A3A', accent: '#2B6CB0' },
+    dark: { background: '#101820', color: '#F5F7FA', accent: '#FF9E8A' },
+    light: { background: '#F2F0EA', color: '#0D1B2E', accent: '#FF9E8A' },
+    'mid grey': { background: '#808080' },
+    'mid grey with an unreadable text colour': { background: '#808080', color: '#1E2A3A' },
+  }
+  for (const [name, theme] of Object.entries(themes)) {
+    const d = expandDoc({ compact: true, theme, slides: [{ elements: els }] })
+    const sl = d.slides[0], [t, c, tb] = sl.elements as unknown as R[]
+    const st = tb.style!
+    const r = { text: cr(t.color as string, sl.background), code: cr(c.color as string, sl.background), 'table body': cr(st.color, sl.background), 'table zebra row': cr(st.color, over(st.zebra, sl.background)) }
+    const worst = Object.entries(r).sort((a, b) => a[1] - b[1])[0]
+    ok(worst[1] >= 4.5, `${name}: text, code and the table's body and zebra rows read at load (weakest ${worst[0]} ${worst[1].toFixed(2)}:1)`)
+  }
+  const bgOnly = expandDoc({ compact: true, theme: { background: '#0B1F33' }, slides: [] })
+  ok(bgOnly.theme.color === '#F5F7FA', `a theme with only a background gets a text colour that reads on it (${bgOnly.theme.color}, not the editor's #1E2A3A)`)
+  ok(expandDoc({ compact: true, theme: { background: '#808080' }, slides: [] }).theme.color === '#000000', 'on a mid grey neither editor ink reads, so the text colour is black (5.3:1)')
+  const badInk = expandDoc({ compact: true, theme: { background: '#808080', color: '#1E2A3A' }, slides: [{ elements: [els[0]] }] }).slides[0].elements[0] as unknown as R
+  ok(badInk.color === '#000000' && !badInk.themeRefs, 'a theme text colour that does not read on its background (4.2:1) is not followed: the readable ink stays, unbound')
+  const rtTheme = { ...newDoc(), theme: { ...newDoc().theme, background: '#0B1F33', color: '#F5F7FA' } }
+  ok(!('color' in ((compactDoc(rtTheme).theme ?? {}) as Obj)) && canon(expandDoc(compactDoc(rtTheme))) === canon(rtTheme), 'compactDoc leaves out a text colour equal to the ink expansion fills, and the round trip holds')
+  const keepDark = { ...newDoc(), theme: { ...newDoc().theme, background: '#0B1F33' } }
+  ok(((compactDoc(keepDark).theme ?? {}) as Obj).color === '#1E2A3A' && canon(expandDoc(compactDoc(keepDark))) === canon(keepDark), '…and keeps one that differs, so it round-trips too')
+
+  // the author's own nested ref is kept (review: style.color accent1 was overwritten by tx1)
+  const nr = expandDocWithStats({ compact: true, theme: { background: '#FFFFFF', color: '#1E2A3A', accent: '#C2410C', tokens: { set: { 'color.ink': { type: 'color', values: { default: '#334455' } } } } }, slides: [{ elements: [
+    { ...tbl, themeRefs: { 'style.color': 'accent1' } },
+    { ...tbl, themeRefs: { 'style.color': '$color.ink' } },
+  ] }] })
+  const [n1, n2] = nr.doc.slides[0].elements as unknown as R[]
+  ok(n1.themeRefs?.['style.color'] === 'accent1' && n1.style!.color === '#C2410C', `an author's palette ref on style.color is kept, its literal resolved (${n1.style!.color}, ${n1.themeRefs?.['style.color']})`)
+  ok(n2.themeRefs?.['style.color'] === '$color.ink' && n2.style!.color === '#334455' && !nr.stats.notes.length, 'an author\'s token ref on style.color is kept and agrees with its token (nothing to report)')
+  const live = JSON.parse(JSON.stringify(nr.doc)) as BentoDoc
+  derive(live, deriveMemory(live))
+  ok((live.slides[0].elements[0] as unknown as R).style!.color === '#C2410C' && (live.slides[0].elements[1] as unknown as R).themeRefs?.['style.color'] === '$color.ink', 'both survive the open-time derive')
+
+  // the deck's own opaque zebra: body text reads against the stripe, so it is not bound
+  const oz = expandDoc({ compact: true, theme: { background: '#FFFFFF', color: '#1E2A3A', table: { zebra: '#E8E2D0' } }, slides: [{ elements: [tbl] }] })
+  const ozt = oz.slides[0].elements[0] as unknown as R
+  ok(!ozt.themeRefs?.['style.color'] && ozt.style!.zebra === '#E8E2D0' && ozt.themeRefs?.['style.borderColor'] === 'tx1 /a', 'with the deck\'s own opaque zebra the table text is left unbound (the stripe would not follow a theme switch)')
+  oz.theme.background = '#101820'; oz.theme.color = '#F5F7FA'
+  derive(oz, deriveMemory(oz))
+  ok(cr(ozt.style!.color, ozt.style!.zebra) >= 4.5, `after a switch to dark the text still reads on that stripe (${cr(ozt.style!.color, ozt.style!.zebra).toFixed(2)}:1; 1.05:1 before)`)
+  const tz = expandDoc({ compact: true, theme: { background: '#FFFFFF', color: '#1E2A3A', table: { zebra: 'rgba(0,0,0,0.04)' } }, slides: [{ elements: [tbl] }] }).slides[0].elements[0] as unknown as R
+  ok(tz.themeRefs?.['style.color'] === 'tx1', 'a translucent theme zebra is a tint over the slide, so the text still binds')
+}
+
+console.log('\na value written in `use.over` is never undone by the main\'s binding (FU-38 review, finding 1)\n')
+{
+  type R = Obj & { themeRefs?: Record<string, string>; component?: { over?: string[]; sig?: string } }
+  const src = { compact: true, theme: { background: '#FFFFFF', color: '#1E2A3A', accent: '#2F6FEB', palette: { accent2: '#0E9F6E' } }, slides: [
+    { id: 'm', elements: [
+      { id: 'card-bg', type: 'shape', shape: 'rect', x: 100, y: 100, w: 300, h: 200, stroke: 'accent2', strokeWidth: 2, groupId: 'card', groupName: 'Offer card', component: { id: 'card', key: 'bg', main: true } },
+      { id: 'card-t', name: 'title', type: 'text', x: 120, y: 120, w: 260, h: 40, html: 'Main', groupId: 'card', component: { id: 'card', key: 'title', main: true } },
+    ] },
+    { id: 'u', elements: [
+      { id: 'lit', use: 'Offer card', x: 500, y: 300, over: { bg: { fill: '#CC0000' }, title: { color: '#FFFFFF' } } },
+      { id: 'same', use: 'Offer card', x: 500, y: 20 },
+      { id: 'named', use: 'Offer card', x: 900, y: 20, over: { bg: { fill: 'accent2', shadow: { x: 0, y: 4, blur: 8, color: 'tx1' } } } },
+      { id: 'bad', use: 'Offer card', x: 900, y: 300, over: { bg: { fill: 'accent9' }, title: { color: 'brand' } } },
+      { id: 'pair', use: 'Offer card', x: 100, y: 400, over: { bg: { themeRefs: { fill: 'accent2' } } } },
+    ] },
+  ] }
+  const before = JSON.stringify(src)
+  const { doc: d, stats } = expandDocWithStats(src)
+  ok(JSON.stringify(src) === before, 'expansion does not write into the author\'s own objects')
+  const at = (doc: BentoDoc, id: string) => doc.slides.flatMap((s) => s.elements).find((e) => e.id === id) as unknown as R
+  const state = (doc: BentoDoc) => `${at(doc, 'lit-bg').fill} ${JSON.stringify(at(doc, 'lit-bg').themeRefs)} ${at(doc, 'lit-title').color} ${JSON.stringify(at(doc, 'lit-title').themeRefs ?? null)}`
+  const want = '#CC0000 {"stroke":"accent2"} #FFFFFF null'
+  ok(state(d) === want, `a literal fill and a literal text colour in over: the copy holds them and no longer carries the main's accent1 / tx1 binding on them (${state(d)})`)
+  ok(JSON.stringify(at(d, 'lit-bg').component!.over) === '["fill","themeRefs"]' && JSON.stringify(at(d, 'lit-title').component!.over) === '["color","themeRefs"]', 'over lists the key and themeRefs, so neither follows the main')
+  ok(at(d, 'card-bg').fill === '#2F6FEB' && at(d, 'card-bg').themeRefs?.fill === 'accent1' && at(d, 'card-t').themeRefs?.color === 'tx1', 'the main keeps its own default bindings (accent1 fill, tx1 text)')
+  ok(!at(d, 'same-bg').component!.over && !at(d, 'same-title').component!.over && canon(at(d, 'same-bg').themeRefs) === canon(at(d, 'card-bg').themeRefs) && canon(at(d, 'same-title').themeRefs) === canon(at(d, 'card-t').themeRefs), 'a copy that overrides nothing has no over and the main\'s bindings, untouched')
+  const nb = at(d, 'named-bg') as R & { shadow: { color: string } }
+  ok(nb.fill === '#0E9F6E' && nb.themeRefs?.fill === 'accent2' && nb.shadow.color === '#1E2A3A' && nb.themeRefs?.['shadow.color'] === 'tx1' && nb.themeRefs?.stroke === 'accent2' && JSON.stringify(nb.component!.over) === '["fill","shadow","themeRefs"]', `a name in over binds the copy instead, top level and nested (${JSON.stringify(nb.themeRefs)})`)
+  ok(at(d, 'bad-bg').fill === '#2F6FEB' && at(d, 'bad-bg').themeRefs?.fill === 'accent1' && at(d, 'bad-title').themeRefs?.color === 'tx1' && !at(d, 'bad-bg').component!.over && !at(d, 'bad-title').component!.over
+    && /unknown palette slot `accent9`/.test(stats.notes.find((n) => n.path === '/slides/1/elements/3/over/bg/fill')?.reason ?? '') && /unknown palette slot `brand`/.test(stats.notes.find((n) => n.path === '/slides/1/elements/3/over/title/color')?.reason ?? ''), 'a name in over that does not resolve is reported; the copy keeps the main\'s value AND its binding, and overrides nothing')
+  ok(at(d, 'pair-bg').fill === '#0E9F6E' && at(d, 'pair-bg').themeRefs?.fill === 'accent2' && JSON.stringify(at(d, 'pair-bg').component!.over) === '["fill","themeRefs"]', 'a themeRefs entry in over whose property is left out is read as that name, as at the top level')
+  ok(stats.notes.length === 2, `nothing else is reported (${stats.notes.length} notes)`)
+  const sneaky = expandDoc(JSON.parse(JSON.stringify(src).replace('"over":{"bg":{"fill":"#CC0000"}', '"over":{"bg":{"__proto__":{"locked":true},"fill":"#CC0000"}')))
+  const sb = at(sneaky, 'lit-bg')
+  ok(sb.fill === '#CC0000' && sb.locked === undefined && Object.getPrototypeOf(sb) === Object.prototype, 'a `__proto__` key in over is not laid onto the copy (its prototype stays Object.prototype)')
+  const sig = mainSig(components(d)[0].main)
+  ok(d.slides[1].elements.every((e) => (e as unknown as R).component!.sig === sig), 'every copy member carries the main\'s current sig')
+  // what opening does: one derive pass with nothing remembered
+  const open = (doc: BentoDoc) => { const o = JSON.parse(JSON.stringify(doc)) as BentoDoc; const mem = deriveMemory(o); derive(o, mem); return { o, mem } }
+  const { o: live, mem } = open(d)
+  ok(state(live) === want, `after the open-time derive pass the literals are still there (${state(live)}; #2F6FEB and #1E2A3A before the fix)`)
+  ok(canon(live) === canon(d) && !derive(live, mem), 'the derive pass changes nothing in the expanded deck (overrides, sigs and bindings were already right) and is a fixed point')
+  const { o: again } = open(live)
+  ok(state(again) === want && canon(again) === canon(live), 'and after a save and reopen (serialize, parse, derive) they are still there')
+  // the design system and the main move: the copy follows on what it does not override
+  live.theme.accent = '#AA00FF'; live.theme.color = '#102030'; live.theme.palette!.accent2 = '#775500'
+  derive(live, mem)
+  ok(at(live, 'card-bg').fill === '#AA00FF' && at(live, 'same-bg').fill === '#AA00FF' && at(live, 'same-title').color === '#102030', 'a new accent and text colour reach the main and the copy that overrides nothing')
+  ok(state(live) === '#CC0000 {"stroke":"accent2"} #FFFFFF null' && at(live, 'lit-bg').stroke === '#775500', `…and the overriding copy keeps its literals while its other binding (stroke → accent2) still follows the palette (${at(live, 'lit-bg').stroke})`)
+  ok(at(live, 'named-bg').fill === '#775500' && (at(live, 'named-bg') as R & { shadow: { color: string } }).shadow.color === '#102030', 'the copy bound by name follows its own slots')
+  const mainBg = at(live, 'card-bg'), mainT = at(live, 'card-t')
+  mainBg.radius = 40; mainT.fontSize = 50; mainT.html = 'Edited main'
+  derive(live, mem)
+  ok(at(live, 'lit-bg').radius === 40 && at(live, 'lit-title').fontSize === 50 && at(live, 'lit-title').html === 'Edited main' && at(live, 'named-bg').radius === 40, 'a later edit to the main reaches every property the copy does not override')
+  ok(state(live) === '#CC0000 {"stroke":"accent2"} #FFFFFF null' && live.slides[1].elements.every((e) => (e as unknown as R).component!.sig === mainSig(components(live)[0].main)), 'the literals survive that too, and every copy carries the moved main\'s sig')
+  ok(!derive(live, mem), 'and the pass settles')
+}
+
+console.log('\na name inside a nested style is bound or reported, never stored as the colour (FU-38 review, finding 2)\n')
+{
+  type R = Obj & { themeRefs?: Record<string, string>; style?: Record<string, unknown>; shadow?: unknown; fillGradient?: { stops: Array<{ color: string }> }; fills?: Array<{ color: string; gradient?: { stops: Array<{ color: string }> } }>; strokes?: Array<{ color: string }>; textStroke?: { color: string }; rows?: Array<{ cells: Array<Obj> }>; option?: Obj }
+  const tbl = (more: Obj) => ({ type: 'table', x: 0, y: 0, w: 400, h: 120, columns: [{ w: 1 }], rows: [{ cells: [{ html: 'h' }] }, { cells: [{ html: 'a' }] }], ...more })
+  const rect = (more: Obj) => ({ type: 'shape', shape: 'rect', x: 0, y: 0, w: 100, h: 100, ...more })
+  const full = defaultTable().style as unknown as Obj
+  const theme = () => ({ background: '#101820', color: '#F5F7FA', accent: '#2F6FEB', palette: { accent2: '#0E9F6E' }, tokens: { set: {
+    'color.card': { type: 'color', values: { default: '#16273E' } },
+    'radius.md': { type: 'number', values: { default: 14 } },
+    'size.cell': { type: 'fontSize', values: { default: 22 } },
+    'font.body': { type: 'fontFamily', values: { default: "'Inter', sans-serif" } } } } })
+  const src = { compact: true, theme: theme(), slides: [{ id: 's', elements: [
+    tbl({ id: 'review', style: { headerBg: 'accent1', color: 'tx1' } }),
+    tbl({ id: 'tokens', style: { ...full, headerBg: '$color.card', headerColor: 'tx1', zebra: 'tx1 -60%', borderColor: 'accent2', radius: '$radius.md', fontSize: '$size.cell', fontFamily: '$font.body' } }),
+    rect({ id: 'shadow', shadow: { x: 0, y: 4, blur: 12, color: 'tx1' } }),
+    rect({ id: 'shadows', shadow: [{ x: 0, y: 1, blur: 2, color: 'accent1' }, { x: 0, y: 8, blur: 24, color: '$color.card' }] }),
+    rect({ id: 'grad', fillGradient: { angle: 90, stops: [{ at: 0, color: 'accent1' }, { at: 1, color: 'accent1 -30%' }] }, strokeGradient: { angle: 0, stops: [{ at: 0, color: 'tx1' }, { at: 1, color: '$color.card' }] } }),
+    rect({ id: 'stack', fills: [{ color: 'accent2' }, { color: '#000000', gradient: { angle: 45, stops: [{ at: 0, color: 'accent1' }, { at: 1, color: '#FFFFFF' }] } }], strokes: [{ color: 'tx1', width: 2 }, { color: '$color.card', width: 6 }] }),
+    { id: 'outline', type: 'text', x: 0, y: 0, w: 200, h: 40, html: 'Hollow', textStroke: { width: 2, color: 'accent1', fill: 'none' }, colorGradient: { angle: 0, stops: [{ at: 0, color: 'accent1' }, { at: 1, color: 'accent2' }] } },
+  ] }] }
+  const before = JSON.stringify(src)
+  const { doc: d, stats } = expandDocWithStats(src)
+  ok(JSON.stringify(src) === before, 'expansion does not write into the author\'s own nested objects')
+  const at = (doc: BentoDoc, id: string) => doc.slides[0].elements.find((e) => e.id === id) as unknown as R
+  const rv = at(d, 'review')
+  ok(rv.style!.headerBg === '#2F6FEB' && rv.themeRefs?.['style.headerBg'] === 'accent1' && rv.style!.color === '#F5F7FA' && rv.themeRefs?.['style.color'] === 'tx1', `the review's table: "headerBg": "accent1", "color": "tx1" inside style are the slots' literals, bound (${JSON.stringify(rv.style)} ${JSON.stringify(rv.themeRefs)}; "accent1" and "tx1" stored as the colours before)`)
+  const tk = at(d, 'tokens')
+  ok(tk.style!.headerBg === '#16273E' && tk.themeRefs?.['style.headerBg'] === '$color.card' && tk.style!.radius === 14 && tk.themeRefs?.['style.radius'] === '$radius.md' && tk.style!.fontSize === 22 && tk.themeRefs?.['style.fontSize'] === '$size.cell' && tk.style!.fontFamily === "'Inter', sans-serif" && tk.themeRefs?.['style.fontFamily'] === '$font.body', 'a $token inside style binds a colour, a radius, a font size and a font family')
+  ok(tk.style!.headerColor === '#F5F7FA' && tk.themeRefs?.['style.headerColor'] === 'tx1' && tk.style!.zebra === shiftLightness('#F5F7FA', -60) && tk.themeRefs?.['style.zebra'] === 'tx1 -60%' && tk.style!.borderColor === '#0E9F6E' && tk.themeRefs?.['style.borderColor'] === 'accent2' && tk.style!.cellPadX === full.cellPadX, 'every colour key of style takes a slot, shifted or not; the literals beside them are untouched')
+  ok((at(d, 'shadow').shadow as { color: string }).color === '#F5F7FA' && at(d, 'shadow').themeRefs?.['shadow.color'] === 'tx1', 'shadow.color binds')
+  const shadows = () => at(d, 'shadows').shadow as Array<{ color: string }>
+  const sh = shadows()
+  ok(sh[0].color === '#2F6FEB' && sh[1].color === '#16273E' && at(d, 'shadows').themeRefs?.['shadow.0.color'] === 'accent1' && at(d, 'shadows').themeRefs?.['shadow.1.color'] === '$color.card', 'each shadow of a list binds at its index')
+  const g = at(d, 'grad')
+  ok(g.fillGradient!.stops[0].color === '#2F6FEB' && g.fillGradient!.stops[1].color === shiftLightness('#2F6FEB', -30) && g.themeRefs?.['fillGradient.stops.0.color'] === 'accent1' && g.themeRefs?.['fillGradient.stops.1.color'] === 'accent1 -30%' && g.themeRefs?.['strokeGradient.stops.0.color'] === 'tx1' && g.themeRefs?.['strokeGradient.stops.1.color'] === '$color.card', 'gradient stops bind (fill and stroke gradients)')
+  const st = at(d, 'stack')
+  ok(st.fills![0].color === '#0E9F6E' && st.themeRefs?.['fills.0.color'] === 'accent2' && st.fills![1].gradient!.stops[0].color === '#2F6FEB' && st.themeRefs?.['fills.1.gradient.stops.0.color'] === 'accent1' && st.fills![1].gradient!.stops[1].color === '#FFFFFF' && st.strokes![0].color === '#F5F7FA' && st.themeRefs?.['strokes.0.color'] === 'tx1' && st.themeRefs?.['strokes.1.color'] === '$color.card', 'paint and stroke layers bind, and a layer\'s own gradient stops')
+  const ol = at(d, 'outline')
+  ok(ol.textStroke!.color === '#2F6FEB' && ol.themeRefs?.['textStroke.color'] === 'accent1' && (ol.textStroke as Obj).fill === 'none' && ol.themeRefs?.['colorGradient.stops.1.color'] === 'accent2', 'a text outline and a text gradient bind; `fill: "none"` stays the keyword')
+  ok(stats.notes.length === 0, `nothing is reported for names that resolve (${stats.notes.map((n) => `${n.path}: ${n.reason}`).join(' | ') || 'none'})`)
+  const strings = (v: unknown, out: string[] = []): string[] => { if (typeof v === 'string') out.push(v); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (k !== 'themeRefs') strings(x, out); return out }
+  const leftover = d.slides[0].elements.flatMap((e) => strings(['style', 'shadow', 'fillGradient', 'strokeGradient', 'fills', 'strokes', 'textStroke', 'colorGradient'].map((k) => (e as unknown as Obj)[k]))).filter((v) => /^\$|^(accent|tx|bg)\d/.test(v))
+  ok(leftover.length === 0, `no name is left where a colour belongs (${leftover.join(', ') || 'none'})`)
+  const mem = deriveMemory(d)
+  const snap = canon(d.slides[0].elements.map((e) => { const o = { ...(e as unknown as Obj) }; delete o.fill; delete o.fillGradient; delete o.stroke; delete o.strokeWidth; delete o.strokeGradient; return o }))
+  derive(d, mem)
+  ok(canon(d.slides[0].elements.map((e) => { const o = { ...(e as unknown as Obj) }; delete o.fill; delete o.fillGradient; delete o.stroke; delete o.strokeWidth; delete o.strokeGradient; return o })) === snap && rv.style!.headerBg === '#2F6FEB' && tk.themeRefs?.['style.headerBg'] === '$color.card' && g.fillGradient!.stops[0].color === '#2F6FEB' && Object.keys(g.themeRefs ?? {}).length === 5 && !derive(d, mem), 'the open-time derive pass keeps every literal and every nested binding (only a stack\'s single-paint mirror is written), and settles')
+  const re = JSON.parse(JSON.stringify(d)) as BentoDoc
+  derive(re, deriveMemory(re))
+  ok(canon(re) === canon(d), 'and a save and reopen (serialize, parse, derive) changes nothing')
+  ok(canon(expandDoc(compactDoc(d))) === canon(d), 'expandDoc(compactDoc(d)) still deep-equals d with nested bindings in it')
+  d.theme.accent = '#FF0066'; d.theme.color = '#FFFFFF'; d.theme.tokens!.set['color.card'].values.default = '#223344'
+  derive(d, mem)
+  ok(rv.style!.headerBg === '#FF0066' && rv.style!.color === '#FFFFFF' && tk.style!.headerBg === '#223344' && (at(d, 'shadow').shadow as { color: string }).color === '#FFFFFF' && g.fillGradient!.stops[1].color === shiftLightness('#FF0066', -30) && st.fills![1].gradient!.stops[0].color === '#FF0066' && ol.textStroke!.color === '#FF0066' && shadows()[0].color === '#FF0066' && shadows()[1].color === '#223344', 'changing the accent, the text colour and the token moves every nested colour bound to them')
+
+  // names that do not resolve, and places no binding can live
+  const bad = expandDocWithStats({ compact: true, theme: { ...theme(), table: { headerBg: 'accent1', zebra: 'brand' }, chartPalette: ['accent1', '$color.card', '#ABCDEF', 'accent9'] }, slides: [{ id: 'b', elements: [
+    tbl({ id: 'badslot', style: { ...full, headerBg: 'accent9', color: 'tx1' } }),
+    tbl({ id: 'badtok', style: { ...full, headerBg: '$color.crad', headerColor: '$radius.md', radius: '$color.card' } }),
+    rect({ id: 'badgrad', fillGradient: { angle: 90, stops: [{ at: 0, color: 'accent1' }, { at: 1, color: 'brand' }] } }),
+    rect({ id: 'badshadow', shadow: { x: 0, y: 4, blur: 12, color: 'accent 1' } }),
+    rect({ id: 'word', fill: 'primary' }),
+    rect({ id: 'hex', fill: 'FFCC00', stroke: 'DarkGrey' }),
+    rect({ id: 'css', fill: 'rebeccapurple', stroke: 'currentColor', shadow: { blur: 4, color: 'black' } }),
+    { id: 'wordtext', type: 'text', x: 0, y: 0, w: 100, h: 40, html: 'x', color: 'heading' },
+    tbl({ id: 'cells', rows: [{ cells: [{ html: 'accent1', color: 'accent1', bg: '$color.card' }] }, { cells: [{ html: '$5', color: 'accent9' }, { html: 'b', bg: 'tomato' }] }] }),
+    { id: 'chart', type: 'chart', x: 0, y: 0, w: 400, h: 300, option: { color: ['accent1', 'accent2 -20%', '#123456', 'accent9'], xAxis: { data: ['accent1', '$a'] }, series: [{ type: 'bar', name: '$ revenue', data: [1, 2], itemStyle: { color: 'tx1', borderColor: '$color.card' }, label: { color: 'inherit' } }] } },
+    { id: 'default-table', type: 'table', x: 0, y: 0, w: 400, h: 120, columns: [{ w: 1 }], rows: [{ cells: [{ html: 'h' }] }] },
+  ] }, { id: 'c', background: 'surface' }] })
+  const bd = bad.doc
+  const why = (path: string) => bad.stats.notes.find((n) => n.path === path)?.reason ?? ''
+  const b = (id: string) => at(bd, id)
+  ok(b('badslot').style!.headerBg === '#2F6FEB' && !b('badslot').themeRefs?.['style.headerBg'] && b('badslot').themeRefs?.['style.color'] === 'tx1' && /unknown palette slot `accent9`; slots: `bg1`, `tx1`/.test(why('/slides/0/elements/0/style/headerBg')), 'an unknown slot inside style is reported at its path with the slots; that key takes the deck\'s table default (theme.table\'s here) and the rest of the style stands')
+  ok(b('badtok').style!.headerBg === '#2F6FEB' && b('badtok').style!.headerColor === full.headerColor && b('badtok').style!.radius === full.radius && !b('badtok').themeRefs
+    && /unknown token `\$color\.crad`; tokens in this deck: `\$color\.card`/.test(why('/slides/0/elements/1/style/headerBg')) && /token `\$radius\.md` \(number\) cannot set `style\.headerColor`/.test(why('/slides/0/elements/1/style/headerColor')) && /token `\$color\.card` \(color\) cannot set `style\.radius`/.test(why('/slides/0/elements/1/style/radius')), 'an unknown token and a token of the wrong kind inside style are reported; the keys take their defaults')
+  ok(!('fillGradient' in b('badgrad')) && !Object.keys(b('badgrad').themeRefs ?? {}).some((k) => k.startsWith('fillGradient')) && b('badgrad').fill === '#2F6FEB' && /unknown palette slot `brand`/.test(why('/slides/0/elements/2/fillGradient/stops/1/color')) && /`fillGradient` is left out: a name inside it does not resolve/.test(why('/slides/0/elements/2/fillGradient')), 'a gradient with a name that does not resolve is left out whole (a stop has no default) and both the name and the loss are reported; the shape keeps its fill')
+  ok(!('shadow' in b('badshadow')) && /unknown palette slot `accent 1`/.test(why('/slides/0/elements/3/shadow/color')), 'the same for a shadow')
+  ok(b('word').fill === '#2F6FEB' && b('word').themeRefs?.fill === 'accent1' && /unknown palette slot `primary`; slots:/.test(why('/slides/0/elements/4/fill')), 'a bare word CSS does not know (`"fill": "primary"`) is reported and the fill takes its default (kept and painted black before)')
+  ok(b('hex').fill === '#2F6FEB' && /unknown palette slot `FFCC00`/.test(why('/slides/0/elements/5/fill')) && b('hex').stroke === 'DarkGrey', 'a hex without its # is reported too; a CSS colour word in any case or spelling (DarkGrey) is a literal')
+  ok(b('css').fill === 'rebeccapurple' && b('css').stroke === 'currentColor' && (b('css').shadow as { color: string }).color === 'black' && !b('css').themeRefs && !bad.stats.notes.some((n) => n.path.startsWith('/slides/0/elements/6')), 'CSS colour words and keywords are kept, unbound and unreported, top level and nested')
+  ok(b('wordtext').color === '#F5F7FA' && b('wordtext').themeRefs?.color === 'tx1' && /unknown palette slot `heading`/.test(why('/slides/0/elements/7/color')) && bd.slides[1].background === '#101820' && /unknown palette slot `surface`/.test(why('/slides/1/background')), 'an unknown word as a text colour or a slide background is reported and takes the bound default')
+  const cells = b('cells').rows!
+  ok(cells[0].cells[0].color === '#2F6FEB' && cells[0].cells[0].bg === '#16273E' && cells[0].cells[0].html === 'accent1' && !('color' in cells[1].cells[0]) && cells[1].cells[0].html === '$5' && cells[1].cells[1].bg === 'tomato' && !b('cells').themeRefs?.['rows.0.cells.0.color']
+    && /`accent1` is written as `#2F6FEB` and will not follow the theme: a table cell cannot be bound.*`style`/.test(why('/slides/0/elements/8/rows/0/cells/0/color')) && /`\$color\.card` is written as `#16273E`/.test(why('/slides/0/elements/8/rows/0/cells/0/bg')) && /unknown palette slot `accent9`/.test(why('/slides/0/elements/8/rows/1/cells/0/color')), 'a table cell cannot carry a binding: a name there becomes its literal and the report says so and where to bind instead; an unknown one is reported and removed; cell text is never read as a name')
+  const opt = b('chart').option as { color: string[]; xAxis: { data: string[] }; series: Array<{ name: string; itemStyle: Obj; label: Obj }> }
+  ok(canon(opt.color) === canon(['#2F6FEB', shiftLightness('#0E9F6E', -20), '#123456']) && opt.series[0].itemStyle.color === '#F5F7FA' && opt.series[0].itemStyle.borderColor === '#16273E' && opt.series[0].name === '$ revenue' && canon(opt.xAxis.data) === canon(['accent1', '$a']) && opt.series[0].label.color === 'inherit'
+    && /will not follow the theme: a chart's colours cannot be bound/.test(why('/slides/0/elements/9/option/color/0')) && /unknown palette slot `accent9`/.test(why('/slides/0/elements/9/option/color/3')), 'a chart option likewise: colours become literals (reported), an unknown slot is reported and removed, and data, names and chart keywords are left alone')
+  const th = bd.theme as unknown as { table: Obj; chartPalette: string[] }
+  ok(th.table.headerBg === '#2F6FEB' && !('zebra' in th.table) && canon(th.chartPalette) === canon(['#2F6FEB', '#16273E', '#ABCDEF']) && (b('default-table').style as Obj).headerBg === '#2F6FEB'
+    && /will not follow the theme: the theme's own values cannot be bound; a table's own `style` can/.test(why('/theme/table/headerBg')) && /unknown palette slot `brand`/.test(why('/theme/table/zebra')) && /unknown palette slot `accent9`/.test(why('/theme/chartPalette/3')), 'the theme\'s own table style and chart colours: names become literals (so a default table is drawn in them), reported')
+  ok(bad.stats.notes.length === 25, `every one of those is reported, and nothing else (${bad.stats.notes.length})`)
+  // a palette ref written beside a literal: the ref wins on open, so a disagreement is said now
+  const pair = expandDocWithStats({ compact: true, theme: theme(), slides: [{ id: 'p', elements: [
+    rect({ id: 'differs', fill: '#123456', themeRefs: { fill: 'accent1' } }),
+    rect({ id: 'agrees', fill: '#2f6feb', stroke: 'rgba(47,111,235,0.5)', themeRefs: { fill: 'accent1', stroke: 'accent1' } }),
+    tbl({ id: 'nested', style: { ...full, zebra: 'rgba(245,247,250,0.06)', color: '#ABCDEF' }, themeRefs: { 'style.zebra': 'tx1 /a', 'style.color': 'tx1' } }),
+  ] }] })
+  const pn = pair.stats.notes
+  ok(pn.length === 2 && pn[0].path === '/slides/0/elements/0/themeRefs/fill' && /`fill` \(`#123456`\) differs from palette slot `accent1`, so it becomes `#2F6FEB` on load; write `"fill": "accent1"` to bind it, or leave this entry out to keep `#123456`/.test(pn[0].reason) && pn[1].path === '/slides/0/elements/2/themeRefs/style.color', `a literal that disagrees with the palette ref beside it is reported with both ways out; a pair that agrees (any case, its own alpha) is not (${pn.map((n) => n.path).join(', ')})`)
+  const pl = JSON.parse(JSON.stringify(pair.doc)) as BentoDoc
+  derive(pl, deriveMemory(pl))
+  ok((pl.slides[0].elements[0] as unknown as R).fill === '#2F6FEB', 'which is what the open-time palette pass then does: the report is true')
+  const lo = bd.slides.flatMap((s) => s.elements).flatMap((e) => strings(['style', 'shadow', 'fillGradient', 'fill', 'stroke', 'color'].map((k) => (e as unknown as Obj)[k]))).filter((v) => /^\$|^(accent|tx|bg)\s?\d|^(primary|brand|heading|FFCC00)$/.test(v))
+  ok(lo.length === 0, `and no name that did not resolve is left where a colour belongs (${lo.join(', ') || 'none'})`)
 }
 
 console.log('\nthe numbers\n')

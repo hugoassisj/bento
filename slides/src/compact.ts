@@ -6,8 +6,7 @@
  * this follows).
  *
  * A full bento/slides element carries a dozen fields no author chose:
- * rotation 0, opacity 1, the font stack, weight 400, centre/middle, line
- * height 1.25 … An agent writing a hundred-element deck spends most of its
+ * rotation 0, opacity 1, weight 400, centre/middle, line height 1.25 … An agent writing a hundred-element deck spends most of its
  * output on that boilerplate. The compact form is the same document with
  * every field that equals what the editor would have inserted LEFT OUT, and
  * three conveniences on top:
@@ -15,8 +14,8 @@
  *   - `"compact": true` at the top level says "expand me". Without it a
  *     document is taken as full, exactly as today — so a full file that
  *     happens to lack an optional field keeps its meaning (a text box with
- *     no `fontFamily` renders in the THEME font; the expanded default is the
- *     editor's font stack, and those are not the same thing).
+ *     no `fontFamily` renders in the THEME font — and so does a compact one,
+ *     which expansion leaves without a font of its own).
  *   - `elements` may nest arrays: `[title, [cardBg, cardTitle, cardBody]]`.
  *     A factory helper that returns a group is the natural way to write a
  *     card, and flattening it here means the helper needs no spread at the
@@ -71,11 +70,23 @@
  *     literal AND the `themeRefs` entry, the pair palette.ts / tokens.ts keep,
  *     so the two cannot disagree. A `themeRefs` entry whose property is left
  *     out is read the same way. A name that does not resolve is reported (with
- *     the names that do exist) and the property takes its default.
+ *     the names that do exist) and the property takes its default; so is a
+ *     bare word CSS does not know (`"fill": "primary"`), which the gate would
+ *     keep and the browser paint black.
+ *   - The same names INSIDE a nested value, wherever the format carries a
+ *     binding (a dotted themeRefs path under a bindable property): a table's
+ *     `style` (`"style": { …, "headerBg": "accent1" }` → `style.headerBg`), a
+ *     shadow's colour, a gradient's stops, a paint or stroke layer, a text
+ *     outline; a `$token` there may also name a number (`style.radius`,
+ *     `layout.gap`). Where it cannot — a table cell, a chart's `option`, the
+ *     theme's own `table` and `chartPalette` — the name is written as its
+ *     literal and the report says it will not follow the theme.
  *   - `{ "use": "<component id or name>", x, y, over }` is a copy of a
  *     component's main: its members with `component.key`, `off` and the
  *     main's current `sig`, so it follows later edits to the main, and only
- *     the keys `over` lists overridden.
+ *     the keys `over` lists overridden. A value written in `over` takes the
+ *     main's binding on that key off the copy (a literal stays the literal
+ *     through every palette pass); a name there binds the copy instead.
  *   - `"like": "<slide id>"` starts a slide from an EARLIER one: its
  *     background, slide-level `themeRefs`, transition and recurring furniture
  *     (elements whose ids recur on other slides, role'd slots excepted).
@@ -84,10 +95,15 @@
  *     omitted `fill` is bound to `accent1`, a slide's omitted background is
  *     bound to `bg1`, and on a slide bound to bg1 (bg2) an omitted text or
  *     code colour is bound to tx1 (tx2), and so are an omitted table style's
- *     text colour, zebra and rules (as tints), so they move together. compactDoc strips such a pair only when both halves
+ *     text colour, zebra and rules (as tints), so they move together — but
+ *     only where tx1 reads on the slide (4.5:1), never over a ref the author
+ *     wrote, and never under the deck's own opaque zebra. A theme that leaves
+ *     out `color` gets the ink that reads on its background (inkOn). compactDoc strips such a pair only when both halves
  *     match, so the round-trip still holds.
  *   - A `$token` binding written beside a literal that disagrees with the
  *     token is reported: the open-time rule (tokens.ts syncTokenRefs) drops it.
+ *     So is a palette ref beside a literal that disagrees with the slot: there
+ *     the open-time palette pass writes the slot's colour over the literal.
  *
  * Every other default comes from the SAME functions model.ts's editor paths use
  * (defaultText, defaultShape, …), never a second table — a second table is
@@ -104,12 +120,12 @@
 
 import { markdownToHtml } from './editor/markdown.ts'
 import {
-  FORMAT, FORMAT_VERSION, FONT_STACK,
+  FORMAT, FORMAT_VERSION,
   defaultText, defaultShape, defaultImage, defaultChart, defaultCode, defaultTable, defaultMedia,
   readableInk, isLightBg, newDoc, builtinLayouts, applyLayout, slotTakes, textHasContent,
   type BentoDoc, type Slide, type SlideElement, type ShapeKind,
 } from './model.ts'
-import { PALETTE_SLOTS, paletteOf, parseThemeRef, resolveRef, formatThemeRef, keepAlpha, type Palette } from './palette.ts'
+import { PALETTE_SLOTS, paletteOf, parseThemeRef, resolveRef, formatThemeRef, keepAlpha, _readPath, type Palette } from './palette.ts'
 import { layoutSlide } from './layout.ts'
 import { tokenName, tokenValue, bindToken, tokenAgrees } from './tokens.ts'
 import { TOKEN_KEYS, SLIDE_TOKEN_KEYS } from './untrusted.ts'
@@ -154,7 +170,7 @@ function elementDefaults(el: Obj, slide: Obj, doc: Obj): Obj | null {
 function editorDefaults(el: Obj, slide: Obj, doc: Obj): Obj | null {
   const theme = (doc.theme ?? {}) as BentoDoc['theme']
   const bg = typeof slide.background === 'string' ? slide.background : (theme?.background ?? '#FFFFFF')
-  const ink = readableInk(bg)
+  const ink = inkOn(bg)
   switch (el.type) {
     case 'text': {
       // no fontFamily: absent follows the theme font, as in a full document
@@ -198,6 +214,38 @@ function slideDefaults(): Obj {
 }
 
 type Bound = Record<string, [unknown, string]>
+
+/** WCAG relative luminance of the first #rgb / #rrggbb in a colour string, or null. */
+function lum(c: unknown): number | null {
+  const m = typeof c === 'string' ? /#([0-9a-f]{6}|[0-9a-f]{3})(?![0-9a-f])/i.exec(c) : null
+  if (!m) return null
+  const h = m[1].length === 3 ? [...m[1]].map((x) => x + x).join('') : m[1]
+  const f = (i: number) => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }
+  return 0.2126 * f(0) + 0.7152 * f(2) + 0.0722 * f(4)
+}
+/** The contrast of two colours; null when either is not a colour we can read (a gradient without a hex, a name). */
+function contrast(a: unknown, b: unknown): number | null {
+  const x = lum(a), y = lum(b)
+  return x === null || y === null ? null : (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+}
+const READABLE = 4.5
+/** A text colour that reads (4.5:1) on `bg`: the editor's readable ink where it
+ *  does, else the editor's other ink, else black or white, whichever reads
+ *  better (a mid grey defeats both editor inks). */
+export function inkOn(bg: string): string {
+  const first = readableInk(bg)
+  const other = first === '#1E2A3A' ? '#F5F7FA' : '#1E2A3A'
+  for (const c of [first, other]) if ((contrast(c, bg) ?? READABLE) >= READABLE) return c
+  return (contrast('#000000', bg) ?? 0) >= (contrast('#FFFFFF', bg) ?? 0) ? '#000000' : '#FFFFFF'
+}
+/** Opaque enough to be the cell's background rather than a tint over the slide. */
+const opaque = (c: unknown): boolean => {
+  if (typeof c !== 'string' || /^\s*transparent\s*$/i.test(c)) return false
+  const hex = /^\s*#(?:[0-9a-f]{6}([0-9a-f]{2})|[0-9a-f]{3}([0-9a-f]))\s*$/i.exec(c)
+  if (hex) return parseInt(hex[1] ?? hex[2] + hex[2], 16) / 255 >= 0.5
+  const a = /^\s*(?:rgb|hsl)a?\(([^)]*)\)\s*$/i.exec(c)?.[1].split(/[\s,/]+/).filter(Boolean)[3]
+  return a === undefined || (a.endsWith('%') ? parseFloat(a) / 100 : parseFloat(a)) >= 0.5
+}
 const themeOf = (doc: Obj) => (isObj(doc.theme) ? doc.theme : {}) as { background?: string; accent?: string }
 
 /** Defaults that are a BINDING: the literal and the palette ref expansion
@@ -211,19 +259,25 @@ function elementBound(el: Obj, slide: Obj, doc: Obj): Bound {
   const tx = bg === 'bg1' ? 'tx1' : bg === 'bg2' ? 'tx2' : null
   if (!tx || !isObj(doc.theme)) return {}
   const ink = paletteOf(doc as unknown as BentoDoc)[tx]
+  // a theme whose text colour does not read on its own background (a hand-set
+  // palette) is not followed: the readable ink stays, unbound
+  if ((contrast(ink, slide.background) ?? READABLE) < READABLE) return {}
   if (el.type === 'text' || el.type === 'code') return { color: [ink, tx] }
   if (el.type !== 'table' || !/^#[0-9a-f]{6}$/i.test(ink)) return {}
   // A table's body cells are transparent and its zebra and rules are tints of
   // the ink, so all three are the text slot: the body text plainly, the zebra
   // and rules at the editor's own alphas (` /a`, palette.ts: the field keeps
   // its opacity). The header paints its own background and stays as it is,
-  // and so does any key the deck's theme.table sets.
+  // and so does any key the deck's theme.table sets. Body text over the
+  // deck's own OPAQUE zebra reads against that stripe, not the slide, so it
+  // is not bound either.
   const light = isLightBg(typeof slide.background === 'string' ? slide.background : '#FFFFFF')
   const tint = (a: number) => keepAlpha(`rgba(0,0,0,${a})`, ink)
   const own = (doc.theme as { table?: Record<string, unknown> }).table ?? {}
   const out: Bound = {}
   const want: Bound = { 'style.color': [ink, tx], 'style.zebra': [tint(light ? 0.05 : 0.06), `${tx} /a`], 'style.borderColor': [tint(light ? 0.14 : 0.16), `${tx} /a`] }
   for (const [k, pair] of Object.entries(want)) if (!(k.slice(6) in own)) out[k] = pair
+  if (opaque(own.zebra)) delete out['style.color']
   return out
 }
 const slideBound = (doc: Obj): Bound => ({ background: [themeOf(doc).background ?? '#FFFFFF', 'bg1'] })
@@ -276,7 +330,10 @@ export function compactDoc(full: BentoDoc): Obj {
   if (isObj(doc.theme)) {
     const base = dd.theme as Obj
     const th: Obj = {}
-    for (const [k, v] of Object.entries(doc.theme)) if (!(k in base && deepEqual(v, base[k]))) th[k] = v
+    // an omitted text colour expands to the ink that reads on the background
+    const bg = (doc.theme as Obj).background
+    const want = (k: string) => (k === 'color' && typeof bg === 'string' ? inkOn(bg) : base[k])
+    for (const [k, v] of Object.entries(doc.theme)) if (!(k in base && deepEqual(v, want(k)))) th[k] = v
     if (Object.keys(th).length) out.theme = th; else delete out.theme
   }
   out.slides = ((doc.slides ?? []) as Obj[]).map((slide) => {
@@ -493,12 +550,45 @@ function resolveOwnRefs(holder: Obj, palette: Palette): void {
 
 /** Element properties a palette slot may name: it writes a colour. */
 const SLOT_KEYS = new Set(['fill', 'stroke', 'color'])
-/** A value that is TRYING to name a slot (`accent9`, `Accent 1`, `primary -20%`):
- *  any bare word is a CSS colour to the gate, so only these read as names. */
+/** …and the keys that hold a colour INSIDE a nested value: a table's `style`,
+ *  a shadow, a gradient stop, a paint or stroke layer, a text outline, a cell. */
+const COLOR_KEY = /^(fill|stroke|bg|zebra|headerBg)$|[cC]olor$/
+/** A value that is TRYING to name a slot (`accent9`, `Accent 1`, `primary -20%`). */
 const SLOT_LIKE = /^\s*(?:accent|bg|tx|hlink|folhlink)[A-Za-z0-9 ]*(?:[+-]\s*\d{1,3}\s*%)?\s*$/i
 const SHIFTED = /^\s*[A-Za-z][A-Za-z0-9]*\s*[+-]\s*\d{1,3}\s*%\s*$/
+/** The words CSS reads as a colour (named colours with `gray` for `grey`, the
+ *  keywords, the system colours). The gate takes ANY bare word as a colour and
+ *  the browser then paints an unknown one black, so a bare word that is none
+ *  of these (`primary`, `brand`, a hex without its `#`) is a name that did not
+ *  resolve, and is reported like one. */
+const CSS_WORDS = new Set(('aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral ' +
+  'cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon ' +
+  'darkseagreen darkslateblue darkslategray darkturquoise darkviolet deeppink deepskyblue dimgray dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold ' +
+  'goldenrod gray green greenyellow honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan ' +
+  'lightgoldenrodyellow lightgray lightgreen lightpink lightsalmon lightseagreen lightskyblue lightslategray lightsteelblue lightyellow lime limegreen linen magenta maroon ' +
+  'mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose ' +
+  'moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue ' +
+  'purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray snow springgreen steelblue tan teal ' +
+  'thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen transparent currentcolor none inherit initial unset accentcolor accentcolortext activetext ' +
+  'buttonborder buttonface buttontext canvas canvastext field fieldtext graytext highlight highlighttext linktext mark marktext selecteditem selecteditemtext visitedtext').split(' '))
+const unknownWord = (v: string): boolean => /^[\w-]+$/.test(v) && !CSS_WORDS.has(v.toLowerCase().replace('grey', 'gray'))
 const nameList = (names: readonly string[]): string =>
   names.length ? names.slice(0, 12).map((n) => `\`${n}\``).join(', ') + (names.length > 12 ? ` … (${names.length} in all)` : '') : 'none'
+const clone = <T>(v: T): T => (v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v)
+type Note = (reason: string) => false
+
+/** A palette slot written as a colour: its literal and its ref. false = it
+ *  reads as a name and is none (reported); null = a plain colour, the gate's.
+ *  `words`: a bare word that CSS does not know is such a name too. */
+function slotName(v: string, doc: BentoDoc, note: Note, words = true): [string, string] | false | null {
+  const ref = parseThemeRef(v)
+  if (!ref) return SLOT_LIKE.test(v) || SHIFTED.test(v) || (words && unknownWord(v.trim())) ? note(`unknown palette slot \`${v.trim()}\`; slots: ${nameList(PALETTE_SLOTS)}, optionally with a shift like \`accent1 -20%\``) : null
+  const token = formatThemeRef({ slot: ref.slot, shift: ref.shift })
+  const literal = resolveRef(token, paletteOf(doc))
+  return literal === null ? note(`palette slot \`${ref.slot}\` is not set in this deck`) : [literal, token]
+}
+const unknownToken = (v: string, doc: BentoDoc): string =>
+  `unknown token \`${v}\`; tokens in this deck: ${nameList(Object.keys(doc.theme.tokens?.set ?? {}).map((k) => `$${k}`))}`
 
 /**
  * A name written as `holder[key]`, resolved in place: the literal goes in,
@@ -510,48 +600,138 @@ function bindName(holder: Obj, key: string, doc: BentoDoc, path: string, stats: 
   const v = holder[key]
   if (typeof v !== 'string') return null
   const slide = Array.isArray(holder.elements)
-  const note = (reason: string) => { stats.notes.push({ path, reason }); return false }
+  const note: Note = (reason) => { stats.notes.push({ path, reason }); return false }
   if (v.trim().startsWith('$')) {
     if (!(slide ? SLIDE_TOKEN_KEYS : TOKEN_KEYS).has(key)) return null
     const name = tokenName(v.trim())
-    const set = doc.theme.tokens?.set ?? {}
-    if (!name || tokenValue(doc, name) === undefined) return note(`unknown token \`${v.trim()}\`; tokens in this deck: ${nameList(Object.keys(set).map((k) => `$${k}`))}`)
-    if (!bindToken(doc, holder as never, key, name)) return note(`token \`$${name}\` (${set[name].type ?? 'color'}) cannot set \`${key}\``)
+    if (!name || tokenValue(doc, name) === undefined) return note(unknownToken(v.trim(), doc))
+    if (!bindToken(doc, holder as never, key, name)) return note(`token \`$${name}\` (${doc.theme.tokens!.set[name].type ?? 'color'}) cannot set \`${key}\``)
     return true
   }
   if (!(slide ? key === 'background' : SLOT_KEYS.has(key))) return null
-  const ref = parseThemeRef(v)
-  if (!ref) return SLOT_LIKE.test(v) || SHIFTED.test(v) ? note(`unknown palette slot \`${v.trim()}\`; slots: ${nameList(PALETTE_SLOTS)}, optionally with a shift like \`accent1 -20%\``) : null
-  const token = formatThemeRef({ slot: ref.slot, shift: ref.shift })
-  const literal = resolveRef(token, paletteOf(doc))
-  if (literal === null) return note(`palette slot \`${ref.slot}\` is not set in this deck`)
-  holder[key] = literal
-  ;(holder.themeRefs as Obj)[key] = token
+  const r = slotName(v, doc, note)
+  if (!r) return r
+  holder[key] = r[0]
+  ;(holder.themeRefs as Obj)[key] = r[1]
+  return true
+}
+
+/** Nested values no binding can live in (themeRefs paths start at a bindable
+ *  element property, untrusted.ts TOKEN_KEYS): a name in one is written as
+ *  its literal, and the report says so and what does bind. */
+const LITERAL_ONLY: Record<string, string> = {
+  rows: 'a table cell cannot be bound to the theme; name the colour in the table\'s `style` to bind it',
+  option: 'a chart\'s colours cannot be bound to the theme',
+  table: 'the theme\'s own values cannot be bound; a table\'s own `style` can',
+  chartPalette: 'the theme\'s own values cannot be bound',
+}
+const GONE = Symbol('gone')
+/** Every string under `v`, replaced by what `fn` returns for it (GONE removes
+ *  it). `key` is the property the string sits under; a list's entries sit
+ *  under the list's. Paths are dotted, the way themeRefs writes them. */
+function eachString(v: unknown, path: string, key: string, fn: (s: string, path: string, key: string) => unknown): void {
+  const list = Array.isArray(v)
+  if (!list && !isObj(v)) return
+  for (const k of Object.keys(v as Obj)) {
+    const x = (v as Obj)[k], p = `${path}.${k}`, kk = list ? key : k
+    if (typeof x === 'string') (v as Obj)[k] = fn(x, p, kk)
+    else eachString(x, p, kk, fn)
+  }
+  if (list) for (let i = (v as unknown[]).length; i--;) { if ((v as unknown[])[i] === GONE) (v as unknown[]).splice(i, 1) }
+  else for (const k of Object.keys(v as Obj)) if ((v as Obj)[k] === GONE) delete (v as Obj)[k]
+}
+
+/**
+ * The names INSIDE `holder[top]` (a table's `style`, a shadow, a gradient's
+ * stops, a paint stack, a text outline …), resolved in place on a copy of it.
+ * Where the format carries a binding there (the dotted themeRefs paths
+ * palette.ts and tokens.ts walk: `style.headerBg`, `shadow.color`,
+ * `fillGradient.stops.0.color`), the literal and the ref are written as a
+ * pair, as at the top level. Where it cannot (LITERAL_ONLY), the literal is
+ * written and reported. A name that does not resolve is reported and takes
+ * the key's default (`plain[top]`'s); with none, false is returned and the
+ * caller puts the whole property back to its default.
+ */
+function bindNested(holder: Obj, top: string, plain: Obj, doc: BentoDoc, base: string, stats: ExpandStats, link = TOKEN_KEYS.has(top)): boolean {
+  if ((!link && !Object.hasOwn(LITERAL_ONLY, top)) || !Object.hasOwn(holder, top) || !holder[top] || typeof holder[top] !== 'object') return true
+  const val = clone(holder[top])
+  const found: Array<[string, string]> = []
+  let whole = false
+  eachString(val, top, top === 'chartPalette' ? 'color' : top, (s, path, key) => {
+    const note: Note = (reason) => { stats.notes.push({ path: `${base}/${path.replaceAll('.', '/')}`, reason }); return false }
+    const v = s.trim(), colour = COLOR_KEY.test(key)
+    let r: [unknown, string] | false | null = null
+    if (v.startsWith('$') && (link || colour)) {
+      const name = tokenName(v), tv = name ? tokenValue(doc, name) : undefined
+      const type = tv === undefined ? '' : doc.theme.tokens!.set[name!].type ?? 'color'
+      // the token must be of the kind the key holds; its range is the gate's
+      r = tv === undefined ? note(unknownToken(v, doc))
+        : (colour ? type === 'color' : key === 'fontFamily' ? type === 'fontFamily' : typeof tv === 'number') ? [tv, `$${name}`]
+        : note(`token \`$${name}\` (${type}) cannot set \`${path}\``)
+    } else if (colour) r = slotName(s, doc, note, top !== 'option')
+    if (r === null) return s
+    if (r) {
+      if (link) found.push([path, r[1]])
+      else note(`\`${v}\` is written as \`${r[0]}\` and will not follow the theme: ${LITERAL_ONLY[top]}`)
+      return r[0]
+    }
+    if (!link) return GONE
+    const sub = path.split('.')
+    const dflt = plain[top]
+    if (sub.length === 2 && isObj(dflt) && Object.hasOwn(dflt, sub[1])) return dflt[sub[1]]
+    whole = true
+    return s
+  })
+  if (whole) return false
+  holder[top] = val
+  if (link) for (const [path, ref] of found) (holder.themeRefs as Obj)[path] = ref
   return true
 }
 
 /**
  * Resolve every name on one expanded holder (an element or a slide) and fill
  * its bound defaults. `given` is what the author wrote; `out` the expanded
- * holder; `plain` its unbound defaults. Mutates `out`.
+ * holder; `plain` its unbound defaults; `kept` the refs it already carries (a
+ * component copy's, from its main): a key the author wrote replaces the value
+ * there AND the binding on it, since a ref left beside a new literal would
+ * write the old colour back on the next palette pass. Mutates `out`; returns
+ * the keys the author's value now holds (a name that did not resolve does not).
  */
-function bindNames(given: Obj, out: Obj, plain: Obj, bound: Bound, doc: BentoDoc, base: string, stats: ExpandStats): void {
-  out.themeRefs = { ...(isObj(given.themeRefs) ? given.themeRefs : {}) }
+function bindNames(given: Obj, out: Obj, plain: Obj, bound: Bound, doc: BentoDoc, base: string, stats: ExpandStats, kept: Obj = {}): Set<string> {
+  const mine = isObj(given.themeRefs) ? given.themeRefs : {}
+  out.themeRefs = { ...kept, ...mine }
   const refs = out.themeRefs as Obj
-  // a ref on a property the author left out names that property's value
+  const under = (k: string, from: Obj) => Object.keys(from).filter((p) => p === k || p.startsWith(`${k}.`))
   const named = Object.keys(given).filter((k) => k !== 'themeRefs')
-  for (const [k, r] of Object.entries(refs)) if (!k.includes('.') && !(k in given) && typeof r === 'string') { out[k] = r; named.push(k) }
-  const bindings = new Set<string>()
+  for (const k of named) for (const p of under(k, kept)) if (!(p in mine)) delete refs[p]
+  // a ref on a property the author left out names that property's value
+  for (const [k, r] of Object.entries(mine)) if (!k.includes('.') && !(k in given) && typeof r === 'string') { out[k] = r; named.push(k) }
+  const held = new Set(named)
+  const slide = Array.isArray(out.elements)
   for (const k of named) {
-    const r = bindName(out, k, doc, `${base}/${k}`, stats)
-    if (r === true) { bindings.add(k); continue }
-    if (r === null) continue
-    delete out[k]
-    delete refs[k]
-    if (k in plain) out[k] = plain[k]
+    const v = out[k]
+    const r = v && typeof v === 'object' ? slide || bindNested(out, k, plain, doc, base, stats) || (stats.notes.push({ path: `${base}/${k}`, reason: `\`${k}\` is ${k in plain ? 'left at its default' : 'left out'}: a name inside it does not resolve` }), false)
+      : bindName(out, k, doc, `${base}/${k}`, stats)
+    if (r !== false) continue
+    // back to the default (for a copy: its main's value, and the main's binding)
+    held.delete(k)
+    for (const p of under(k, refs)) delete refs[p]
+    if (k in plain) out[k] = clone(plain[k]); else delete out[k]
+    for (const p of under(k, kept)) refs[p] = kept[p]
+  }
+  // the author's own ref on a nested key of a parent they left out (a table's
+  // style.color) is theirs: its literal is resolved now, and no default binds over it
+  for (const [k, r] of Object.entries(mine)) {
+    const [top, sub] = k.split('.')
+    if (!sub || top in given || !isObj(out[top]) || typeof r !== 'string') continue
+    const name = tokenName(r)
+    if (name) { if (tokenValue(doc, name) !== undefined) bindToken(doc, out as never, k, name); continue }
+    const lit = resolveRef(r, paletteOf(doc))
+    if (lit !== null && k.split('.').length === 2) out[top] = { ...out[top], [sub]: keepAlpha((out[top] as Obj)[sub], lit) }
   }
   for (const [k, [v, ref]] of Object.entries(bound)) {
     const [top, sub] = k.split('.')
+    if (refs[k] !== undefined) continue
     if (sub) {
       // a nested default binds only when the author left its parent out
       if (top in given || !isObj(out[top])) continue
@@ -563,13 +743,22 @@ function bindNames(given: Obj, out: Obj, plain: Obj, bound: Bound, doc: BentoDoc
   }
   // a $token ref beside a literal it disagrees with is dropped on open
   // (tokens.ts syncTokenRefs): say so now, while the author can fix it
-  for (const [k, r] of Object.entries(refs)) {
-    const name = typeof r === 'string' ? tokenName(r) : null
-    if (name && !bindings.has(k) && !tokenAgrees(doc, out as never, k, name)) {
-      stats.notes.push({ path: `${base}/themeRefs/${k}`, reason: `\`${k}\` differs from token \`${r}\`, so this binding is dropped on load; write \`"${k}": "${r}"\` to bind it` })
+  // …and a palette ref beside a literal it disagrees with wins: the palette
+  // pass every open runs (palette.ts resolveThemeRefs) writes the slot's
+  // colour over the literal. Reported for the same reason.
+  const flat = (c: string) => c.replace(/\s/g, '').toLowerCase()
+  for (const [k, r] of Object.entries(mine)) {
+    if (typeof r !== 'string' || refs[k] !== r) continue
+    const name = tokenName(r)
+    const have = _readPath(out, k), lit = name ? null : resolveRef(r, paletteOf(doc))
+    if (name ? !tokenAgrees(doc, out as never, k, name) : lit !== null && typeof have === 'string' && flat(keepAlpha(have, lit)) !== flat(have)) {
+      stats.notes.push({ path: `${base}/themeRefs/${k}`, reason: name
+        ? `\`${k}\` differs from token \`${r}\`, so this binding is dropped on load; write \`"${k}": "${r}"\` to bind it`
+        : `\`${k}\` (\`${have}\`) differs from palette slot \`${r}\`, so it becomes \`${lit}\` on load; write \`"${k}": "${r}"\` to bind it, or leave this entry out to keep \`${have}\`` })
     }
   }
   if (!Object.keys(refs).length) delete out.themeRefs
+  return held
 }
 
 /** Keys a `use` override cannot set: they are the copy's identity. */
@@ -605,21 +794,18 @@ function useCopies(comp: ComponentInfo, raw: Obj, slideId: string, i: number, pa
       continue
     }
     const el = copies[j]
-    const over = new Set<string>()
-    el.themeRefs = { ...(isObj(el.themeRefs) ? el.themeRefs : {}) }
+    const given: Obj = {}
     for (const [p, v] of Object.entries(props)) {
-      if (p === 'md' && el.type === 'text' && typeof v === 'string') {
-        if (typeof props.html !== 'string') { el.html = markdownToHtml(v); over.add('html') }
-        continue
-      }
-      if (USE_OWN.has(p)) { stats.notes.push({ path: `${path}/over/${k}/${p}`, reason: `\`${p}\` belongs to the copy itself and cannot be overridden` }); continue }
-      el[p] = v
-      const r = bindName(el, p, doc, `${path}/over/${k}/${p}`, stats)
-      if (r === false) { el[p] = JSON.parse(JSON.stringify(main[j][p] ?? null)); if (main[j][p] === undefined) delete el[p]; continue }
-      over.add(p)
-      if (r === true) over.add('themeRefs')
+      if (p === 'md' && el.type === 'text' && typeof v === 'string') { if (typeof props.html !== 'string') given.html = markdownToHtml(v) }
+      else if (USE_OWN.has(p)) stats.notes.push({ path: `${path}/over/${k}/${p}`, reason: `\`${p}\` belongs to the copy itself and cannot be overridden` })
+      else if (p !== '__proto__') given[p] = v // a key JSON can carry, and an assignment would hang on the copy as its prototype
     }
-    if (!Object.keys(el.themeRefs as Obj).length) delete el.themeRefs
+    const kept = isObj(el.themeRefs) ? el.themeRefs : {}
+    for (const p of Object.keys(given)) if (p !== 'themeRefs') el[p] = clone(given[p])
+    const over = bindNames(given, el, main[j], {}, doc, `${path}/over/${k}`, stats, kept)
+    // the copy's bindings are its own once they differ from the main's: a
+    // literal took one away, or a name put another in its place
+    if (!deepEqual(el.themeRefs ?? {}, main[j].themeRefs ?? {})) over.add('themeRefs')
     if (over.size) (el.component as Obj).over = [...over].sort()
   }
   return copies
@@ -660,10 +846,15 @@ export function expandDocWithStats(input: unknown): { doc: BentoDoc; stats: Expa
   }
   doc.theme = { ...(dd.theme as Obj), ...(isObj(src.theme) ? src.theme : {}) }
   for (const k of Object.keys(dd.theme as Obj)) if (typeof (doc.theme as Obj)[k] !== 'string') { (doc.theme as Obj)[k] = (dd.theme as Obj)[k]; stats.expanded++ }
+  // a theme that gives only a background gets a text colour that reads on it,
+  // not the editor's dark ink (which a dark background would swallow)
+  if (!(isObj(src.theme) && typeof src.theme.color === 'string')) (doc.theme as Obj).color = inkOn((doc.theme as Obj).background as string)
+  const bdoc = doc as unknown as BentoDoc
+  // a name in the theme's own table style or chart colours: its literal, reported
+  for (const k of ['table', 'chartPalette']) bindNested(doc.theme as Obj, k, {}, bdoc, '/theme', stats, false)
   const slidesIn = Array.isArray(src.slides) ? (src.slides as unknown[]) : []
   const built: Obj[] = [] // slides expanded so far: what `like` may name
   const uses: Array<{ marker: Obj; raw: Obj; slide: Obj; si: number; i: number }> = []
-  const bdoc = doc as unknown as BentoDoc
   doc.slides = slidesIn.map((raw, si) => {
     const s0 = isObj(raw) ? raw : {}
     const sd = slideDefaults()
@@ -762,10 +953,6 @@ export function expandDocWithStats(input: unknown): { doc: BentoDoc; stats: Expa
   }
   return { doc: doc as unknown as BentoDoc, stats }
 }
-
-/** The font stack expansion assumes for text — exported so the rig can state
- *  why a full document without `fontFamily` is NOT auto-expanded. */
-export const EXPANDED_TEXT_FONT = FONT_STACK
 
 /** The compact JSON of a document, for "Copy compact JSON" and window.bento.compact(). */
 export const compactJson = (doc: BentoDoc): string => JSON.stringify(compactDoc(doc))

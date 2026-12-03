@@ -136,12 +136,18 @@ looked at is not finished.
   components; never copy `theme.color` or a token's value in as a literal.
   In compact input (`window.bento.loadDoc`) name them as values —
   `"fill": "accent1"`, `"fill": "$color.card"` — and the binding is written
-  with the value; `{ "use": "<component>" }` places a copy and `"like":
+  with the value; names also work inside a table's `style`, a shadow and
+  gradient stops (`"style": { …, "headerBg": "accent1" }`), but not in a
+  table cell or a chart's `option`. Read `dropped` after every load: a name
+  or a bare word that is no colour (`"fill": "primary"`) is reported there
+  and the property takes its default. `{ "use": "<component>" }` places a
+  copy (a literal in its `over` stays that literal) and `"like":
   "<slide id>"` starts a slide from an earlier one. In compact input only,
   leave out a text's `fontFamily` and `color`, a table's `style` and a
   shape's `fill`, and they follow the theme (the full JSON still needs every
-  field, as above). Text on a card whose fill does not follow the theme
-  needs its own colour. Details in AGENTS.md / agents.md, "compact form".
+  field, as above). An omitted text colour is chosen for the slide, so
+  text on any filled shape (a card, a frame, the default accent fill) needs a
+  colour chosen for that fill. Details in AGENTS.md / agents.md, "compact form".
 - **Never regenerate `docId`** when editing an existing deck; it is the
   document's identity. (Fresh decks omit it — the app mints one.)
 - `template:true` → every open mints a fresh deck; `readonly:true` → the

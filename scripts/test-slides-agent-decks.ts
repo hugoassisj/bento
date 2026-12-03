@@ -119,6 +119,56 @@ console.log('\nnames that do not resolve, through the real loader\n')
   ok(parsed?.doc.slides[0].elements.length === 3 && parsed.doc.slides[0].elements.slice(0, 2).every((e) => (e as unknown as { fill: string }).fill === parsed.doc.theme.accent), 'the shapes fall back to the bound accent default; the unknown use adds nothing')
 }
 
+console.log('\nnames inside nested styles and literals in `use.over`, through the real loader (FU-38 review)\n')
+{
+  type R = Record<string, unknown> & { themeRefs?: Record<string, string>; component?: { over?: string[]; sig?: string }; style?: Record<string, unknown> }
+  const { doc } = parseDocInputReport(readFileSync(join(dir, 'nested-names.json'), 'utf8'), false)!
+  const at = (id: string) => doc.slides[0].elements.find((e) => e.id === id) as unknown as R
+  const st = at('plans').style!, tr = at('plans').themeRefs ?? {}
+  ok(st.headerBg === '#2F6FEB' && tr['style.headerBg'] === 'accent1' && st.color === '#F5F7FA' && tr['style.color'] === 'tx1' && st.zebra === '#16273E' && tr['style.zebra'] === '$color.card' && st.radius === 14 && tr['style.radius'] === '$radius.md' && tr['style.borderColor'] === 'tx1 -60%' && st.headerColor === '#FFFFFF' && !tr['style.headerColor'],
+    `nested-names: a table style written with slot and token names passes the gate as literals with their dotted bindings (${JSON.stringify(tr)})`)
+  const glow = at('glow') as R & { fillGradient: { stops: Array<{ color: string }> }; shadow: { color: string } }
+  ok(glow.fillGradient.stops[0].color === '#2F6FEB' && glow.fillGradient.stops[1].color === '#0E9F6E' && glow.themeRefs?.['fillGradient.stops.0.color'] === 'accent1' && glow.themeRefs?.['fillGradient.stops.1.color'] === 'accent2' && /^#[0-9a-f]{6}$/i.test(glow.shadow.color) && glow.themeRefs?.['shadow.color'] === 'accent1 -40%', 'nested-names: gradient stops and a shadow colour are bound the same way')
+  ok(at('hot-bg').fill === '#CC0000' && !at('hot-bg').themeRefs?.fill && at('hot-bg').themeRefs?.radius === '$radius.md' && JSON.stringify(at('hot-bg').component!.over) === '["fill","themeRefs"]' && at('hot-title').color === '#FFFFFF' && !at('hot-title').themeRefs && JSON.stringify(at('hot-title').component!.over) === '["color","html","themeRefs"]',
+    `nested-names: a literal in use.over is the copy's own, with the main's binding on that key gone and its other binding kept (${JSON.stringify(at('hot-bg').themeRefs)})`)
+  ok(at('plain-bg').fill === '#16273E' && at('plain-bg').themeRefs?.fill === '$color.card' && !at('plain-bg').component!.over && at('plain-title').themeRefs?.color === 'tx1', 'nested-names: the copy that overrides nothing keeps the main\'s bindings')
+  const strings = (v: unknown, out: string[] = []): string[] => { if (typeof v === 'string') out.push(v); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (k !== 'themeRefs' && k !== 'html') strings(x, out); return out }
+  const names = doc.slides[0].elements.flatMap((e) => strings(e)).filter((v) => /^\$|^(accent|tx|bg)\d/.test(v))
+  ok(names.length === 0, `nested-names: no name is stored where a value belongs (${names.join(', ') || 'none'})`)
+
+  const bad = JSON.stringify({ compact: true, theme: { background: '#101820', color: '#F5F7FA', accent: '#2F6FEB', tokens: { set: { 'color.card': { type: 'color', values: { default: '#16273E' } } } } }, slides: [{ elements: [
+    { type: 'table', x: 0, y: 0, w: 400, h: 120, columns: [{ w: 1 }], rows: [{ cells: [{ html: 'h', bg: 'accent1' }] }, { cells: [{ html: 'a' }] }], style: { headerBg: 'accent9', headerColor: '$color.crad', color: 'tx1', borderColor: '#334455', borderWidth: 1, cellPadX: 16, cellPadY: 11, fontSize: 18, radius: 10 } },
+    { type: 'shape', shape: 'rect', x: 0, y: 0, w: 10, h: 10, fill: 'primary' },
+    { type: 'shape', shape: 'rect', x: 0, y: 0, w: 10, h: 10, shadow: { x: 0, y: 2, blur: 4, color: 'brand' } },
+  ] }] })
+  const parsed = parseDocInputReport(bad, false)!
+  const why = (path: string) => parsed.report.dropped.find((d) => d.path === path)?.reason ?? ''
+  const [t, word, sh] = parsed.doc.slides[0].elements as unknown as Array<R & { rows: Array<{ cells: Array<Record<string, unknown>> }> }>
+  ok(/unknown palette slot `accent9`; slots: `bg1`/.test(why('/slides/0/elements/0/style/headerBg')) && /unknown token `\$color\.crad`; tokens in this deck: `\$color\.card`/.test(why('/slides/0/elements/0/style/headerColor')) && t.style!.headerBg === '#1E2A3A' && t.style!.headerColor === '#FFFFFF' && t.style!.color === '#F5F7FA' && t.themeRefs?.['style.color'] === 'tx1',
+    'a name inside style that does not resolve is in dropped with the valid names; the key takes its default and the names beside it still bind')
+  ok(t.rows[0].cells[0].bg === '#2F6FEB' && /`accent1` is written as `#2F6FEB` and will not follow the theme: a table cell cannot be bound/.test(why('/slides/0/elements/0/rows/0/cells/0/bg')), 'a slot named on a table cell is written as its literal, and dropped says it is not bound and where a binding works')
+  ok(word.fill === '#2F6FEB' && word.themeRefs?.fill === 'accent1' && /unknown palette slot `primary`/.test(why('/slides/0/elements/1/fill')), '"fill": "primary" is in dropped and the shape takes the bound accent (stored and painted black before)')
+  ok(!('shadow' in sh) && /unknown palette slot `brand`/.test(why('/slides/0/elements/2/shadow/color')) && /`shadow` is left out/.test(why('/slides/0/elements/2/shadow')), 'a shadow whose colour does not resolve is left out, and dropped says so')
+  ok(parsed.report.dropped.length === 6, `exactly those six lines are reported (${parsed.report.dropped.length})`)
+}
+
+console.log('\nAGENTS.md: every compact example loads as written\n')
+{
+  const md = readFileSync(join(root, 'AGENTS.md'), 'utf8')
+  const blocks = [...md.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]).filter((b) => /"compact":\s*true/.test(b))
+  ok(blocks.length === 3, `AGENTS.md carries three compact examples (${blocks.length})`)
+  blocks.forEach((b, i) => {
+    const parsed = parseDocInputReport(b, false)
+    const dropped = parsed?.report.dropped ?? []
+    const errors = parsed?.report.findings.findings.filter((x) => x.severity === 'error') ?? []
+    ok(!!parsed && dropped.length === 0 && errors.length === 0, `example ${i + 1} loads verbatim with nothing dropped and no error${dropped.length ? ': ' + dropped.map((d) => `${d.path} (${d.reason})`).join('; ') : ''}`)
+  })
+  const last = parseDocInputReport(blocks[blocks.length - 1], false)!.doc
+  const els = last.slides[0].elements as unknown as Array<Record<string, unknown> & { themeRefs?: Record<string, string>; component?: { main?: boolean; key?: string; over?: string[] }; style?: Record<string, unknown> }>
+  const table = els.find((e) => e.type === 'table')!, copyBg = els.find((e) => e.component && !e.component.main && e.component.key === 'bg')!
+  ok(table.themeRefs?.['style.headerBg'] === 'accent1' && table.style!.headerBg === '#2F6FEB' && table.themeRefs?.['style.radius'] === '$radius.md' && copyBg.fill === '#CC0000' && !copyBg.themeRefs?.fill && copyBg.themeRefs?.['shadow.color'] === 'accent1 -40%', 'and the design-system example does what the text beside it says: the table style is bound by name, the copy keeps its literal fill and the main\'s other bindings')
+}
+
 console.log('\nthe report on a deliberately wrong deck\n')
 {
   const bad = JSON.stringify({ compact: true, slides: [{ elements: [
