@@ -63,3 +63,5 @@ Numbered by the first run (2026-11-23 to 2026-11-25). **The full write-ups were 
 | FU-57 | Carries AI-14 + FU-39's last findings: Ctrl+V reaches the deck behind every kernel dialog; gender agreement of shared part strings in pt/es/it; long titles cut without ellipsis or wrapping. Plus the trims in `reviews/FU-39-round-3.md` | FU-39 | in progress |
 | FU-58 | An orphaned state slide is named "Variant of slide 0" in the slide list (on `main`) | main | not started (found 2026-12-03) |
 | FU-59 | `validate()` does not flag an svg element whose `asset` key points at nothing | main | not started (found 2026-12-03) |
+| FU-60 | The derive pass does not always reach a fixed point: a token change on a component main leaves copies with stale literals until a later unrelated edit; a one-ended connector into a hugging copy frame grows it on every derive (also reachable by hand edits) | main | not started (found 2026-12-03) |
+| FU-61 | `loadDoc` silently drops a whole table that has no `columns`, or a line missing defaults, with nothing in `dropped` | main | not started (found 2026-12-03) |

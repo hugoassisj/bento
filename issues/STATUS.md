@@ -75,7 +75,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | FH-10 | fh-10-toasts-announced | main | ready | |
 | FU-28a | fu-28a-skill-accuracy-pass | AI-01 | review | round 2 findings fixed 2026-12-03 (tip `ef4ac1cd`, 14 commits): FU-34 merged (zip has every file + bundled app); CI rig rewritten and fast tier; `drive.cjs` keeps assets; role behaviour documented as measured; scripts in `scripts/` with `--help`; every finding carries a `fix`; trials clean. No shell bytes. Round 3 (final) owed |
 | FU-42 | fu-42-table-colour-stays | main | review | round 1 finding fixed 2026-12-03 (tip `53117828`): a colour commit unlinks exactly as other colour fields do; % field keeps the link. Rig 59/59 (39/59 on main). +80 B. Round 2 owed |
-| FU-48 | fu-48-patch-frame-set-kept | AI-07 | review | done 2026-12-03 (tip `35a534b6`): a geometry write the layout pass undoes is refused before commit with working advice; general read-back of every written key; fuzz on all 116 frame children clean; review notes fixed; trims. Ops rig 182/182 (168/177 on base). +16,948 B over main with AI-07. Final review owed (AI-07 + FU-48) |
+| FU-48 | fu-48-patch-frame-set-kept | AI-07 | rework | round 1 FAILED 2026-12-03: AI-07's blocker fixed (advice sweep and 1,800-patch fuzz clean) but four new defects (derive not settled in one pass; placement in `add … elements` / `insert … use` not read back; refusals without advice; sanitized no-ops not `unchanged`) and a too-slow rig ([`reviews/FU-48-round-1.md`](reviews/FU-48-round-1.md)). Fix, then round 2 |
 | FU-34 | fu-34-skill-zip-whole-folder | main | ready | |
 | FU-35 | fu-35-tidy-up-fits-and-settles | DS-10 | review | round 1 owed |
 | FU-36 | fu-36-load-report-advice-true | AI-12 | review | round 1 owed |
