@@ -32,9 +32,9 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | AI-05 | ai-05-bento-check-report | main | ready | |
 | AI-06 | ai-06-window-bento-render | AI-05 | ready | |
 | AI-07 | ai-07-outline-patch-stats | main | review | round 2 findings fixed 2026-12-03 (tip `001dc82d`, ten commits); round 3 (final) owed. Reply shape changed: `applied` + `skipped` with index `i`, `ok:false` means nothing changed. Now +16,496 B over main (711,253 B) |
-| AI-08 | ai-08-compact-design-system | main | carried | by FU-38 |
-| AI-09 | ai-09-layout-role-never-drops | AI-08 | blocked | passes its own delta; needs FU-38 merged in |
-| AI-09b | ai-09b-four-new-layouts | AI-09 | blocked | same |
+| AI-08 | ai-08-compact-design-system | main | ready | with FU-38 (passed 2026-12-03); propose as one branch |
+| AI-09 | ai-09-layout-role-never-drops | AI-08 | blocked → merge | FU-38 passed: merge its tip `2e3f551f` in, re-run the compact rigs, then review |
+| AI-09b | ai-09b-four-new-layouts | AI-09 | blocked → merge | FU-38 passed: merge its tip `2e3f551f` in, re-run the compact rigs, then review |
 | AI-10 | ai-10-frames-fit-text-stretch-hug | main | ready | |
 | AI-11 | ai-11-loaddoc-findings-after-layout | main | ready | |
 | AI-12 | ai-12-binding-losses-stale-token | AI-11 | carried | by FU-36 |
@@ -77,7 +77,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | FU-34 | fu-34-skill-zip-whole-folder | main | ready | |
 | FU-35 | fu-35-tidy-up-fits-and-settles | DS-10 | review | round 1 owed |
 | FU-36 | fu-36-load-report-advice-true | AI-12 | review | round 1 owed |
-| FU-38 | fu-38-compact-bindings-safe | AI-08 | review | round 1 findings fixed 2026-12-03 (tip `2e3f551f`); round 2 owed. Now +4,743 B over main with AI-08. Out-of-scope table-colour fix sits in `2da0d3e3` (`inspector/table.ts` `unbind`), to lift into FU-42 |
+| FU-38 | fu-38-compact-bindings-safe | AI-08 | ready | round 2 PASSED 2026-12-03 (AI-08 + FU-38 together, tip `2e3f551f`): [`reviews/FU-38-round-2.md`](reviews/FU-38-round-2.md). Seven small notes to settle before upstream; the table-colour fix must move to FU-42. Unblocks AI-09 and AI-09b (merge this tip into them). +4,743 B |
 | FU-39 | fu-39-replace-json-nothing-unseen | AI-14 | review | round 1 findings fixed 2026-12-03 (tip `10421fda`): summary covers order, title, size, theme, assets, fonts; tick visible at laptop height. Round 2 (final) owed. +8,908 B over main with AI-14. Commit message `bdc96aad` quotes the old "live session" phrase: squash when proposing |
 
 ## Verification on the new base (2026-12-02)

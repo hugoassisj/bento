@@ -50,3 +50,4 @@ Numbered by the first run (2026-11-23 to 2026-11-25). **The full write-ups were 
 | FU-44 | Compact input: `bool.shapes` operands are not name-resolved; a `$token` out of range for a nested numeric key leaves a dangling ref | FU-38 | not started (found 2026-12-03) |
 | FU-45 | Validator and gate messages are English in every locale (about 45 templates in `validate.ts` and the gate); the Replace dialog shows them | main | not started (found 2026-12-03) |
 | FU-46 | `test-replace-json-gate.ts` crashes under plain `node` on `main` (extensionless import in `compactload.ts`); it passes only through `check.mjs` | main | not started (found 2026-12-03) |
+| FU-47 | A component copy that binds one key in `over` detaches its fill after the main's fill is rebound in the editor (whole-map `themeRefs` override in `components.ts`; the editor does the same) | main | not started (found 2026-12-03) |
