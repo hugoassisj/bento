@@ -112,6 +112,17 @@
 //      or Shift+Tab. Export slides as images and Compress pictures: Tab and
 //      Shift+Tab ×10 stay in the card; a click on the dimmed page still
 //      closes them.
+//  20. Only the primary button answers on the dimmed page. A real right- and
+//      middle-click beside the card (left, right and below it), with text
+//      selected for the X11 middle-click paste, in Replace from JSON (a
+//      summary on show), Export slides as images and Compress pictures: the
+//      dialog stays open, the deck is unchanged, no editor context menu opens
+//      and the browser's is held back, no paste event fires anywhere (nor
+//      into Replace's own text box), and Replace's summary still stands. A
+//      side button and a Control-click do not close Export either; a plain
+//      click still does. With no dialog open the right-click on the canvas
+//      still opens the editor's menu and a middle-click in Speaker notes
+//      still pastes the selection there.
 // Also: a fresh summary shows Apply as not ready (aria-disabled) for half a
 // second; "Reviewing…" is on show for a painted frame before a slow parse;
 // applying uses the reviewed document instead of parsing the reply again.
@@ -1309,6 +1320,129 @@ try {
     }
     ok(yerrors.length === 0, `no page errors${yerrors.length ? ': ' + yerrors.join(' | ') : ''}`)
     await fc.close()
+  })
+  console.log('\n20. Only the primary button answers on the dimmed page\n')
+  await run(async () => {
+    const mc = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    await mc.addInitScript(() => {
+      try { localStorage.setItem('bento-slideshow-started', '1'); localStorage.setItem('bento-offline', 'on') } catch {}
+      // what reached the page: every paste event, and every contextmenu with
+      // whether something held the browser's menu back (read after dispatch)
+      window.__heard = { paste: [], menu: [] }
+      window.addEventListener('paste', (e) => window.__heard.paste.push((e.target.className || e.target.tagName) + ': ' + e.clipboardData?.getData('text/plain')), true)
+      window.addEventListener('contextmenu', (e) => { const r = { held: false }; window.__heard.menu.push(r); setTimeout(() => { r.held = e.defaultPrevented }) }, true)
+    })
+    await mc.route(/^https?:/, (r) => r.abort())
+    if (mc.routeWebSocket) await mc.routeWebSocket(/.*/, (ws) => ws.close())
+    const w = await mc.newPage()
+    const werrors = []
+    w.on('pageerror', (e) => werrors.push(e.message))
+    await w.goto('file://' + SHELL)
+    await w.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-topbar'))
+    await w.waitForTimeout(400)
+    // a big picture, so Compress pictures has something to offer (added
+    // before its rows: a reply carrying it would make Replace's review slow)
+    const bigPicture = () => w.evaluate(() => {
+      const c = document.createElement('canvas'); c.width = 800; c.height = 600
+      const g = c.getContext('2d'); const img = g.createImageData(800, 600)
+      for (let i = 0; i < img.data.length; i += 4) { img.data[i] = Math.random() * 256; img.data[i + 1] = Math.random() * 256; img.data[i + 2] = Math.random() * 256; img.data[i + 3] = 255 }
+      g.putImageData(img, 0, 0)
+      const d = JSON.parse(JSON.stringify(window.bento.doc))
+      d.assets = { ...d.assets, 'rig-big': c.toDataURL('image/png') }
+      d.slides[0].elements.push({ id: 'rig-big-pic', type: 'image', src: 'asset:rig-big', x: 40, y: 40, w: 300, h: 200, rotation: 0, opacity: 1 })
+      window.bento.loadDoc(JSON.stringify(d))
+    })
+    const deck = () => w.evaluate(() => JSON.stringify(window.bento.doc))
+    // the X11 selection a middle-click pastes: text selected, then gone
+    const selectText = async (v) => {
+      await w.evaluate((v) => { const t = document.createElement('textarea'); t.id = 'rig-sel'; t.value = v; document.body.append(t); t.focus() }, v)
+      await w.keyboard.press('Control+a')
+      await w.evaluate(() => document.getElementById('rig-sel').remove())
+    }
+    const heard = () => w.evaluate(() => { const h = window.__heard; window.__heard = { paste: [], menu: [] }; return h })
+    const open = async (name, cmd) => {
+      await w.click('.ed-logo'); await w.waitForTimeout(100)
+      await w.click(`.ed-file-menu [data-cmd="${cmd}"]`)
+      await w.waitForFunction((n) => document.querySelector('.bkd-title')?.textContent === n, name, { timeout: 20000 })
+      if (cmd === 'replace-json') {
+        const d = JSON.parse(await deck()); d.title = 'Reviewed reply'
+        await w.evaluate((v) => { const ta = document.querySelector('[role=dialog] textarea'); ta.focus(); ta.value = v; ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })) }, fenced(d))
+        await w.waitForFunction(() => document.querySelector('[role=dialog] .ed-btn-primary')?.textContent === 'Apply changes', null, { timeout: 15000 })
+      }
+    }
+    const tidy = async (before) => {
+      if (await w.$('.ed-ctxmenu')) { await w.keyboard.press('Escape'); await w.waitForTimeout(100) }
+      if (await w.$('.bkd-overlay')) { await w.keyboard.press('Escape'); await w.waitForTimeout(150) }
+      if (await deck() !== before) { await w.evaluate((d) => window.bento.loadDoc(d), before); await w.waitForTimeout(300) }
+    }
+    const dialogs = [['Replace from JSON', 'replace-json'], ['Export slides as images', 'export-images'], ['Compress pictures in this deck', 'compress-images']]
+    const spots = [[5, 450, 'left of the card'], [1435, 450, 'right of the card'], [700, 880, 'below the card']]
+    for (const [name, cmd] of dialogs) {
+      if (cmd === 'compress-images') { await bigPicture(); await w.waitForTimeout(400) }
+      for (const button of ['right', 'middle']) {
+        for (const [x, y, where] of spots) {
+          const before = await deck()
+          await selectText('Middle-clicked onto the page')
+          await open(name, cmd)
+          const reply = await w.evaluate(() => document.querySelector('[role=dialog] textarea')?.value ?? null)
+          await heard()
+          await w.mouse.click(x, y, { button }); await w.waitForTimeout(300)
+          const h = await heard()
+          const r = await w.evaluate(() => ({
+            open: !!document.querySelector('.bkd-overlay'),
+            menu: !!document.querySelector('.ed-ctxmenu'),
+            focus: !!document.activeElement?.closest('.bkd-card'),
+            reply: document.querySelector('[role=dialog] textarea')?.value ?? null,
+            status: document.querySelector('[role=dialog] [role=status]')?.textContent ?? '',
+            primary: document.querySelector('[role=dialog] .ed-btn-primary')?.textContent ?? '',
+          }))
+          const unchanged = await deck() === before
+          const browserMenu = button === 'right' ? h.menu.length > 0 && h.menu.every((m) => m.held) : h.menu.length === 0
+          const summary = cmd !== 'replace-json' || (r.reply === reply && r.primary === 'Apply changes' && !/The deck changed/.test(r.status))
+          ok(r.open && r.focus && unchanged && !r.menu && browserMenu && h.paste.length === 0 && summary,
+            `${name}: a ${button}-click on the dimmed page ${where} leaves it open with focus in the card (open: ${r.open}), the deck unchanged (${unchanged}), no editor menu (${!r.menu}), ${button === 'right' ? `the browser's menu held back (${browserMenu})` : 'no context menu'}, no paste anywhere (${h.paste.join(' | ') || 'none'})${cmd === 'replace-json' ? `, its reply and summary as they were (${summary})` : ''}`)
+          await tidy(before)
+        }
+      }
+    }
+    // the side buttons (back, forward) and a Mac's Control-click (a right-click
+    // that arrives as button 0) do not close Export either; a plain click does
+    {
+      const before = await deck()
+      await open('Export slides as images', 'export-images')
+      const side = await w.evaluate(() => {
+        const at = document.querySelector('.bkd-overlay')
+        const held = []
+        for (const button of [3, 4]) for (const type of ['mousedown', 'mouseup', 'auxclick']) {
+          const ev = new MouseEvent(type, { bubbles: true, cancelable: true, composed: true, button, buttons: 0, clientX: 5, clientY: 450 })
+          at.dispatchEvent(ev); held.push(ev.defaultPrevented)
+        }
+        return { open: !!document.querySelector('.bkd-overlay'), held: held.every(Boolean) }
+      })
+      ok(side.open && side.held, `Export slides as images: the back and forward buttons on the dimmed page leave it open and do nothing (open: ${side.open}, held back: ${side.held})`)
+      await w.keyboard.down('Control'); await w.mouse.click(5, 450); await w.keyboard.up('Control'); await w.waitForTimeout(200)
+      ok(!!(await w.$('.bkd-overlay')) && !(await w.$('.ed-ctxmenu')) && await deck() === before, 'Export slides as images: a Control-click on the dimmed page leaves it open, no editor menu')
+      await w.mouse.click(5, 450); await w.waitForTimeout(200)
+      ok(!(await w.$('.bkd-overlay')) && await deck() === before, 'Export slides as images: a plain click on the dimmed page still closes it, changing nothing')
+      await tidy(before)
+    }
+    // with no dialog open, the editor's own right- and middle-click still work
+    const scroll = await w.evaluate(() => { const r = document.querySelector('.ed-scroll').getBoundingClientRect(); return { x: r.left + 10, y: r.bottom - 10 } })
+    await w.mouse.click(scroll.x, scroll.y, { button: 'right' }); await w.waitForTimeout(200)
+    const menu = await w.evaluate(() => document.querySelector('.ed-ctxmenu')?.textContent ?? '')
+    ok(/Paste/.test(menu) && /Duplicate slide/.test(menu), `with no dialog open, a right-click on the canvas opens the editor's menu ("${menu.slice(0, 40)}")`)
+    await w.keyboard.press('Escape'); await w.waitForTimeout(100)
+    await selectText('Middle-clicked into the notes')
+    if (!(await w.isVisible('.ed-notespane-text'))) await w.evaluate(() => document.querySelector('.ed-notes-toggle').click())
+    await w.waitForTimeout(300)
+    const notes = await w.evaluate(() => { const t = document.querySelector('.ed-notespane-text'); const r = t.getBoundingClientRect(); return { x: r.left + 20, y: r.top + 10 } })
+    const els = await w.evaluate(() => window.bento.doc.slides[0].elements.length)
+    await w.click('.ed-notespane-text'); await w.waitForTimeout(100)
+    await w.mouse.click(notes.x, notes.y, { button: 'middle' }); await w.waitForTimeout(300)
+    ok(await w.evaluate(() => document.querySelector('.ed-notespane-text').value.includes('Middle-clicked into the notes')) && await w.evaluate(() => window.bento.doc.slides[0].elements.length) === els,
+      'with no dialog open, a middle-click in Speaker notes pastes the selection there, and adds nothing to the slide')
+    ok(werrors.length === 0, `no page errors${werrors.length ? ': ' + werrors.join(' | ') : ''}`)
+    await mc.close()
   })
 } finally {
   await browser.close()

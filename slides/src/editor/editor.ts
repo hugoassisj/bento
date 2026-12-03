@@ -4298,6 +4298,24 @@ export class Editor {
     document.addEventListener('mousedown', (ev) => {
       if (ev.target instanceof Element && ev.target.matches(KERNEL_DIALOG)) ev.preventDefault()
     }, true)
+    // Only the primary button answers on the dimmed page. The kernel closes
+    // Export slides as images and Compress pictures on a press of ANY button,
+    // and then the rest of that click lands on the editor with no dialog left
+    // to hold it back: a middle-click pasted the X11 selection onto the slide,
+    // a right-click opened the slide's context menu. So a press, release,
+    // auxclick or contextmenu of any other button on the dimmed page stops
+    // here (the dialog never hears it) and does nothing by default — no
+    // middle-click paste into the dialog's own text box either, no browser
+    // menu, no back or forward from the side buttons. (A Mac's Control-click
+    // is a right-click that arrives as button 0 with Control held.)
+    const offPrimary = (ev: MouseEvent) => {
+      if (!(ev.target instanceof Element && ev.target.matches(KERNEL_DIALOG))) return
+      if (ev.type !== 'contextmenu' && ev.button === 0 && !ev.ctrlKey) return
+      ev.stopPropagation()
+      // pointer events are only stopped: cancelling one drops the mouse events after it
+      if (!ev.type.startsWith('pointer')) ev.preventDefault()
+    }
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'auxclick', 'contextmenu'] as const) document.addEventListener(type, offPrimary, true)
     document.addEventListener('focusin', (ev) => {
       const open = document.querySelector<HTMLElement>(KERNEL_DIALOG)
       if (!open) { lastInDialog = null; return }

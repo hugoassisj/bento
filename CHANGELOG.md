@@ -80,7 +80,8 @@ pre-1.0.
   appeared does not apply it when lifted. While this dialog (or Compress
   pictures, or Export slides as images) is open, the arrow keys and Page
   Down scroll it, and no editor shortcut, paste or dropped file reaches the
-  slides behind it. ⌘Z
+  slides behind it; a right- or middle-click on the dimmed page around it
+  neither closes it nor opens a menu or pastes onto the slides. ⌘Z
   still undoes the whole replacement in one step, and the deck keeps its own
   identity and live collaboration.
 
