@@ -17,7 +17,7 @@ export const ja: Catalog = {
   "Error": "エラー",
   "pictures or other assets still in use: {n}": "使用中の画像などのアセット: {n}",
   "fonts still in use: {n}": "使用中のフォント: {n}",
-  "Slides moved to another place ({n}): {ids}": "別の位置に移動されたスライド ({n}): {ids}",
+  "Slides moved ({n}): {ids}": "移動されたスライド ({n}): {ids}",
   "Deck title changed to: {ids}": "デッキのタイトルを次に変更: {ids}",
   "Slide size changed: {ids}": "スライドのサイズを変更: {ids}",
   "Theme settings changed ({n}): {ids}": "変更されたテーマ設定 ({n}): {ids}",

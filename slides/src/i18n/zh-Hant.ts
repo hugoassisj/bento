@@ -17,7 +17,7 @@ export const zhHant: Catalog = {
   "Error": "錯誤",
   "pictures or other assets still in use: {n}": "仍在使用的圖片或其他素材：{n}",
   "fonts still in use: {n}": "仍在使用的字型：{n}",
-  "Slides moved to another place ({n}): {ids}": "移到其他位置的投影片（{n}）：{ids}",
+  "Slides moved ({n}): {ids}": "移動的投影片（{n}）：{ids}",
   "Deck title changed to: {ids}": "簡報標題改為：{ids}",
   "Slide size changed: {ids}": "投影片大小已變更：{ids}",
   "Theme settings changed ({n}): {ids}": "變更的主題設定（{n}）：{ids}",

@@ -72,7 +72,8 @@
 //      A theme and a deck setting by the names the editor shows (Code colors,
 //      Document properties); pictures and other assets on one line and fonts
 //      on one line, each part from the catalog, each list of families in its
-//      own isolate.
+//      own isolate. Every sentence of the dialog keeps its catalog's register
+//      (tú, tu, Sie, vous, você).
 //  15. No key reaches the deck behind a kernel dialog (FU-49). Tab reaches
 //      the report, a named region; ArrowDown/Up, PageDown/Up and Space scroll
 //      it (scrollTop and the first line's getBoundingClientRect) while the
@@ -683,7 +684,7 @@ try {
     const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     // name, the reply, the line the summary must show, the tick it must ask for, what the deck is after applying
     const rows = [
-      ['the slides in reverse order', (d) => { d.slides.reverse() }, new RegExp(`^Slides moved to another place \\(${total - 1}\\): `), null, (now) => now.slides.map((x) => x.id).join() === d0.slides.map((x) => x.id).reverse().join()],
+      ['the slides in reverse order', (d) => { d.slides.reverse() }, new RegExp(`^Slides moved \\(${total - 1}\\): `), null, (now) => now.slides.map((x) => x.id).join() === d0.slides.map((x) => x.id).reverse().join()],
       // the slides bound to those colours follow them: listed, exactly (below)
       ['the theme’s colours changed', (d) => { d.theme.background = '#ff00ff'; d.theme.color = '#00ff00' }, /^Theme settings changed \(2\): Background, Text$/, null, (now) => now.theme.background === '#ff00ff' && now.theme.color === '#00ff00', true],
       ['a palette slot and the tokens changed', (d) => { d.theme.palette = { ...d.theme.palette, accent2: '#00aa00' }; delete d.theme.tokens }, /^Theme settings changed \(2\): (Accent 2, Tokens|Tokens, Accent 2)$/, null, (now) => now.theme.palette.accent2 === '#00aa00' && !now.theme.tokens, true],
@@ -723,7 +724,7 @@ try {
       const d = JSON.parse(start)
       d.slides = d.slides.slice(0, total - 2).reverse(); delete d.assets; delete d.fonts; d.title = 'Combined'; d.meta = { author: 'Someone' }
       const s = await review(d)
-      const want = [/^Slides removed \(2\)/, /^Slides moved to another place/, /^Deck title changed to: Combined$/, /^Pictures and other assets — removed: /, /^Fonts — removed: /, /^Other deck settings changed \(1\): Document properties$/]
+      const want = [/^Slides removed \(2\)/, /^Slides moved/, /^Deck title changed to: Combined$/, /^Pictures and other assets — removed: /, /^Fonts — removed: /, /^Other deck settings changed \(1\): Document properties$/]
       ok(want.every((re) => s.lines.some((x) => re.test(x))), `a reply that does all of it: every difference has its line (${s.lines.length} lines)`)
       ok(s.tick && s.disabled && new RegExp(`this removes: 2 of ${total} slides; pictures or other assets still in use: \\d+; fonts still in use: ${families.length}$`).test(s.tickText), `one tick names everything that goes ("${s.tickText}")`)
       await w.keyboard.press('Escape'); await w.waitForTimeout(100)
@@ -852,7 +853,7 @@ try {
       return d
     }
     const KEYS = ['Repaired: took the JSON out of a Markdown code fence', 'Slides: {before} → {after}', 'Slides added ({n}): {ids}', 'Slides removed ({n}): {ids}', 'Slides changed ({n}): {ids}', 'Elements changed: {n}',
-      'Slides moved to another place ({n}): {ids}', 'Deck title changed to: {ids}', 'Slide size changed: {ids}', 'Theme settings changed ({n}): {ids}', 'Pictures and other assets — {list}',
+      'Slides moved ({n}): {ids}', 'Deck title changed to: {ids}', 'Slide size changed: {ids}', 'Theme settings changed ({n}): {ids}', 'Pictures and other assets — {list}',
       'Fonts — {list}', 'Other deck settings changed ({n}): {ids}', 'Fields dropped: {n}', 'Warnings: {n}']
     const shape = (tpl) => new RegExp('^' + tpl.split(/\{\w+\}/).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\S]*') + '$')
     const fill = (tpl, v) => tpl.replace(/\{(\w+)\}/g, (_, k) => v[k])
@@ -889,7 +890,7 @@ try {
         const line = (k) => s.lines.find((x) => shape(say(k)).test(x)) ?? ''
         const total = d0.slides.length
         ok(line('Slides removed ({n}): {ids}') === fill(say('Slides removed ({n}): {ids}'), { n: 2, ids: [total - 2, total - 1].map((i) => slideName(d0, i, say)).join(', ') })
-          && line('Slides moved to another place ({n}): {ids}') === fill(say('Slides moved to another place ({n}): {ids}'), { n: 1, ids: slideName(d0, 3, say) })
+          && line('Slides moved ({n}): {ids}') === fill(say('Slides moved ({n}): {ids}'), { n: 1, ids: slideName(d0, 3, say) })
           && line('Slides added ({n}): {ids}') === fill(say('Slides added ({n}): {ids}'), { n: 1, ids: slideName(reply, reply.slides.length - 1, say) })
           && line('Slides changed ({n}): {ids}') === fill(say('Slides changed ({n}): {ids}'), { n: 2, ids: [0, 1].map((i) => slideName(d0, i, say)).join(', ') }),
         `${lang}: removed, moved and changed slides are named as the deck numbers them, the new one as the reply does ("${line('Slides removed ({n}): {ids}')}" · "${line('Slides added ({n}): {ids}')}")`)
@@ -908,11 +909,20 @@ try {
           const gendered = ['added: {x}', 'changed: {x}', 'removed: {x}', 'still in use: {x}'].map(say).filter((x) => /[\p{L}](ad[oa]s?|id[oa]s?|at[ie]|it[ie]|ut[ie]|ss[ie]|é(e)?s?)\s?:/u.test(x))
           ok(!gendered.length, `${lang}: the parts shared by assets and fonts take no gender (${['added: {x}', 'changed: {x}', 'removed: {x}', 'still in use: {x}'].map(say).join(' · ')})`)
         }
+        // one register throughout the dialog, the catalog's own: tú in Spanish
+        // and tu in Italian, Sie in German, vous in French, você in Portuguese
+        const OTHER_REGISTER = { es: /\b(usted|Pegue|Pida|aplique|revise|Pulse|Haga|Elija)\b/, de: /\b(du|dich|dir|dein\w*)\b/i, fr: /\b(tu|toi|ton|ta|tes)\b/, it: /\b(Lei|Incolli|Chieda|Controlli)\b/, pt: /\b(tu|teu|tua|Cola|Pede)\b/ }
+        if (OTHER_REGISTER[lang]) {
+          const said = ['Paste the JSON a chatbot gave back, code fence and all. Nothing changes until you apply it.', 'The reply was cut off before the document ends. Ask for the rest.', 'The deck changed — review again',
+            'Nothing to apply — paste the document JSON first', 'I understand, this removes: {list}', 'Review changes', 'Apply changes', ...KEYS].map(say)
+          const off = said.filter((x) => OTHER_REGISTER[lang].test(x))
+          ok(!off.length, `${lang}: every sentence of the dialog keeps the catalog’s register${off.length ? ' — not: ' + off.join(' | ') : ''}`)
+        }
         const fontsAt = s.lines.indexOf(line('Fonts — {list}'))
         ok(fontsAt >= 0 && JSON.stringify(s.isolated[fontsAt]) === JSON.stringify(['Rig Face', d0.fonts[0].family, fam0.filter((f) => f !== d0.fonts[0].family).join(', ')]), `${lang}: each list of families is set apart in its own isolate (${JSON.stringify(s.isolated[fontsAt])})`)
         ok(line('Pictures and other assets — {list}') === assetsLine && line('Fonts — {list}') === fontsLine, `${lang}: assets on one line and fonts on one line, every part from the catalog ("${line('Pictures and other assets — {list}')}" · "${line('Fonts — {list}')}")`)
         if (lang === 'en') {
-          ok(s.thumbs.length === total && s.thumbs[3] === '4' && line('Slides moved to another place ({n}): {ids}').endsWith(': Slide ' + s.thumbs[3]) && line('Slides removed ({n}): {ids}').endsWith('Slide ' + s.thumbs[total - 1]), `the numbers are the ones on the thumbnails (moved: ${s.thumbs[3]}, last removed: ${s.thumbs[total - 1]} of ${total} slides)`)
+          ok(s.thumbs.length === total && s.thumbs[3] === '4' && line('Slides moved ({n}): {ids}').endsWith(': Slide ' + s.thumbs[3]) && line('Slides removed ({n}): {ids}').endsWith('Slide ' + s.thumbs[total - 1]), `the numbers are the ones on the thumbnails (moved: ${s.thumbs[3]}, last removed: ${s.thumbs[total - 1]} of ${total} slides)`)
           ok(line('Slides changed ({n}): {ids}').includes('Slide 1, Slide 2') && line('Slides added ({n}): {ids}').endsWith(' — Brand new'), 'a slide with a name carries it; a rename shows under the number the deck has now')
         }
         const found = s.items.filter((x) => !x.startsWith('/'))

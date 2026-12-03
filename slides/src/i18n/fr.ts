@@ -17,7 +17,7 @@ export const fr: Catalog = {
   "Error": "Erreur",
   "pictures or other assets still in use: {n}": "images ou autres ressources encore utilisées : {n}",
   "fonts still in use: {n}": "polices encore utilisées : {n}",
-  "Slides moved to another place ({n}): {ids}": "Diapositives déplacées ({n}) : {ids}",
+  "Slides moved ({n}): {ids}": "Diapositives déplacées ({n}) : {ids}",
   "Deck title changed to: {ids}": "Titre de la présentation remplacé par : {ids}",
   "Slide size changed: {ids}": "Taille des diapositives modifiée : {ids}",
   "Theme settings changed ({n}): {ids}": "Réglages du thème modifiés ({n}) : {ids}",

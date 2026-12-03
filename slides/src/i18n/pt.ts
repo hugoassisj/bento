@@ -20,7 +20,7 @@ export const pt: Catalog = {
   "Error": "Erro",
   "pictures or other assets still in use: {n}": "imagens ou outros recursos ainda em uso: {n}",
   "fonts still in use: {n}": "fontes ainda em uso: {n}",
-  "Slides moved to another place ({n}): {ids}": "Slides movidos para outro lugar ({n}): {ids}",
+  "Slides moved ({n}): {ids}": "Slides movidos ({n}): {ids}",
   "Deck title changed to: {ids}": "Título da apresentação alterado para: {ids}",
   "Slide size changed: {ids}": "Tamanho do slide alterado: {ids}",
   "Theme settings changed ({n}): {ids}": "Configurações do tema alteradas ({n}): {ids}",

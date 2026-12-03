@@ -17,7 +17,7 @@ export const zhHans: Catalog = {
   "Error": "错误",
   "pictures or other assets still in use: {n}": "仍在使用的图片或其他素材：{n}",
   "fonts still in use: {n}": "仍在使用的字体：{n}",
-  "Slides moved to another place ({n}): {ids}": "移到其他位置的幻灯片（{n}）：{ids}",
+  "Slides moved ({n}): {ids}": "移动的幻灯片（{n}）：{ids}",
   "Deck title changed to: {ids}": "演示文稿标题改为：{ids}",
   "Slide size changed: {ids}": "幻灯片大小已更改：{ids}",
   "Theme settings changed ({n}): {ids}": "更改的主题设置（{n}）：{ids}",

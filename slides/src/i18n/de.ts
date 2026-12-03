@@ -17,7 +17,7 @@ export const de: Catalog = {
   "Error": "Fehler",
   "pictures or other assets still in use: {n}": "noch verwendete Bilder oder andere Dateien: {n}",
   "fonts still in use: {n}": "noch verwendete Schriften: {n}",
-  "Slides moved to another place ({n}): {ids}": "An eine andere Stelle verschobene Folien ({n}): {ids}",
+  "Slides moved ({n}): {ids}": "Verschobene Folien ({n}): {ids}",
   "Deck title changed to: {ids}": "Titel des Decks geändert in: {ids}",
   "Slide size changed: {ids}": "Foliengröße geändert: {ids}",
   "Theme settings changed ({n}): {ids}": "Geänderte Design-Einstellungen ({n}): {ids}",

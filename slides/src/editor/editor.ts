@@ -1740,7 +1740,7 @@ export class Editor {
       slidesLine((v) => t('Slides removed ({n}): {ids}', v), sum.removed, true, now)
       slidesLine((v) => t('Slides changed ({n}): {ids}', v), sum.changed, false, now)
       if (sum.elements) say(t('Elements changed: {n}', { n: String(sum.elements) }))
-      slidesLine((v) => t('Slides moved to another place ({n}): {ids}', v), sum.moved, false, now)
+      slidesLine((v) => t('Slides moved ({n}): {ids}', v), sum.moved, false, now)
       // the rest of the document: whatever differs is said, so "nothing
       // would change" below is only ever shown when that is the whole truth
       if (sum.title !== null) say(t('Deck title changed to: {ids}', { ids: '\u0001' }), false, clipText(sum.title, 80))
