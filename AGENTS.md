@@ -192,26 +192,77 @@ out follows them:
   `"fill": "$color.card"`, `"radius": "$radius.md"`, `"fontFamily":
   "$font.body"` (a token in `theme.tokens.set`). The value AND the binding are
   written, so changing the accent or the token later moves the element. Never
-  copy `theme.color` or a token's value in as a literal. A name that does not
-  exist lands in `dropped` with the names that do, and the property takes its
-  default. A `$token` binding written beside a literal that disagrees with it is
-  dropped when the deck opens; `dropped` says so.
+  copy `theme.color` or a token's value in as a literal. Exactly where a name
+  may stand:
+  - **a slot**: an element's `fill`, `stroke` and `color`, and a slide's
+    `background`;
+  - **a `$token`**: those, and `radius`, `opacity`, `fontSize`, `fontFamily`,
+    `fontWeight`, `letterSpacing`, `lineHeight`, `strokeWidth`, `shadow` (a
+    shadow token) and `blur`, where the token's type fits the property;
+  - **inside a nested value, both**: the colours of a table's `style`
+    (`headerBg`, `headerColor`, `zebra`, `borderColor`, `color`), a shadow's
+    `color`, the stops of `fillGradient`, `strokeGradient` and
+    `colorGradient`, the layers of `fills` and `strokes` (and a layer's own
+    gradient), and a `textStroke`. A `$token` may also set the numbers and
+    the font there: a table style's `radius`, `fontSize`, `fontFamily`,
+    `borderWidth`, `cellPadX`, `cellPadY`, a frame's `layout.gap`. The binding
+    is stored under the dotted path (`themeRefs["style.headerBg"]`,
+    `["shadow.color"]`, `["fillGradient.stops.0.color"]`);
+  - **not bound**: a table cell's own `color` and `bg`, the colours in a
+    chart's `option`, and the theme's own `table` and `chartPalette`. Nothing
+    in the format links those to the theme, so a name there is written as its
+    literal and `dropped` says it will not follow the theme. To make a table
+    follow the theme, name the colours in its `style`.
+
+  A nested value is taken whole: a table `style` you write replaces the
+  table's entire style, so write all ten keys (as in the example below); a
+  key you leave out of it is not filled in.
+- A name that does not exist lands in `dropped` with the names that do, and
+  the property takes its default: for a key of a table `style`, the deck's
+  table default for that key; for a shadow, a gradient or a paint stack,
+  which have no default, the whole property is left out and `dropped` says
+  that too. A bare word that is not a CSS colour (`"fill": "primary"`,
+  `"color": "brand"`, a hex without its `#`) is treated the same way; it is
+  never kept as a colour, which a browser would paint black. CSS colour words
+  (`white`, `tomato`, `transparent`, `none`, `currentColor`) are literals.
+- Write the name as the value, not a literal with a `themeRefs` entry
+  beside it. If you do write both they must agree: a `$token` entry that
+  disagrees with its literal is dropped when the deck opens, and a slot entry
+  that disagrees wins (the slot's colour replaces your literal); `dropped`
+  says which, with the way out.
 - `{ "use": "<component id or name>", "x": …, "y": …, "over": { "<member>":
   { "html": "…" } } }` is a copy of a component (members named by
   `component.key`, `id` or `name`; `md` works in `over`). It follows later edits
-  to the main except on the keys `over` lists. A main is a set of elements
-  sharing one `groupId`, each with `"component": { "id": …, "key": …, "main":
-  true }`.
+  to the main except on the keys `over` lists. A value in `over` is the copy's
+  own: a literal there stays that literal even where the main is bound to a
+  slot or a token (`"over": { "bg": { "fill": "#CC0000" } }` on a main whose
+  fill follows `accent1`), and a name there binds the copy to that name
+  instead. Everything `over` does not list, bindings included, still follows
+  the main and the theme. A main is a set of elements sharing one `groupId`,
+  each with `"component": { "id": …, "key": …, "main": true }`.
 - `"like": "<slide id>"` on a slide starts it from an earlier slide: its
   background (and binding), transition and recurring furniture (elements whose
   ids recur on other slides, such as a logo or footer).
 
 ```json
-{ "compact": true, "slides": [
+{ "compact": true,
+  "theme": { "background": "#101820", "color": "#F5F7FA", "accent": "#2F6FEB",
+    "tokens": { "set": {
+      "color.card": { "type": "color", "values": { "default": "#16273E" } },
+      "radius.md": { "type": "number", "values": { "default": 14 } } } } },
+  "slides": [
   { "id": "a", "elements": [
-    { "type": "shape", "shape": "rect", "x": 96, "y": 220, "w": 500, "h": 300, "fill": "$color.card" },
-    { "type": "text", "x": 120, "y": 240, "w": 452, "h": 60, "html": "Revenue", "color": "accent1" },
-    { "use": "Offer card", "x": 640, "y": 220, "over": { "title": { "html": "Growth" } } } ] },
+    { "type": "text", "x": 96, "y": 56, "w": 1088, "h": 60, "html": "Revenue", "color": "accent1" },
+    { "id": "card-bg", "type": "shape", "shape": "rect", "x": 96, "y": 160, "w": 320, "h": 200,
+      "fill": "$color.card", "radius": "$radius.md", "shadow": { "x": 0, "y": 8, "blur": 24, "color": "accent1 -40%" },
+      "groupId": "card", "groupName": "Offer card", "component": { "id": "card", "key": "bg", "main": true } },
+    { "id": "card-title", "name": "title", "type": "text", "x": 120, "y": 184, "w": 272, "h": 48, "html": "Team",
+      "groupId": "card", "component": { "id": "card", "key": "title", "main": true } },
+    { "use": "Offer card", "x": 448, "y": 160, "over": { "bg": { "fill": "#CC0000" }, "title": { "html": "Growth", "color": "#FFFFFF" } } },
+    { "type": "table", "x": 96, "y": 400, "w": 640, "h": 160, "columns": [{ "w": 2 }, { "w": 1 }],
+      "rows": [ { "cells": [{ "html": "Plan" }, { "html": "Per seat" }] }, { "cells": [{ "html": "Team" }, { "html": "12" }] } ],
+      "style": { "headerBg": "accent1", "headerColor": "#FFFFFF", "zebra": "$color.card", "borderColor": "tx1 -60%", "borderWidth": 1,
+                 "cellPadX": 16, "cellPadY": 11, "fontSize": 18, "color": "tx1", "radius": "$radius.md" } } ] },
   { "like": "a", "elements": [ { "type": "text", "x": 96, "y": 80, "w": 1088, "html": "Next" } ] } ] }
 ```
 
