@@ -635,6 +635,8 @@ export function createLinkedState(p: PropsPanel, el: SlideElement) {
   p.store.goTo(insertAt)
 }
 
+type Labelled = { id: string; name?: string; stateOf?: string; hidden?: boolean; unnumbered?: boolean }
+
 /**
  * Human label for a slide in pickers — the number the SIDEBAR shows, so an
  * author who reads "4" there finds "Slide 4" here. That is the page number
@@ -642,13 +644,11 @@ export function createLinkedState(p: PropsPanel, el: SlideElement) {
  * number it continues, marked, so two entries can share a number without
  * being confused for each other.
  */
-export function slideLabel(p: PropsPanel, s: { id: string; name?: string; stateOf?: string; hidden?: boolean; unnumbered?: boolean }, i: number): string {
+export function slideLabel(p: PropsPanel, s: Labelled, i: number): string {
   return slideLabelIn(p.store.doc, s, i)
 }
-
-/** slideLabel for a slide of any document: the open deck, or one not yet
- *  applied (the Replace from JSON summary names slides of both). */
-export function slideLabelIn(doc: BentoDoc, s: { id: string; name?: string; stateOf?: string; hidden?: boolean; unnumbered?: boolean }, i: number): string {
+/** …in any document: the Replace from JSON summary names the reply's slides too. */
+export function slideLabelIn(doc: BentoDoc, s: Labelled, i: number): string {
   const pageAt = (idx: number) => doc.slides.slice(0, idx + 1).filter((x) => paginates(x, doc)).length
   if (s.stateOf) {
     const p = doc.slides.findIndex((x) => x.id === s.stateOf)
