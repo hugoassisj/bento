@@ -443,8 +443,8 @@ export const LAYOUT_ALIASES: Record<string, string> = {
   'chart': 'layout-chart-figures',
 }
 
-/** `a text`, `an image`: the article a note puts before an element type. */
-const an = (type: string) => `${/^[aeiou]/.test(type) ? 'an' : 'a'} ${type}`
+/** `a text`, `an image`, `an SVG`: an element type as a note says it. */
+const an = (type: string) => type === 'svg' ? 'an SVG' : `${/^[aeiou]/.test(type) ? 'an' : 'a'} ${type}`
 
 const hasFrame = (el: Obj) => ['x', 'y', 'w', 'h'].every((k) => typeof el[k] === 'number')
 
@@ -478,6 +478,9 @@ function layOut(layout: Slide, els: Obj[], raw: Obj[], slideId: string, si: numb
   const fits = (slot: string, d: Obj) => slotTakes(layout.elements.find((e) => e.id === slot)!, d as unknown as SlideElement)
   const bodySlots = layout.elements.filter((e) => e.role === 'body').map((e) => e.id)
   const bodies: Obj[] = [] // `body` elements: placed once every named slot is known
+  // a slot is named by the role the element was written as (`left`, not the
+  // column's own `body`), or, for an unknown role that fell back, by its own
+  const said = (d: Obj, slot: string, role: unknown) => String((named.get(slot) ?? []).includes(d) ? d.role : role)
   els.forEach((el, i) => {
     const role = typeof el.role === 'string' ? el.role : ''
     if (!role || hasFrame(raw[i])) { extras.push(el); return }
@@ -505,7 +508,7 @@ function layOut(layout: Slide, els: Obj[], raw: Obj[], slideId: string, si: numb
   for (const slotEl of layout.elements) {
     const list = [...(named.get(slotEl.id) ?? []), ...(fallback.get(slotEl.id) ?? [])]
     const fit = list.filter((d) => slotTakes(slotEl, d as unknown as SlideElement))
-    for (const d of list) if (!fit.includes(d)) aside(d, `${an(String(d.type))} element cannot fill the \`${slotEl.role}\` slot of \`${layout.id}\`; placed at the default frame`)
+    for (const d of list) if (!fit.includes(d)) aside(d, `${an(String(d.type))} element cannot fill the \`${said(d, slotEl.id, slotEl.role)}\` slot of \`${layout.id}\`; placed at the default frame`)
     if (!fit.length) continue
     firsts.push({ ...fit[0], id: slotEl.id, role: slotEl.role })
     rests.set(slotEl.id, fit.slice(1))
@@ -518,7 +521,7 @@ function layOut(layout: Slide, els: Obj[], raw: Obj[], slideId: string, si: numb
     if (!rest.length) continue
     const slotEl = out.find((e) => e.id === slot)
     if (!slotEl || slotEl.type !== 'text' || rest.some((d) => d.type !== 'text')) {
-      for (const d of rest) aside(d, `the \`${slotEl?.role ?? slot}\` slot of \`${layout.id}\` holds one ${slotEl?.type ?? 'element'}; this one is placed at the default frame`)
+      for (const d of rest) aside(d, `the \`${said(d, slot, slotEl?.role ?? slot)}\` slot of \`${layout.id}\` holds one ${slotEl?.type ?? 'element'}; this one is placed at the default frame`)
       continue
     }
     // more than one body for a slot: stack them in it. In a frame each keeps
