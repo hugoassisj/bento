@@ -78,7 +78,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | FU-48 | fu-48-patch-frame-set-kept | AI-07 | carried | round 3 (final) FAILED 2026-12-03 ([`reviews/FU-48-round-3.md`](reviews/FU-48-round-3.md)): writes to elements already moving before the patch (derive cycle after Shift+A on two shapes + connector, FU-60) reply ok but are not kept. `mainSig` change proven safe against `main` and 1.3.0; 1,680-patch fuzz clean otherwise. Carried by FU-71. +18,730 B with AI-07 |
 | FU-71 | fu-71-patch-refuses-moving-writes | FU-48 | implementing | carries AI-07 + FU-48: refuse writes to pre-moving elements; agents.md example 1 wording ([issue](2-ai-authoring/FU-71-patch-refuses-writes-to-moving-elements.md)) |
 | FU-57 | fu-57-replace-json-final | FU-39 | review | round 2 FAILED 2026-12-03 ([`reviews/FU-57-round-2.md`](reviews/FU-57-round-2.md)): a middle- or right-click on the dimmed page of Export/Compress closes it and pastes or opens the editor's menu (also on `main`). Both round-1 findings fixed; truth test 20/20, paste matrix 70/70. +9,140 B for the stack. Fixing; round 3 (final) after |
-| FU-63 | fu-63-skill-final | FU-28a | rework | round 1 FAILED 2026-12-03 on four findings (role-picture statement wrong; `stale-colour` misses rgb/rgba; stack traces on null elements/tokens/layouts; inspect contradicts drive on compact) ([`reviews/FU-63-round-1.md`](reviews/FU-63-round-1.md)). Three new agent tasks otherwise clean |
+| FU-63 | fu-63-skill-final | FU-28a | review | round 1 findings fixed 2026-12-03 (tip `24659dc3`): role-picture text taken from `applyLayout`; `stale-colour` compares rgb across every colour form and token modes (no false positives on a light/dark swap); null/missing-elements inputs give one `{error, fix}`; new fuzz rig `test-skill-scripts-fuzz.mjs` (fast, 1.9 s); `splice.mjs --asset`. Package 624/624, browser 40/40, fuzz 16/16 (603/38/7 before). Round 2 owed |
 | FU-34 | fu-34-skill-zip-whole-folder | main | ready | |
 | FU-35 | fu-35-tidy-up-fits-and-settles | DS-10 | review | round 1 owed |
 | FU-36 | fu-36-load-report-advice-true | AI-12 | review | round 1 owed |
@@ -94,7 +94,7 @@ Every branch's added or changed rigs and upstream's quick check were run on the 
 
 The owner's instruction on 2026-12-03: continue the original plan, solve every planned issue ruthlessly, **no bugs allowed** (any reproducible defect in a branch's own code fails its review). Rule-skipped issues (format change, needs upstream, kernel, proposal, parked) stay skipped unless named. Batches of about five agents; this list is the order.
 
-1. **In flight:** FU-71 implementation (carries AI-07 + FU-48); FU-57 round-2 fix (then final review); FH-02 + FH-03 round-2 fix (then final review); FU-63 fix (carries FU-28a); FU-70 implementation (carries AI-09 + AI-09b).
+1. **In flight:** FU-71 implementation (carries AI-07 + FU-48); FU-57 round-2 fix (then final review); FH-02 + FH-03 round-2 fix (then final review); FU-63 round 2 review (carries FU-28a); FU-70 implementation (carries AI-09 + AI-09b).
 2. Reviews owed: MP-13 round 3, FU-35 round 1 (with DS-10), FU-36 round 1 (with AI-12). Confirmation reviews for the wave-1 "ready?" branches, grouped: FH-01 + FH-02 + FH-03; MP-03 + MP-07 + DS-08 + DS-09; DT-02 + MP-06 + FH-06.
 3. Reworks whose findings were lost (audit, fix, then review): F-01, DS-01, DS-11, MP-12, DT-03, DT-10.
 4. Revive dependents once parents pass: F-02, DS-02 (F-01); SC-04 (SC-01); DT-07 (DT-03); AI-15, AI-16, AI-18 (AI-07, FU-39, FU-36); AI-17 (AI-01, AI-04).
