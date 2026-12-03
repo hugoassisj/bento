@@ -68,8 +68,8 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | DT-03 | dt-03-chart-from-table-numbers | main | rework | `slides/src/model.ts` imports `./countnumber` without `.ts`, which breaks ten node rigs; owner decision: store the link in `option.series[i].encode.y` |
 | DT-10 | dt-10-code-block-tab-paste-language | FH-02 | rework | fresh review, round 3 |
 | FH-01 | fh-01-placeholder-prompt-not-content | main | ready | confirming review PASSED 2026-12-03 ([`reviews/FH-01-02-03-confirm.md`](reviews/FH-01-02-03-confirm.md)). P0; +66 B; upstream candidate |
-| FH-02 | fh-02-tab-in-plain-text-box | FH-01 | review | finding fixed 2026-12-03 (tip `2de9fd72`): Tab/Shift+Tab move every selected line and keep the selection; rig 55/55 (32/55 before). +846 B. Round 2 owed |
-| FH-03 | fh-03-caret-where-clicked | FH-02 | review | finding fixed 2026-12-03 (tip `82f92184`): caret mapped through the renderer, never inside a field or formula (end otherwise); rig 48/48 (39/48 before). Round 2 owed |
+| FH-02 | fh-02-tab-in-plain-text-box | FH-01 | review | round 2 FAILED 2026-12-03 ([`reviews/FH-02-FH-03-round-2.md`](reviews/FH-02-FH-03-round-2.md)): Tab on `<p>`/heading lines inserts an empty bullet and loses the selection; adjacent `<ol>` not joined; an empty item in the selection is left behind; `<br>` inside bold not a line. 172/172 other probes pass. +1,410 B. Fixing; round 3 (final) after |
+| FH-03 | fh-03-caret-where-clicked | FH-02 | review | round 2 FAILED only through FH-02; its own code passed (17 boxes, every character, no token broken). +738 B. Merge FH-02's fix in; round 3 (final) after |
 | FH-05 | fh-05-empty-state-title-layout | FH-01 | ready | |
 | FH-06 | fh-06-drop-image-on-canvas | main | ready? | |
 | FH-10 | fh-10-toasts-announced | main | ready | |
@@ -93,7 +93,7 @@ Every branch's added or changed rigs and upstream's quick check were run on the 
 
 The owner's instruction on 2026-12-03: continue the original plan, solve every planned issue ruthlessly, **no bugs allowed** (any reproducible defect in a branch's own code fails its review). Rule-skipped issues (format change, needs upstream, kernel, proposal, parked) stay skipped unless named. Batches of about five agents; this list is the order.
 
-1. **In flight:** FU-48 final review (carries AI-07); FU-57 round 2; FH-02 + FH-03 round 2; FU-63 fix (carries FU-28a); FU-70 implementation (carries AI-09 + AI-09b).
+1. **In flight:** FU-48 final review (carries AI-07); FU-57 round 2; FH-02 + FH-03 round-2 fix (then final review); FU-63 fix (carries FU-28a); FU-70 implementation (carries AI-09 + AI-09b).
 2. Reviews owed: MP-13 round 3, FU-35 round 1 (with DS-10), FU-36 round 1 (with AI-12). Confirmation reviews for the wave-1 "ready?" branches, grouped: FH-01 + FH-02 + FH-03; MP-03 + MP-07 + DS-08 + DS-09; DT-02 + MP-06 + FH-06.
 3. Reworks whose findings were lost (audit, fix, then review): F-01, DS-01, DS-11, MP-12, DT-03, DT-10.
 4. Revive dependents once parents pass: F-02, DS-02 (F-01); SC-04 (SC-01); DT-07 (DT-03); AI-15, AI-16, AI-18 (AI-07, FU-39, FU-36); AI-17 (AI-01, AI-04).
