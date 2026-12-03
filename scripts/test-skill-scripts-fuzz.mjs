@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// The skill's scripts never answer a deck with a stack trace.
+//
+//     node scripts/test-skill-scripts-fuzz.mjs [count] [seed]
+//
+// The bento-slides skill's scripts (inspect.mjs, splice.mjs, drive.cjs) read
+// whatever an agent hands them. A deck the app opens can still hold shapes
+// the format does not have (a null element, a null token, a layouts entry
+// without elements, a block that is JSON null), and every such path must end
+// in a result or in one line of JSON, {"error", "fix"}, never in a Node stack
+// trace (FU-63 review round 1, finding 3).
+//
+// Rows: the curated cases the review found, each run through all three
+// scripts with the problem named; then a seeded fuzzer that mutates a small
+// deck (one to three values set to null, [], {}, "", 0, -1, "x", true, or
+// removed) and runs every variant through inspect (outline and --slide 1),
+// splice (as the deck, and as the document) and drive.cjs. drive.cjs runs with
+// no browser package reachable, so it stops after its own checks with
+// {"error", "fix"}: this rig starts no browser.
+
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { spawn } from 'node:child_process'
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)))
+const DIR = join(root, 'plugins/bento-slides/skills/bento-slides/scripts')
+const COUNT = Number(process.argv[2] ?? 40)
+let seed = Number(process.argv[3] ?? 20261203)
+let checks = 0
+let failures = 0
+function ok(cond, msg) {
+  checks++
+  if (!cond) { failures++; console.log(`  FAIL  ${msg}`) } else console.log(`  ok    ${msg}`)
+}
+const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 }
+const pick = (a) => a[Math.floor(rnd() * a.length)]
+const T = (id, o = {}) => ({ id, type: 'text', x: 96, y: 96, w: 400, h: 60, html: id, fontSize: 24, fontWeight: 400, color: '#111111', align: 'left', valign: 'top', lineHeight: 1.2, rotation: 0, opacity: 1, ...o })
+const base = () => ({ format: 'bento/slides', title: 't', size: { width: 1280, height: 720 }, docId: 'd1', collab: { room: 'fixture', key: 'FIXTURE' },
+  theme: { background: '#FFFFFF', color: '#111111', accent: '#F7A600', fontFamily: 'x', palette: { accent2: '#123456' }, chartPalette: ['#F7A600'],
+    tokens: { modes: ['light', 'dark'], mode: 'light', set: { ink: { type: 'color', values: { light: '#111111', dark: '#EEEEEE' } } } } },
+  fonts: [{ family: 'F', asset: 'builtin:fraunces-900', weight: '900' }],
+  layouts: [{ id: 'L', name: 'L', background: '#FFFFFF', transition: 'fade', notes: '', elements: [T('lt', { role: 'title' })] }],
+  slides: [{ id: 's1', background: '#FFFFFF', transition: 'none', notes: '', elements: [T('a', { themeRefs: { color: '$ink' }, fx: { step: 1 } }),
+    { id: 'f', type: 'shape', shape: 'rect', x: 0, y: 0, w: 500, h: 200, fill: '#EEEEEE', stroke: 'none', strokeWidth: 0, radius: 0, rotation: 0, opacity: 1, layout: { dir: 'row', gap: 8, pad: [0, 0, 0, 0] } },
+    T('c', { parentId: 'f', groupId: 'g', component: { id: 'cmp', key: 'k0', main: true } }), { id: 'v', type: 'svg', x: 0, y: 0, w: 10, h: 10, rotation: 0, opacity: 1, asset: 'logo' }] },
+  { id: 's2', background: '#000000', transition: 'morph', notes: '', stateOf: 's1', elements: [T('a')] }],
+  assets: { logo: '<svg xmlns="http://www.w3.org/2000/svg"/>' } })
+const VALUES = [null, [], {}, '', 0, -1, 'x', true, '__delete__', [null], { a: null }]
+function mutate(doc) {
+  const paths = []
+  const walk = (v, p) => { paths.push(p); if (v && typeof v === 'object') for (const k of Object.keys(v)) walk(v[k], [...p, k]) }
+  walk(doc, [])
+  for (let i = 1 + Math.floor(rnd() * 3); i > 0; i--) {
+    const p = pick(paths.filter((q) => q.length))
+    let o = doc
+    for (const k of p.slice(0, -1)) o = o && typeof o === 'object' ? o[k] : undefined
+    if (!o || typeof o !== 'object') continue
+    const v = pick(VALUES), k = p[p.length - 1]
+    if (v === '__delete__') { if (Array.isArray(o)) o.splice(Number(k), 1); else delete o[k] } else o[k] = JSON.parse(JSON.stringify(v))
+  }
+  return doc
+}
+
+const work = mkdtempSync(join(tmpdir(), 'skill-fuzz-'))
+const wrap = (j) => `<html><script type="application/bento+json" id="bento-doc">${j === undefined ? '' : JSON.stringify(j).replace(/</g, '\\u003c')}</script></html>`
+const put = (f, text) => { writeFileSync(join(work, f), text); return f }
+put('doc.json', JSON.stringify((({ collab, ...d }) => d)(base())))
+// no browser package reachable from here: drive.cjs ends after its own checks
+const env = { ...process.env, NODE_PATH: '', HOME: work }
+delete env.MARGIN
+delete env.TIMEOUT
+const run = (script, args) => new Promise((done) => {
+  const c = spawn(process.execPath, [join(DIR, script), ...args], { cwd: work, env })
+  let out = '', err = ''
+  c.stdout.on('data', (d) => { out += d }); c.stderr.on('data', (d) => { err += d })
+  c.on('close', (status) => done({ script, args, status, out, err }))
+})
+/** A result: exit 0 with JSON or nothing on stdout, or exit 1/2 with one {error, fix} line. */
+function verdict(r) {
+  if (r.status === 0) {
+    if (r.script === 'drive.cjs') return 'drive.cjs finished without a browser'
+    if (r.err !== '') return `exit 0 with stderr: ${r.err.slice(0, 120)}`
+    if (r.out === '') return ''
+    try { JSON.parse(r.out); return '' } catch { return `exit 0 with non-JSON output: ${r.out.slice(0, 120)}` }
+  }
+  if (/\n\s+at /.test(r.err)) return `a stack trace: ${r.err.split('\n').slice(0, 2).join(' | ').slice(0, 200)}`
+  try {
+    const e = JSON.parse(r.err.trim())
+    return (r.status === 1 || r.status === 2) && typeof e.error === 'string' && e.error && typeof e.fix === 'string' && e.fix.length > 10 ? '' : `exit ${r.status}, ${r.err.slice(0, 120)}`
+  } catch { return `exit ${r.status}, not JSON: ${r.err.slice(0, 160)}` }
+}
+const parsed = (s) => { try { return JSON.parse(s) } catch { return null } }
+
+try {
+  console.log('the cases the review found, named\n')
+  const b = base()
+  const nullEl = base(); nullEl.slides[0].elements.unshift(null)
+  const nullTok = base(); nullTok.theme.tokens.set.ink = null
+  const noLayoutEls = base(); delete noLayoutEls.layouts[0].elements
+  const numHtml = base(); numHtml.slides[0].elements[0].html = 7
+  put('null-element.bento.html', wrap(nullEl)); put('null-token.bento.html', wrap(nullTok)); put('layout-no-elements.bento.html', wrap(noLayoutEls))
+  put('null-block.bento.html', wrap(null)); put('number-html.bento.html', wrap(numHtml)); put('compact.bento.html', wrap({ ...b, compact: true }))
+  const ins = async (f, extra = []) => run('inspect.mjs', [f, ...extra])
+  const r1 = await ins('null-element.bento.html')
+  ok(r1.status === 0 && (parsed(r1.out)?.problems ?? []).some((p) => /slides\[0\]\.elements\[0\] is null, not an object: the app drops it/.test(p)), `inspect: a null element is listed under problems and the outline still comes (${parsed(r1.out)?.problems?.[0] ?? r1.err.slice(0, 100)})`)
+  const r2 = await ins('null-token.bento.html')
+  ok(r2.status === 0 && (parsed(r2.out)?.problems ?? []).some((p) => /theme\.tokens\.set\["ink"\] is null, not a token/.test(p)), 'inspect: a null token is listed under problems')
+  const r3 = await ins('layout-no-elements.bento.html')
+  ok(r3.status === 0 && (parsed(r3.out)?.problems ?? []).some((p) => /layouts\[0\] \("L"\) has no "elements" array: the app does not open a deck like this/.test(p)), 'inspect: a layouts entry without elements is listed, with the warning that the app does not open it')
+  const r4 = await ins('null-block.bento.html')
+  ok(r4.status === 1 && /the #bento-doc block holds null, not a document/.test(parsed(r4.err)?.error ?? ''), `inspect: a block holding null is named (${parsed(r4.err)?.error ?? r4.err.slice(0, 80)})`)
+  const r5 = await ins('number-html.bento.html', ['--slide', '1'])
+  ok(r5.status === 0 && verdict(r5) === '', 'inspect --slide: a text box whose html is a number reads as empty text')
+  const r6 = await run('splice.mjs', ['null-block.bento.html', 'doc.json'])
+  ok(r6.status === 0 && parsed(/<script[^>]*>([\s\S]*?)<\/script>/.exec(readFileSync(join(work, 'null-block.bento.html'), 'utf8'))[1])?.slides?.length === 2, 'splice: a block holding null takes the document, as the empty app would')
+  put('bad-layouts.json', JSON.stringify({ ...JSON.parse(readFileSync(join(work, 'doc.json'), 'utf8')), layouts: [{ id: 'L' }] }))
+  put('target.bento.html', wrap(b))
+  const r7 = await run('splice.mjs', ['target.bento.html', 'bad-layouts.json'])
+  ok(r7.status === 1 && /layouts\[0\] has no "elements" array: the app does not open a deck like this/.test(parsed(r7.err)?.error ?? ''), 'splice: a document whose layouts entry has no elements is refused, the deck left as it was')
+  const r8 = await run('drive.cjs', ['layout-no-elements.bento.html'])
+  ok(r8.status === 1 && /layouts\[0\] has no "elements" array: the app does not open a deck like this/.test(parsed(r8.err)?.error ?? ''), `drive: a layouts entry without elements is named before a browser starts (${parsed(r8.err)?.error ?? r8.err.slice(0, 80)})`)
+  // finding 4: inspect's advice for a compact block is drive's
+  const ic = parsed((await ins('compact.bento.html')).err), dc = parsed((await run('drive.cjs', ['compact.bento.html'])).err)
+  ok(!!ic && !!dc && /copy the empty app \(assets\/Bento_Slides\.bento\.html\)/.test(ic.fix) && /copy the empty app \(assets\/Bento_Slides\.bento\.html\)/.test(dc.fix) && !/drive\.cjs deck\.bento\.html doc\.json/.test(ic.fix), `inspect and drive give the same advice for a compact block (${ic?.fix?.slice(0, 80)})`)
+
+  console.log(`\nfuzzed decks (${COUNT} variants, seed ${process.argv[3] ?? 20261203})\n`)
+  const jobs = []
+  for (let i = 0; i < COUNT; i++) {
+    const doc = mutate(base())
+    put(`d${i}.bento.html`, wrap(doc)); put(`s${i}.bento.html`, wrap(doc)); put(`m${i}.json`, JSON.stringify(doc))
+    jobs.push(['inspect.mjs', [`d${i}.bento.html`]], ['inspect.mjs', [`d${i}.bento.html`, '--slide', '1']], ['splice.mjs', [`s${i}.bento.html`, 'doc.json']], ['splice.mjs', [`d${i}.bento.html`, `m${i}.json`]], ['drive.cjs', [`d${i}.bento.html`]])
+  }
+  const results = []
+  for (let i = 0; i < jobs.length; i += 12) results.push(...await Promise.all(jobs.slice(i, i + 12).map(([s, a]) => run(s, a))))
+  for (const script of ['inspect.mjs', 'splice.mjs', 'drive.cjs']) {
+    const mine = results.filter((r) => r.script === script)
+    const bad = mine.map((r) => [r, verdict(r)]).filter(([, v]) => v)
+    ok(!bad.length, `${script}: ${mine.length} runs, every one a result or one {error, fix} line${bad.length ? ` (${bad.length} not: ${bad[0][0].args.join(' ')}: ${bad[0][1]})` : ''}`)
+    const generic = mine.filter((r) => /could not (read|write) this deck/.test(r.err))
+    ok(!generic.length, `${script}: no run fell through to the catch-all message${generic.length ? ` (${generic[0].args.join(' ')}: ${generic[0].err.slice(0, 160)})` : ''}`)
+  }
+} finally {
+  rmSync(work, { recursive: true, force: true })
+}
+console.log(`\n${checks - failures}/${checks} checks passed`)
+process.exit(failures ? 1 : 0)

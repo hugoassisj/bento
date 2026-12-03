@@ -218,10 +218,12 @@ Each of these fails silently: nothing errors, the deck just comes out wrong.
    so editing a slot in the JSON recolours every use, and a literal you
    hand-wrote under a slot ref is replaced. Copies are not uses: when you
    change the accent or another theme colour, `theme.chartPalette`, each
-   chart's `option.color` and series colours, `theme.table` and every unbound
-   literal keep the old colour, and `validate()` stays clean, so change them
-   in the same edit (`drive.cjs` lists what still holds an old theme colour
-   as `stale-colour`). An svg drawing in `doc.assets` that paints in the old
+   chart's `option.color`, series colours and gradient stops, `theme.table`,
+   colour tokens and every unbound literal keep the old colour, in whatever
+   notation they write it (`#FF9E8A`, `rgba(255,158,138,0.35)`), and
+   `validate()` stays clean, so change them in the same edit (`drive.cjs`
+   lists what still holds an old theme colour, compared by its red, green
+   and blue in any notation, as `stale-colour`). An svg drawing in `doc.assets` that paints in the old
    colour keeps it too; it is often a logo meant to, so ask before
    recolouring its markup.
 2. **A component copy without `sig` turns every difference into an override.**

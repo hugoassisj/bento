@@ -12,7 +12,8 @@
 // id and its number in the deck. Arguments go by kind: a .json file is
 // the document, a .html file the deck, anything else the folder for pictures.
 // Needs the playwright package (looked up from the current folder first) and
-// its Chromium. MARGIN=64 sets validate()'s side margin (1280-wide units).
+// its Chromium. MARGIN=64 sets validate()'s side margin (1280-wide units);
+// TIMEOUT=90 gives the app 90 s instead of 30 to open the deck.
 // On failure it prints {"error", "fix"} to stderr and exits 1 (2 for a usage
 // error), leaving the deck as it was.
 // SPDX-License-Identifier: MIT
@@ -180,32 +181,73 @@ function themeColours(theme) {
   return out
 }
 /**
+ * Every colour written in a string, as [r, g, b] (alpha dropped): #rgb, #rgba,
+ * #rrggbb, #rrggbbaa, rgb()/rgba() (commas or spaces, numbers or percentages,
+ * "/ alpha") and hsl()/hsla(). A gradient string yields each of its colours.
+ */
+const COLOUR = /#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b|\b(?:rgba?|hsla?)\(\s*[^()]*\)/gi
+function rgbOf(token) {
+  const t = token.toLowerCase()
+  if (t[0] === '#') {
+    const h = t.slice(1), full = h.length <= 4 ? [...h].map((c) => c + c).join('') : h
+    return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16))
+  }
+  const parts = t.slice(t.indexOf('(') + 1, -1).split(/[\s,/]+/).filter(Boolean)
+  if (parts.length < 3) return null
+  if (t.startsWith('rgb')) {
+    const ch = parts.slice(0, 3).map((p) => (p.endsWith('%') ? parseFloat(p) * 2.55 : parseFloat(p)))
+    return ch.every((n) => Number.isFinite(n)) ? ch.map((n) => Math.round(Math.min(255, Math.max(0, n)))) : null
+  }
+  const unit = parts[0].endsWith('turn') ? 360 : parts[0].endsWith('rad') && !parts[0].endsWith('grad') ? 180 / Math.PI : 1
+  const hue = parseFloat(parts[0]) * unit
+  const sat = parseFloat(parts[1]) / 100, lig = parseFloat(parts[2]) / 100
+  if (![hue, sat, lig].every(Number.isFinite)) return null
+  const k = (n) => (n + hue / 30) % 12, a = sat * Math.min(lig, 1 - lig)
+  return [0, 8, 4].map((n) => Math.round(255 * (lig - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)))))
+}
+const coloursIn = (text) => (String(text).match(COLOUR) || []).map((m) => ({ text: m, rgb: rgbOf(m) })).filter((c) => c.rgb)
+const sameRgb = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 1)
+/**
  * After a load that changed a theme colour, every place in the new document
- * still holding the old value: chartPalette, theme.table, chart option
- * colours, unbound literals. Bound uses were recoloured by the app already.
+ * still holding the old colour, in any notation and at any alpha:
+ * chartPalette, theme.table, chart option colours and gradients, unbound
+ * literals, colour tokens. Bound uses were recoloured by the app already.
  */
 function staleColours(oldTheme, doc, drawings = {}) {
   const before = themeColours(oldTheme), after = themeColours(doc && doc.theme)
-  const changed = Object.entries(before).filter(([k, v]) => typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v) && typeof after[k] === 'string' && after[k].toLowerCase() !== v.toLowerCase())
+  const changed = Object.entries(before).map(([k, v]) => [k, v, typeof v === 'string' ? coloursIn(v)[0] : null, typeof after[k] === 'string' ? coloursIn(after[k])[0] : null])
+    .filter(([, , o, n]) => o && n && !sameRgb(o.rgb, n.rgb))
   if (!changed.length) return []
   const out = []
+  const hits = (text) => { const found = []; for (const c of coloursIn(text)) for (const [k, v, o] of changed) if (sameRgb(c.rgb, o.rgb)) found.push([k, v, c.text]); return found }
   const look = (value, path, at) => {
     if (typeof value === 'string') {
-      for (const [k, v] of changed) if (value.toLowerCase() === v.toLowerCase()) out.push({ severity: 'warning', code: 'stale-colour', ...at, path,
-        message: `${path} is still ${v}, the old theme ${k}; the theme now says ${after[k]}.` })
+      for (const [k, v, as] of hits(value)) out.push({ severity: 'warning', code: 'stale-colour', ...at, path,
+        message: `${path} is still ${as}${as.toLowerCase() === v.toLowerCase() ? '' : ` (the colour of ${v})`}, the old theme ${k}; the theme now says ${after[k]}.` })
     } else if (Array.isArray(value)) value.forEach((x, i) => look(x, `${path}[${i}]`, at))
     else if (value && typeof value === 'object') for (const [k, x] of Object.entries(value)) if (k !== 'themeRefs') look(x, path ? `${path}.${k}` : k, at)
   }
-  const { background, color, accent, palette, tokens, ...rest } = (doc && doc.theme) || {}
+  const theme = (doc && doc.theme) || {}
+  const { background, color, accent, palette, tokens, ...rest } = theme
   look(rest, 'theme', {})
+  // a colour token still holding the old value keeps every use bound to it in the old colour
+  const set = tokens && typeof tokens === 'object' && tokens.set && typeof tokens.set === 'object' ? tokens.set : {}
+  for (const [name, tok] of Object.entries(set)) {
+    if (!tok || tok.type !== 'color' || !tok.values || typeof tok.values !== 'object') continue
+    for (const [mode, v] of Object.entries(tok.values)) {
+      for (const [k, old, as] of typeof v === 'string' ? hits(v) : []) out.push({ severity: 'warning', code: 'stale-colour', path: `theme.tokens.set.${name}.values.${mode}`,
+        message: `Token $${name} still holds ${as}, the old theme ${k} (${old}); the theme now says ${after[k]}. Change it in the app's Tokens tab, or rewrite every literal bound to it in the same edit.` })
+    }
+  }
   for (const s of (doc && doc.slides) || []) {
     look(s.background, 'background', { slide: s.id })
     for (const e of s.elements || []) { const { id, ...keys } = e; look(keys, '', { slide: s.id, element: id }) }
   }
   // an svg drawing that paints in the old colour: often a logo meant to keep it, so only noted
   for (const [key, markup] of Object.entries(drawings)) {
-    for (const [k, v] of changed) if (String(markup).toLowerCase().includes(v.toLowerCase())) out.push({ severity: 'info', code: 'stale-colour', path: `assets.${key}`,
-      message: `The svg drawing doc.assets["${key}"] paints in ${v}, the old theme ${k}: recolour its markup to ${after[k]} unless it is a logo meant to keep its colours.` })
+    const found = hits(markup)
+    if (found.length) out.push({ severity: 'info', code: 'stale-colour', path: `assets.${key}`,
+      message: `The svg drawing doc.assets["${key}"] paints in ${found[0][2]}, the old theme ${found[0][0]}: recolour its markup to ${after[found[0][0]]} unless it is a logo meant to keep its colours.` })
   }
   return out
 }
@@ -288,6 +330,8 @@ async function main() {
   const shots = args.find((a) => a !== deck && a !== json && !a.startsWith('--'))
   const margin = process.env.MARGIN === undefined ? undefined : Number(process.env.MARGIN)
   const all = args.includes('--all')
+  const bootSeconds = process.env.TIMEOUT === undefined ? 30 : Number(process.env.TIMEOUT)
+  if (!(bootSeconds > 0)) throw usage(`TIMEOUT must be a number of seconds above 0, not "${process.env.TIMEOUT}"`, 'Set TIMEOUT to how long the app may take to open the deck (TIMEOUT=90), or leave it unset for 30.')
   if (!deck) throw usage('no .bento.html given', 'Run: node drive.cjs deck.bento.html [doc.json] [shots-dir] (node drive.cjs --help)')
   if (margin !== undefined && !(margin >= 0)) throw usage(`MARGIN must be a number of 0 or more, not "${process.env.MARGIN}"`, 'Set MARGIN to the side margin in 1280-wide units (MARGIN=64), 0 to turn the check off, or leave it unset.')
   if (!existsSync(deck)) throw Object.assign(new Error(`${deck} does not exist`), { fix: 'Pass the path of the deck\'s .bento.html, or copy the app the skill bundles (assets/Bento_Slides.bento.html) to it first.' })
@@ -299,6 +343,9 @@ async function main() {
   try { held = block[1].trim() ? JSON.parse(block[1]) : null } catch (e) {
     throw Object.assign(new Error(`the deck's #bento-doc block is not JSON (${e.message}): the app would open its starter deck in its place`), { fix: 'Do not write into this file: ask the user for an intact copy of the deck, or for its JSON (Copy document JSON).' })
   }
+  if (!held || typeof held !== 'object' || Array.isArray(held)) held = null // null, a number, a list: the app opens its starter deck
+  const badLayout = held && Array.isArray(held.layouts) ? held.layouts.findIndex((l) => !l || typeof l !== 'object' || !Array.isArray(l.elements)) : -1
+  if (badLayout >= 0) throw Object.assign(new Error(`the deck's layouts[${badLayout}] has no "elements" array: the app does not open a deck like this`), { fix: 'Give that layouts entry "elements": [] (write the deck\'s full JSON back with splice.mjs), then run drive.cjs again.' })
   if (held && held.compact) throw Object.assign(new Error('the deck\'s block holds a compact document, which the file never should: the app reads it as the full form'), { fix: 'Copy the block\'s JSON to doc.json, copy the empty app (assets/Bento_Slides.bento.html) and run node drive.cjs app-copy.bento.html doc.json, so the deck is saved in full form.' })
   if (held && held.format === 'bento/enc') throw Object.assign(new Error('the deck is password-protected'), { fix: 'Ask the user to open it and remove the password, or to give you its JSON (Copy document JSON).' })
   if (held && held.format && held.format !== 'bento/slides') throw Object.assign(new Error(`the deck is a ${held.format} document, not bento/slides`), { fix: 'This script and skill are for bento/slides decks only.' })
@@ -315,8 +362,12 @@ async function main() {
   })
   try {
     const page = await newPage(browser, { viewport: { width: 1600, height: 1000 } })
+    const errors = []
+    page.on('pageerror', (e) => errors.push(String(e.message).split('\n')[0]))
     await page.goto(pathToFileURL(resolve(deck)).href)
-    await page.waitForFunction(() => window.bento && window.bento.loadDoc)
+    await page.waitForFunction(() => window.bento && window.bento.loadDoc, null, { timeout: bootSeconds * 1000 }).catch(() => {
+      throw Object.assign(new Error(`the app did not finish opening ${deck} within ${bootSeconds} s${errors.length ? ` (it reported: ${errors.slice(0, 2).join('; ')})` : ''}`), { fix: 'Open the deck in a browser to see whether it opens at all. Known causes: a doc.layouts entry without "elements", a value the format does not allow in theme or slides; fix the JSON with splice.mjs. If it opens there, run drive.cjs again with more time (TIMEOUT=90), since a busy machine can be slow.' })
+    })
     const out = {}
     /** validate() and this script's own checks on the deck the page holds now. */
     const check = async (loaded) => {
@@ -394,4 +445,4 @@ async function main() {
 if (require.main === module) {
   main().catch((e) => { console.error(JSON.stringify({ error: e.message, fix: e.fix || 'Check the arguments: node drive.cjs --help' })); process.exit(e.exit || 1) })
 }
-module.exports = { FIXES, fixFor, dropFix, roleLosses, assetFindings, staleColours, frameSpills }
+module.exports = { FIXES, fixFor, dropFix, roleLosses, assetFindings, staleColours, frameSpills, rgbOf, coloursIn }

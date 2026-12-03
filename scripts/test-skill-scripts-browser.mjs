@@ -234,6 +234,27 @@ try {
   const c2 = report(run(cardsDeck, 'cards-fixed.json'))
   ok(spillsOf(c2) === 0 && !(c2?.findings ?? []).some((f) => f.code === 'text-overflow'), `sizing fill on the copies' text, as design-system.md says: no spill, no overflow (${(c2?.findings ?? []).map((f) => f.code).join(', ') || 'none'})`)
 
+  console.log('\na deck the app does not open in time, and a compact block followed through (FU-63 round 1, findings 3 and 4)\n')
+  const noApp = join(dir, 'NoApp.bento.html')
+  writeFileSync(noApp, '<html><script type="application/bento+json" id="bento-doc"></script></html>')
+  const slow = spawnSync(process.execPath, [DRIVE, noApp], { cwd: dir, encoding: 'utf8', env: { ...process.env, NODE_PATH: nodePath, TIMEOUT: '3' }, timeout: 60000 })
+  let slowE = null
+  try { slowE = JSON.parse(slow.stderr.trim()) } catch { /* below */ }
+  ok(slow.status === 1 && /did not finish opening .* within 3 s/.test(slowE?.error ?? '') && /TIMEOUT=90/.test(slowE?.fix ?? '') && /layouts entry without "elements"/.test(slowE?.fix ?? ''), `a deck the app does not open in time gets its own fix (${slowE?.error ?? slow.stderr.slice(0, 120)})`)
+  // a compact block: do what inspect.mjs says, and drive.cjs takes it
+  const compactJson = JSON.stringify({ format: 'bento/slides', compact: true, slides: [{ id: 'one', elements: [{ type: 'text', x: 96, y: 96, w: 600, html: 'Saved in full' }] }] })
+  const compactDeck = join(dir, 'CompactBlock.bento.html')
+  writeFileSync(compactDeck, readFileSync(shell, 'utf8').replace(/(<script[^>]*\bid="bento-doc"[^>]*>)[\s\S]*?(<\/script>)/, (m, a, b) => a + compactJson + b))
+  const said = spawnSync(process.execPath, [join(root, 'plugins/bento-slides/skills/bento-slides/scripts/inspect.mjs'), compactDeck], { encoding: 'utf8' })
+  let saidE = null
+  try { saidE = JSON.parse(said.stderr.trim()) } catch { /* below */ }
+  ok(/copy the empty app \(assets\/Bento_Slides\.bento\.html\) to a new name and run node drive\.cjs that-copy\.bento\.html doc\.json/.test(saidE?.fix ?? ''), 'inspect.mjs says: copy the empty app and load the block\'s JSON into it with drive.cjs')
+  writeFileSync(join(dir, 'from-block.json'), compactJson)
+  copyFileSync(shell, join(dir, 'that-copy.bento.html'))
+  const followed = report(run('that-copy.bento.html', 'from-block.json'))
+  const savedCopy = JSON.parse(/<script[^>]*\bid="bento-doc"[^>]*>([\s\S]*?)<\/script>/.exec(readFileSync(join(dir, 'that-copy.bento.html'), 'utf8'))?.[1] || '{}')
+  ok(!!followed && !savedCopy.compact && savedCopy.slides?.[0]?.elements?.[0]?.html === 'Saved in full', 'following that advice saves the deck in full form')
+
   console.log('\na text child is measured at the width written, not the one the frame gives it (frames.md)\n')
   const narrowDeck = join(dir, 'Narrow.bento.html')
   copyFileSync(shell, narrowDeck)

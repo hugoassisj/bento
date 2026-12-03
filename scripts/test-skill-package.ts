@@ -1152,7 +1152,7 @@ console.log('\nchanging the accent leaves copies behind (round 3, finding 4)\n')
   const holds = (v: unknown) => JSON.stringify(v).toLowerCase().includes(A.toLowerCase())
   ok(holds(changed.theme.chartPalette) && holds(changed.theme.table) && holds(changed.slides[0].elements[2].option) && holds(changed.slides[0].elements[1].fill) && !holds(changed.slides[0].elements[0].fill), 'after an accent change in the JSON, chartPalette, theme.table, chart colours and an unbound literal keep the old accent; only the bound fill follows')
   ok(validateDoc(changed as never).findings.every((f) => f.severity === 'info' || f.code === 'unknown-key'), '…and validate() reports nothing about it')
-  ok(/Copies are not uses: when you change the accent or another theme colour, `theme\.chartPalette`, each chart's `option\.color` and series colours, `theme\.table` and every unbound literal keep the old colour, and `validate\(\)` stays clean, so change them in the same edit/.test(flat(gotchas)), 'gotcha 1 names the copies to update')
+  ok(/Copies are not uses: when you change the accent or another theme colour, `theme\.chartPalette`, each chart's `option\.color`, series colours and gradient stops, `theme\.table`, colour tokens and every unbound literal keep the old colour/.test(flat(gotchas)) && /`validate\(\)` stays clean, so change them in the same edit/.test(flat(gotchas)), 'gotcha 1 names the copies to update')
   const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as { staleColours?: (t: unknown, d: unknown) => Array<Record<string, any>> }
   const stale = (drive.staleColours ?? (() => []))(accentDeck(A).theme, changed).map((f) => `${f.element ?? ''}:${f.path}`).sort()
   ok(stale.join(' ') === ':theme.chartPalette[0] :theme.table.headerBg c:option.color[0] c:option.series[0].itemStyle.color loose:fill', `drive.cjs's stale-colour finds exactly the copies (${stale.join(' ')})`)
@@ -1207,6 +1207,39 @@ console.log('\nthe deck\'s own findings set apart; pictures named by slide (roun
   ok(/const before = json && held && !all \? await check\(false\) : null/.test(driveJs) && /out\.findings = after\.filter\(\(f\) => !had\.has\(keyOf\(f\)\)\)/.test(driveJs) && /const keyOf = \(f\) => \[f\.code, f\.slide, f\.element, f\.path\]\.join\('\|'\)/.test(driveJs), 'drive.cjs checks the deck before a load and lists only what the load added (--all lists everything)')
   ok(/out\.pictures\.push\(\{ file, slide: p\.slide, n: p\.n \}\)/.test(driveJs) && /`pictures` maps each file to its slide id and its number in the deck/.test(flat(app)), 'each picture is mapped to its slide id and number, and app.md says so')
   ok(/after a load `drive\.cjs` lists only the findings the load added/.test(flat(s3)), 'SKILL.md\'s check step says so')
+}
+
+// ---- FU-63 review round 1 ------------------------------------------------------
+console.log('\nstale-colour reads every notation, gradients and tokens (FU-63 round 1, finding 2)\n')
+{
+  const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as { staleColours?: (t: unknown, d: unknown, a?: Record<string, string>) => Array<Record<string, any>>; coloursIn?: (s: string) => Array<{ rgb: number[] }> }
+  const rgb = (t: string) => JSON.stringify((drive.coloursIn ?? (() => []))(t).map((c) => c.rgb))
+  ok(rgb('#FF9E8A') === '[[255,158,138]]' && rgb('#fa0') === '[[255,170,0]]' && rgb('#FF9E8A80') === '[[255,158,138]]' && rgb('rgba(255,158,138,0.35)') === '[[255,158,138]]'
+    && rgb('rgb(255 158 138 / 35%)') === '[[255,158,138]]' && rgb('rgb(100%,62%,54%)') === '[[255,158,138]]' && rgb('linear-gradient(90deg, rgba(255,158,138,0) 0%, #FF9E8A 100%)') === '[[255,158,138],[255,158,138]]',
+    `drive.cjs reads a colour in every notation, and each colour of a gradient string (${rgb('rgba(255,158,138,0.35)')})`)
+  // the starter deck, its accent changed the way gotcha 1 says, every hex copy of the old accent replaced
+  const st = starterDoc() as unknown as Record<string, any>
+  const OLD = st.theme.accent as string, NEW = '#3FA7D6'
+  const next = JSON.parse(JSON.stringify(st).split(OLD).join(NEW).split(OLD.toLowerCase()).join(NEW))
+  const opened = parseDoc(JSON.stringify(next))!
+  derive(opened, deriveMemory(opened))
+  const momentum = st.slides.flatMap((sl: any) => sl.elements.map((e: any) => ({ sl, e }))).find(({ e }: any) => e.type === 'chart' && e.option?.series?.[0]?.name === 'Momentum')
+  const found = (drive.staleColours ?? (() => []))(st.theme, opened)
+  const stops = found.filter((f) => f.element === momentum?.e.id && /areaStyle\.color\.colorStops\[\d\]\.color$/.test(f.path ?? ''))
+  ok(!!momentum && stops.length === 2 && stops.every((f) => /rgba\(255,158,138/.test(f.message)), `after the starter's accent change, the "Momentum" chart's two rgba gradient stops are reported (${stops.map((f) => f.path).join(', ')})`)
+  ok(found.every((f) => f.code === 'stale-colour' && /rgba\(255,158,138|#FF9E8A/i.test(f.message)), `…and nothing that is not a copy of the old accent (${found.length} in all; the deck's other rgba uses are bound and were recoloured)`)
+  // a colour token still holding the old accent
+  const tokDeck = { format: 'bento/slides', theme: { background: '#FFFFFF', color: '#111111', accent: NEW, fontFamily: 'x', tokens: { modes: ['light', 'dark'], set: { brand: { type: 'color', values: { light: OLD, dark: 'rgba(255,158,138,0.5)' } }, gap: { type: 'number', values: { light: 8, dark: 8 } } } } },
+    slides: [{ id: 's', background: '#FFFFFF', transition: 'none', notes: '', elements: [] }] }
+  const tok = (drive.staleColours ?? (() => []))({ ...tokDeck.theme, accent: OLD }, tokDeck).map((f) => f.path).sort().join(' ')
+  ok(tok === 'theme.tokens.set.brand.values.dark theme.tokens.set.brand.values.light', `a colour token still holding the old accent is reported, in each mode (${tok})`)
+  ok(/in whatever notation they write it \(`#FF9E8A`, `rgba\(255,158,138,0\.35\)`\)/.test(flat(gotchas)) && /compared by red, green and blue in any notation/.test(flat(app)), 'gotcha 1 and app.md say any notation counts')
+}
+
+console.log('\nthe scripts name what they cannot read (FU-63 round 1, findings 3 and 4)\n')
+{
+  ok(/Shapes the app tolerates and drops when it opens the deck \(a `null` element, a `null` token\) are listed under `problems`/.test(flat(ed)) && /For a compact block the fix is to copy the empty app \(`assets\/Bento_Slides\.bento\.html`\) to a new name and load the block's JSON into that copy with `drive\.cjs`/.test(flat(ed)), 'editing.md documents problems and the compact-block fix (scripts/test-skill-scripts-fuzz.mjs runs them)')
+  ok(/`TIMEOUT=90` gives the app 90 s instead of 30 to open the deck/.test(flat(app)) && /an app that did not finish opening the deck in time/.test(flat(app)), 'app.md documents TIMEOUT and the boot failure')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

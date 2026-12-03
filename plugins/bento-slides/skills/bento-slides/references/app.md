@@ -12,8 +12,9 @@ arguments go by kind, so their order does not matter). It needs the
 `playwright` package and its Chromium, looked up from the folder you run it
 in first (`npm i playwright && npx playwright install chromium`), and no
 network: the app's offline switch is on, so a deck with `collab` keys does
-not join its live room. `--help` prints the usage, and `MARGIN=64` before
-the command sets `validate()`'s side margin (in 1280-wide units).
+not join its live room. `--help` prints the usage, `MARGIN=64` before the
+command sets `validate()`'s side margin (in 1280-wide units), and
+`TIMEOUT=90` gives the app 90 s instead of 30 to open the deck.
 
 - `doc.json` is a whole document, full or compact (`"compact": true`): it
   replaces the deck's content and keeps its `docId` and `collab`, so start an
@@ -36,8 +37,10 @@ the command sets `validate()`'s side margin (in 1280-wide units).
     svg element's `asset` must be a bare key holding raw `<svg>` markup) and
     `asset-ref-unprefixed` (an image or media `src` must say `asset:<key>`),
     and, after a load that changed a theme colour, `stale-colour` for each
-    place still holding the old value (`theme.chartPalette`, chart colours,
-    `theme.table`, unbound literals; an svg drawing that paints in it is
+    place still holding the old colour, compared by red, green and blue in
+    any notation (`#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, `hsl()`)
+    and at any alpha: `theme.chartPalette`, chart colours and gradient stops,
+    `theme.table`, colour tokens, unbound literals; an svg drawing that paints in it is
     noted at `info`, since a logo may be meant to keep it). `counts` totals them by severity.
   - After a load, `findings` lists only what the load added: the deck's own
     findings from before it are counted under `before` (`stillThere`,
@@ -59,7 +62,10 @@ the command sets `validate()`'s side margin (in 1280-wide units).
   deck as it was: a deck or `doc.json` that does not exist, a file with no
   document block or an unreadable one, a compact document in the block, a
   password-protected deck, another app's document, a read-only player file,
-  a `doc.json` that is not JSON or not a document, or no browser package.
+  a `layouts` entry without `elements` (the app does not open such a deck),
+  a `doc.json` that is not JSON or not a document, no browser package, or an
+  app that did not finish opening the deck in time (its fix names the known
+  causes and `TIMEOUT`).
 - Leave out `doc.json` to check and photograph a deck without changing it.
 
 ## The page's API (`window.bento`)

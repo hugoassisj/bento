@@ -26,19 +26,38 @@ if (!block) fail(`${file} has no #bento-doc block: it is not a bento file`, 'Pas
 if (!block[1].trim()) { console.log('{"empty": true}'); process.exit(0) }
 let parsed
 try { parsed = JSON.parse(block[1]) } catch (e) { fail(`the #bento-doc block is not JSON (${e.message}); the app would open its starter deck instead`, 'Do not write into this file: ask the user for an intact copy of the deck, or for its JSON (Copy document JSON).') }
-const { collab, assets, ...doc } = parsed && typeof parsed === 'object' ? parsed : {}
-if (doc.format === 'bento/enc') fail('the deck is password-protected: its document cannot be read as JSON', 'Ask the user to open it and remove the password, or to give you its JSON (Copy document JSON).')
-if (doc.format !== undefined && doc.format !== 'bento/slides') fail(`the deck is a ${doc.format} document, not bento/slides`, 'This skill is for bento/slides decks only.')
-if (doc.compact) fail('the block holds a compact document, which the file never should: the app reads it as the full form and drops or misplaces what it lacks', 'Load that JSON through the app (node drive.cjs deck.bento.html doc.json) so the deck is saved in full form.')
-if (doc.format !== 'bento/slides' || !Array.isArray(doc.slides) || !doc.slides.length || !doc.slides.every((s) => s && Array.isArray(s.elements))) {
-  fail('the block is not a bento/slides document (it needs "format": "bento/slides" and slides with elements)', 'Ask the user for the deck as the app saved it.')
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
+if (!isObj(parsed)) fail(`the #bento-doc block holds ${JSON.stringify(parsed)}, not a document; the app opens its starter deck in its place`, 'Write a whole document into the block (splice.mjs, or drive.cjs with a doc.json), as into the empty app.')
+const { collab, assets, ...raw } = parsed
+if (raw.format === 'bento/enc') fail('the deck is password-protected: its document cannot be read as JSON', 'Ask the user to open it and remove the password, or to give you its JSON (Copy document JSON).')
+if (raw.format !== undefined && raw.format !== 'bento/slides') fail(`the deck is a ${String(raw.format)} document, not bento/slides`, 'This skill is for bento/slides decks only.')
+if (raw.compact) fail('the block holds a compact document, which the file never should: the app reads it as the full form and drops or misplaces what it lacks', 'Copy the block\'s JSON to doc.json, copy the empty app (assets/Bento_Slides.bento.html) to a new name and run node drive.cjs that-copy.bento.html doc.json, so the deck is saved in full form.')
+if (raw.format !== 'bento/slides' || !Array.isArray(raw.slides) || !raw.slides.length) {
+  fail('the block is not a bento/slides document (it needs "format": "bento/slides" and a non-empty "slides" array); the app opens its starter deck in its place', 'Ask the user for the deck as the app saved it.')
 }
+// The shapes the app tolerates when it opens a deck (it drops what it cannot
+// use) are read the same way here and listed under "problems", instead of
+// failing on them.
+const problems = []
+const objs = (list, where) => (Array.isArray(list) ? list : []).filter((v, i) => isObj(v) || (problems.push(`${where}[${i}] is ${JSON.stringify(v)}, not an object: the app drops it`), false))
+const doc = { ...raw, size: isObj(raw.size) ? raw.size : undefined, theme: isObj(raw.theme) ? raw.theme : {} }
+doc.slides = objs(raw.slides, 'slides').map((sl) => {
+  const i = raw.slides.indexOf(sl)
+  if (!Array.isArray(sl.elements)) problems.push(`slides[${i}].elements is ${JSON.stringify(sl.elements)}, not an array`)
+  return { ...sl, elements: objs(sl.elements, `slides[${i}].elements`).map((e) => ({ ...e, themeRefs: isObj(e.themeRefs) ? e.themeRefs : undefined, component: isObj(e.component) ? e.component : undefined, fx: isObj(e.fx) ? e.fx : undefined, layout: isObj(e.layout) ? e.layout : undefined })), themeRefs: isObj(sl.themeRefs) ? sl.themeRefs : undefined }
+})
+doc.layouts = objs(raw.layouts, 'layouts').filter((l, k) => Array.isArray(l.elements) || (problems.push(`layouts[${raw.layouts.indexOf(l)}] (${JSON.stringify(l.id)}) has no "elements" array: the app does not open a deck like this; give it "elements": []`), false))
+  .map((l) => ({ ...l, elements: l.elements.filter(isObj) }))
+doc.fonts = objs(raw.fonts, 'fonts')
+const tkRaw = doc.theme.tokens
+const tk = isObj(tkRaw) ? { ...tkRaw, set: Object.fromEntries(Object.entries(isObj(tkRaw.set) ? tkRaw.set : {}).filter(([n, t]) => (isObj(t) && (t.values === undefined || isObj(t.values))) || (problems.push(`theme.tokens.set[${JSON.stringify(n)}] is ${JSON.stringify(t)}, not a token: the app drops it`), false))) } : undefined
+try {
 if (wanted !== undefined) {
   const n = /^\d+$/.test(wanted) ? Number(wanted) - 1 : doc.slides.findIndex((s) => s.id === wanted)
   const s = doc.slides[n]
   if (!s) fail(`no slide ${wanted}: the deck has ${doc.slides.length} slides`, 'Pass a 1-based slide number or a slide id from the outline (node inspect.mjs deck.bento.html).')
   const plain = (h) => String(h ?? '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
-  console.log(JSON.stringify({ n: n + 1, id: s.id, layout: s.layout, transition: s.transition, background: s.background, ...(s.stateOf ? { stateOf: s.stateOf } : {}), ...(s.hidden ? { hidden: true } : {}),
+  console.log(JSON.stringify({ ...(problems.length ? { problems } : {}), n: n + 1, id: s.id, layout: s.layout, transition: s.transition, background: s.background, ...(s.stateOf ? { stateOf: s.stateOf } : {}), ...(s.hidden ? { hidden: true } : {}),
     elements: s.elements.map((e) => ({ id: e.id, type: e.type, box: [e.x, e.y, e.w, e.h],
       ...(e.type === 'text' ? { text: plain(e.html) } : {}), ...(e.type === 'code' ? { text: plain(e.content) } : {}),
       ...(e.layout ? { frame: e.layout.dir } : {}), ...(e.parentId ? { parent: e.parentId } : {}), ...(e.sizing ? { sizing: e.sizing } : {}),
@@ -71,11 +90,10 @@ for (const s of doc.slides) {
 }
 const W = doc.size?.width ?? 1280
 const boxes = doc.slides.flatMap((s) => s.elements).filter((e) => e.type === 'text' && e.w < W * 0.9)
-const tk = doc.theme?.tokens
 const modes = (Array.isArray(tk?.modes) ? tk.modes : []).filter((m) => typeof m === 'string')
 if (!modes.length) modes.push('default')
 const mode = modes.includes(tk?.mode) ? tk.mode : modes[0] // as the app picks it
-const textOf = (e) => (e.html ?? '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)
+const textOf = (e) => (typeof e.html === 'string' ? e.html : '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)
 console.log(JSON.stringify({
   format: doc.format, title: doc.title, size: doc.size,
   collab: collab ? Object.keys(collab) : null,
@@ -90,9 +108,13 @@ console.log(JSON.stringify({
   layouts: (doc.layouts ?? []).map((l) => ({ id: l.id, name: l.name, roles: l.elements.map((e) => e.role).filter(Boolean) })),
   fonts: doc.fonts ?? [],
   present: doc.present,
+  ...(problems.length ? { problems } : {}),
   slides: doc.slides.map((s, i) => ({
     n: i + 1, id: s.id, transition: s.transition,
     ...(s.stateOf ? { stateOf: s.stateOf } : {}), ...(s.hidden ? { hidden: true } : {}),
     elements: s.elements.length, text: s.elements.filter((e) => e.type === 'text').map(textOf).filter(Boolean).slice(0, 3),
   })),
 }))
+} catch (e) {
+  fail(`inspect.mjs could not read this deck (${e.message}); some value in it has a shape the app's format does not have`, 'Open the deck in the app (or run drive.cjs on it) to see whether it opens; then ask the user for the deck as the app saved it.')
+}

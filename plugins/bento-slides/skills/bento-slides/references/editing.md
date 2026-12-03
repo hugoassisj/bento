@@ -6,8 +6,11 @@ section 1 is the rule; these scripts follow it.
 On failure each script prints one line of JSON, `{ "error", "fix" }`, to
 stderr and exits 1 (2 for a usage error), leaving the files as they were:
 for a missing file, a file with no document block or an unreadable one, a
-password-protected deck, another app's document, or a compact document
-where the full form belongs.
+password-protected deck, another app's document, a compact document where
+the full form belongs, or a document whose `layouts` entry has no `elements`
+(the app does not open such a deck). For a compact block the fix is to copy
+the empty app (`assets/Bento_Slides.bento.html`) to a new name and load the
+block's JSON into that copy with `drive.cjs`.
 
 ## Reading the block: `scripts/inspect.mjs`
 
@@ -18,6 +21,10 @@ data. An empty block prints `{"empty": true}`. `--slide 3` (a 1-based
 number or a slide id) prints that slide's elements instead, in paint order:
 each id, type and box, its text, its frame and parent, its component (main
 or copy, and its overrides), its bound keys: the ids your edit refers to.
+Shapes the app tolerates and drops when it opens the deck (a `null`
+element, a `null` token) are listed under `problems` and left out of the
+rest; so is a `layouts` entry without `elements`, which the app does not
+open at all: fix that one first.
 
 `tokens.set` gives each token's type and its value in the active mode: the
 literal to write beside a `$name` ref. `bound` counts style values (paint,
@@ -37,6 +44,14 @@ keeps the deck's own `collab` and `docId` whatever the file says, puts the
 deck's `assets` back when the file has no `assets` key, escapes every `<`,
 writes the assets map on the last line, and leaves the rest of the file byte
 for byte.
+
+To replace or add one asset without writing the whole map, run
+`node scripts/splice.mjs deck.bento.html --asset logo logo.svg`. A `.svg`
+file is stored as raw markup (what an svg element's `asset` draws); any
+other file, or a `.svg` with `--data-uri`, as a data URI (what an image or
+media `src` names as `asset:logo`). It keeps the rest of the document as it
+is and prints `{ written, asset, replaced, form, bytes, usedBy }`, where
+`usedBy` lists the elements and fonts that name the key.
 
 It refuses a compact document, a password-protected deck and anything that
 is not a bento/slides document, and splices by position, so a `$` in the text

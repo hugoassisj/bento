@@ -784,3 +784,11 @@ runs:
       # published references, and release.mjs wired to the module.
       shell: bento-step {0}
       run: node scripts/test-slides-skill-zip.ts
+    - name: The skill's scripts never answer a deck with a stack trace
+      # inspect.mjs, splice.mjs and drive.cjs from the bento-slides skill, on
+      # the malformed-but-loadable decks the review found (a null element, a
+      # null token, a layouts entry without elements, a block holding null)
+      # and on 40 seeded mutations of a small deck: every run is a result or
+      # one line of JSON naming the problem and its fix. No browser starts.
+      shell: bento-step {0}
+      run: node scripts/test-skill-scripts-fuzz.mjs
