@@ -7,7 +7,7 @@ Numbered by the first run (2026-11-23 to 2026-11-25). **The full write-ups were 
 | FU-01 | Component signature depends on key order | main | not started |
 | FU-02 | `deriveChartPalette` can produce NaN | main | not started |
 | FU-03 | `window.bento.render()` in player and audience files | AI-06 | not started |
-| FU-04 | A present-only file opens on a hidden first slide | main | not started |
+| FU-04 | A present-only file opens on a hidden first slide; also "start the show from the beginning" in the editor opens on a hidden first slide (seen 2026-12-03) | main | not started |
 | FU-05 | Speaker-view listeners leak | main | not started |
 | FU-06 | The selection box survives `loadDoc` | main | not started |
 | FU-07 | Apply layout leaves a stale `themeRefs.background` | main | not started |
@@ -62,3 +62,4 @@ Numbered by the first run (2026-11-23 to 2026-11-25). **The full write-ups were 
 | FU-56 | Two node rigs run over the quick tier's 5 s limit (`test-slides-pastejson.ts` ~5 s, `test-slides-ops.ts` ~5.6 s on the AI-07 branch): speed them up or re-tier with a reason | AI-14 / AI-07 | not started (found 2026-12-03) |
 | FU-57 | Carries AI-14 + FU-39's last findings: Ctrl+V reaches the deck behind every kernel dialog; gender agreement of shared part strings in pt/es/it; long titles cut without ellipsis or wrapping. Plus the trims in `reviews/FU-39-round-3.md` | FU-39 | in progress |
 | FU-58 | An orphaned state slide is named "Variant of slide 0" in the slide list (on `main`) | main | not started (found 2026-12-03) |
+| FU-59 | `validate()` does not flag an svg element whose `asset` key points at nothing | main | not started (found 2026-12-03) |
