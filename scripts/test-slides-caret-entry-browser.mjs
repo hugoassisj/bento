@@ -18,7 +18,12 @@
 //   6. a backtick right after a pointer entry types a backtick, not a code
 //      wrap of the whole box;
 //   7. a box with a {{page}} field and $…$ maths opens without an error with
-//      a caret inside it.
+//      a caret inside it;
+//   8. in a box that switches to its source as it opens ({{page}}, {{pages}},
+//      {{date}}, inline $…$ and display $$…$$), a click on plain text puts
+//      the caret at the same spot in the source, and a click on a field's
+//      value or in a formula puts it at the end: never inside a token, so a
+//      typed letter never breaks one (it made {{pageZ}} and $E=mc^2Z$).
 import { fileURLToPath } from 'node:url'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const SHELL = process.env.SHELL_HTML || fileURLToPath(new URL('../slides/dist-single/Bento_Slides.bento.html', import.meta.url))
@@ -38,16 +43,22 @@ const DECK = { slides: [{ id: 's1', background: '#ffffff', elements: [
   text('fields', 370, 'Page {{page}} and $x^2$ here'),
   text('tick', 480, 'Tick here'),
   text('menu', 590, 'Menu words'),
-] }] }
+  text('pages', 40, 'Page {{page}} of {{pages}} here', { x: 850, w: 410, h: 70, fontSize: 28 }),
+  text('date', 130, 'Today {{date}} done', { x: 850, w: 410, h: 70, fontSize: 28 }),
+  text('inline', 220, 'Energy $E=mc^2$ then more', { x: 850, w: 410, h: 70, fontSize: 28 }),
+  text('block', 310, 'Area $$\\pi r^2$$ done', { x: 850, w: 410, h: 200, fontSize: 28 }),
+  // eleven more slides, so {{pages}} has two digits to click between
+] }, ...Array.from({ length: 11 }, (_, i) => ({ id: `more${i}`, background: '#ffffff', elements: [] }))] }
 
 async function open(browser, { touch = false, standard = true } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, hasTouch: touch })
   await ctx.addInitScript((std) => {
-    try { localStorage.setItem('bento-slideshow-started', '1') } catch {}
+    try { localStorage.setItem('bento-slideshow-started', '1'); localStorage.setItem('bento-offline', 'on') } catch {}
     // WebKit has only caretRangeFromPoint; take the standard API away to drive that path
     if (!std) delete Document.prototype.caretPositionFromPoint
   }, standard)
   await ctx.route(/^https?:/, (r) => r.abort())
+  await ctx.routeWebSocket(/.*/, (ws) => ws.close())
   const p = await ctx.newPage()
   p.errors = []
   p.on('pageerror', (e) => p.errors.push(e.message))
@@ -188,6 +199,59 @@ try {
   ok(raw === 'Page {{page}} and $x^2$ here', `showing its source while open (${JSON.stringify(raw)})`)
   await leave(p)
   ok((await html(p, 'fields')) === 'Page {{page}} and $x^2$ here', 'and closes unchanged')
+
+  console.log('\na click in a box that switches to its source\n')
+  // the point at the middle of a formula (its MathML box)
+  const formulaPoint = (id) => p.evaluate((i) => {
+    const b = document.querySelector(`.ed-stage-scale [data-el-id="${i}"] .bento-text-inner math`)?.getBoundingClientRect()
+    return b ? { x: b.left + b.width / 2, y: b.top + b.height / 2 } : null
+  }, id)
+  const shown = (id) => p.evaluate((i) => document.querySelector(`.ed-stage-scale [data-el-id="${i}"] .bento-text-inner`)?.textContent, id)
+  const tokens = ['{{page}}', '{{pages}}', '{{date}}', '$E=mc^2$', '$$\\pi r^2$$']
+  // double-click at `pt`, type Z, close; then put the box back
+  const clickType = async (id, pt, want, label) => {
+    const src = await html(p, id)
+    await p.mouse.dblclick(pt.x, pt.y)
+    await p.waitForTimeout(250)
+    const s = await selection(p)
+    await p.keyboard.type('Z')
+    await leave(p)
+    const got = await html(p, id)
+    const intact = tokens.filter((t) => src.includes(t)).every((t) => got.includes(t))
+    ok(s.open && s.collapsed && intact && got === want, `${label}: ${JSON.stringify(got)}${got === want ? '' : ` (wanted ${JSON.stringify(want)})`}`)
+    await p.evaluate(() => window.bento.undo())
+    await p.waitForTimeout(150)
+    ok((await html(p, id)) === src, `${label}: and undo puts it back`)
+  }
+  ok((await shown('pages')) === 'Page 1 of 12 here', `the fields box shows resolved values (${JSON.stringify(await shown('pages'))})`)
+  await clickType('pages', await charPoint(p, 'pages', 'here', 2), 'Page {{page}} of {{pages}} heZre', '{{page}}/{{pages}}: in "here", after both fields')
+  await clickType('pages', await charPoint(p, 'pages', ' of ', 2), 'Page {{page}} oZf {{pages}} here', 'between the two fields')
+  await clickType('pages', await charPoint(p, 'pages', 'Page', 2), 'PaZge {{page}} of {{pages}} here', 'before both fields')
+  await clickType('pages', await charPoint(p, 'pages', '12', 1), 'Page {{page}} of {{pages}} hereZ', 'between the digits of {{pages}}: the end')
+  // a click on a one-character value lands on one of its edges, which IS a
+  // place in the source (before or after the token), never inside it
+  {
+    const src = await html(p, 'pages')
+    await p.mouse.dblclick(...Object.values(await charPoint(p, 'pages', '1 of', 0)))
+    await p.waitForTimeout(250)
+    await p.keyboard.type('Z')
+    await leave(p)
+    const got = await html(p, 'pages')
+    ok(['Page Z{{page}} of {{pages}} here', 'Page {{page}}Z of {{pages}} here', 'Page {{page}} of {{pages}} hereZ'].includes(got), `on the {{page}} digit: beside the token or at the end, never in it (${JSON.stringify(got)})`)
+    await p.evaluate(() => window.bento.undo())
+    await p.waitForTimeout(150)
+    ok((await html(p, 'pages')) === src, 'and undo puts it back')
+  }
+  const day = (await shown('date')).slice('Today '.length, -' done'.length)
+  ok(day.length > 4, `{{date}} shows a date (${JSON.stringify(day)})`)
+  await clickType('date', await charPoint(p, 'date', day, Math.floor(day.length / 2)), 'Today {{date}} doneZ', `{{date}}: in the middle of "${day}", the end`)
+  await clickType('date', await charPoint(p, 'date', 'done', 2), 'Today {{date}} doZne', '{{date}}: in "done", after the field')
+  await clickType('date', await charPoint(p, 'date', 'Today', 2), 'ToZday {{date}} done', '{{date}}: in "Today", before the field')
+  await clickType('inline', await charPoint(p, 'inline', 'then', 2), 'Energy $E=mc^2$ thZen more', 'inline $…$: in "then", after the formula')
+  await clickType('inline', await charPoint(p, 'inline', 'Energy', 2), 'EnZergy $E=mc^2$ then more', 'inline $…$: in "Energy", before it')
+  await clickType('inline', await formulaPoint('inline'), 'Energy $E=mc^2$ then moreZ', 'inline $…$: in the formula, the end')
+  await clickType('block', await charPoint(p, 'block', 'done', 2), 'Area $$\\pi r^2$$ doZne', 'display $$…$$: in "done", after the formula')
+  await clickType('block', await formulaPoint('block'), 'Area $$\\pi r^2$$ doneZ', 'display $$…$$: in the formula, the end')
 
   ok(p.errors.length === 0, `no page errors${p.errors.length ? ': ' + p.errors.join(' | ') : ''}`)
   await ctx.close()
