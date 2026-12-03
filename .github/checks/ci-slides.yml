@@ -722,5 +722,8 @@ jobs:
         # kept, and never moves focus out (which committed the box and let the
         # next key replace its text); ⌘Z straight after restores the line;
         # Shift+Tab un-bullets a first-level item and does nothing on a plain
-        # line; nested bullets and table cells are unchanged.
+        # line; nested bullets and table cells are unchanged. With text
+        # selected every selected line moves one level and stays selected:
+        # paragraph and heading lines, a numbered list beside them, an empty
+        # item, a line break inside bold.
         run: node scripts/test-slides-tab-in-text-browser.mjs
