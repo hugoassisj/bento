@@ -34,6 +34,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const read = (f: string) => readFileSync(join(root, f), 'utf8')
 type Obj = Record<string, unknown>
 const els = (s: Slide) => s.elements as unknown as Obj[]
+const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
 const text = (s: Slide, id: string) => s.elements.find((e) => e.id === id) as TextElement | undefined
 const frame = (e: SlideElement | undefined) => e ? `${e.x},${e.y},${e.w}x${e.h}` : 'none'
 
@@ -293,6 +294,119 @@ console.log('\nno content is ever lost (AI-09)\n')
     }
     ok(wrong === 0, `${l.id}: ${cases} mixes of 1–${bodySlots.length + 1} \`body\` elements: the k-th fills the k-th body slot, the rest stack in the last one in order, nothing lost${bad.length ? ' — ' + bad.join(' ; ') : ''}`)
   }
+}
+
+console.log('\nrole names and ids are the author\'s: a prototype name is a role like any other, one id is one element (FU-70)\n')
+{
+  type X = Obj
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+  const show = (out: X[]) => out.map((e) => `${e.id}${e.html ? '=' + e.html : e.type !== 'text' ? ':' + e.type : ''}`).join(' ')
+  const unique = (out: X[]) => new Set(out.map((e) => e.id)).size === out.length
+  // a role named after an Object.prototype member was read as a slot nothing
+  // fills, and its text was lost with no note
+  for (const role of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) {
+    const r = expandDocWithStats({ compact: true, slides: [{ layout: 'title-content', elements: [{ role: 'title', html: 'Results' }, { role, html: 'AUTHOR TEXT' }, { role: 'body', html: 'Body' }] }] })
+    const out = els(r.doc.slides[0])
+    const n = r.stats.notes
+    ok(out.filter((e) => e.html === 'AUTHOR TEXT').length === 1 && out.find((e) => e.html === 'AUTHOR TEXT')?.id === 'ltc-body-2' && out.find((e) => e.id === 'ltc-body')?.html === 'Body'
+      && n.length === 1 && n[0].path === '/slides/0/elements/1/role' && n[0].reason.startsWith(`layout: no \`${role}\` slot in layout \`layout-title-content\` (its roles: title, body); placed after the body slot's content`),
+    `a role named \`${role}\` is an unknown role: its text is kept, after the body's, with one note (${show(out)} | ${n.map((x) => x.reason).join(' | ')})`)
+  }
+  ok(Object.getPrototypeOf(layoutRoles(byId['layout-two-col'])) === null, 'the role map has no prototype')
+  // …and in a deck's own layout such a name is a slot like any other; its id is a layout name like any other
+  const own = { id: 'constructor', name: 'Mine', background: '#FFFFFF', transition: 'fade', notes: '', elements: [
+    { id: 'm-proto', type: 'text', role: '__proto__', x: 0, y: 0, w: 600, h: 80, html: '' },
+    { id: 'm-body', type: 'text', role: 'body', x: 0, y: 100, w: 600, h: 300, html: '' }] }
+  ok(findLayout('constructor', { layouts: [own] })?.id === 'constructor' && findLayout('toString', {}) === undefined && findLayout('hasOwnProperty', { layouts: [own] }) === undefined, 'a deck\'s own layout with the id `constructor` is found by it; `toString` and `hasOwnProperty` name no layout')
+  const mine = expandDocWithStats({ compact: true, layouts: [own], slides: [{ layout: 'constructor', elements: [{ role: '__proto__', html: 'P' }, { role: 'toString', html: 'S' }, { role: 'body', html: 'B' }] }] })
+  const ms = els(mine.doc.slides[0])
+  ok(ms.find((e) => e.id === 'm-proto')?.html === 'P' && ms.find((e) => e.id === 'm-body')?.html === 'B' && ms.find((e) => e.html === 'S')?.id === 'm-body-2' && mine.stats.notes.length === 1 && /no `toString` slot/.test(mine.stats.notes[0].reason),
+    `in a deck's own layout a \`__proto__\` slot takes its text, and \`toString\` is unknown there (${show(ms)})`)
+  let threw = ''
+  try { expandDocWithStats({ compact: true, theme: { table: 'none' }, slides: [{ elements: [{ type: 'table', x: 0, y: 0, w: 200, h: 100, rows: [{ cells: [{ html: 'a' }] }] }] }] }) } catch (err) { threw = String(err) }
+  ok(!threw, `a theme whose \`table\` is not an object does not stop the deck loading${threw ? ` (${threw})` : ''}`)
+
+  // the review's reproduction: a picture kept at its own frame took the left column's id
+  const rep = expandDocWithStats({ compact: true, slides: [{ layout: 'two-col', elements: [{ role: 'left', html: 'LEFT TEXT' }, { type: 'image', id: 'l2c-left', role: 'kicker', src: PNG }] }] })
+  const rs = els(rep.doc.slides[0])
+  const pic = rs.find((e) => e.type === 'image')
+  ok(unique(rs) && rs.find((e) => e.id === 'l2c-left')?.html === 'LEFT TEXT' && pic?.id === 's1-image-4', `two-col: the left column keeps \`l2c-left\` and its text, the picture beside it gets a fresh id (${show(rs)})`)
+  ok(rep.stats.notes.some((n) => n.path === '/slides/0/elements/1/id' && n.reason === 'id `l2c-left` is already used on this slide by layout `layout-two-col`, so this element is now `s1-image-4`'), `…and the report says so, on the picture (${rep.stats.notes.map((n) => n.reason).join(' | ')})`)
+  ok(rs.filter((e) => e.id !== pic?.id).some((e) => e.html === 'LEFT TEXT'), 'deleting the picture (by its id, as the editor does) leaves LEFT TEXT')
+
+  // every path an element keeps its own id on
+  const paths: Array<[string, Obj]> = [
+    ['an element set aside (a role the layout cannot place)', { layout: 'title-content', elements: [{ role: 'body', html: 'BODY' }, { type: 'image', id: 'ltc-body', role: 'aside', src: PNG, name: 'MINE' }] }],
+    ['an element with no role', { layout: 'title-content', elements: [{ role: 'title', html: 'TITLE' }, { type: 'shape', shape: 'rect', id: 'ltc-title', name: 'MINE' }] }],
+    ['an element with its own x y w h', { layout: 'title-content', elements: [{ role: 'title', html: 'TITLE' }, { role: 'title', id: 'ltc-title', x: 600, y: 500, w: 300, h: 60, html: 'MINE' }] }],
+    ['a body stacked as `ltc-body-2`', { layout: 'title-content', elements: [{ role: 'body', html: 'B1' }, { role: 'body', html: 'B2' }, { type: 'image', id: 'ltc-body-2', src: PNG, name: 'MINE' }] }],
+    ['a stack id the author wrote first', { layout: 'title-content', elements: [{ type: 'image', id: 'ltc-body-2', src: PNG, name: 'MINE' }, { role: 'body', html: 'B1' }, { role: 'body', html: 'B2' }] }],
+    ['a frame layout\'s slot', { layout: 'stats', elements: [{ role: 'stat1', html: '40%' }, { type: 'chart', id: 'lst-stat1', role: 'stat9', name: 'MINE', option: {} }] }],
+    ['two of the author\'s own, no layout', { elements: [{ id: 'dup', type: 'text', x: 0, y: 0, w: 100, h: 40, html: 'FIRST' }, { id: 'dup', type: 'text', x: 0, y: 100, w: 100, h: 40, html: 'MINE' }] }],
+    ['an id the author wrote that a missing one is minted as', { elements: [{ type: 'text', x: 0, y: 0, w: 100, h: 40, html: 'FIRST' }, { id: 's1-text-0', type: 'text', x: 0, y: 100, w: 100, h: 40, html: 'MINE' }] }],
+  ]
+  for (const [what, slide] of paths) {
+    const r = expandDocWithStats({ compact: true, slides: [slide] })
+    const out = els(r.doc.slides[0])
+    const m = out.find((e) => e.html === 'MINE' || e.name === 'MINE')
+    const authored = (slide.elements as X[]).filter((e) => e.html || e.name).length
+    const idNotes = r.stats.notes.filter((n) => n.path.endsWith('/id'))
+    ok(unique(out) && !!m && idNotes.length === 1 && idNotes[0].reason.endsWith(`so this element is now \`${m.id}\``) && out.filter((e) => e.html || markerish(e)).length >= authored,
+      `${what}: every id on the slide is one element's, the author's element is renamed and reported (${show(out)} | ${idNotes.map((n) => n.reason).join(' | ')})`)
+  }
+  function markerish(e: X) { return e.name === 'MINE' }
+
+  // what names a renamed id: a frame's children follow the only frame; a
+  // connector stays with the element that kept the id; morph is reported
+  const refs = expandDocWithStats({ compact: true, slides: [
+    { id: 'a', elements: [
+      { id: 'box', type: 'shape', shape: 'rect', x: 0, y: 0, w: 100, h: 100 },
+      { id: 'box', type: 'shape', shape: 'rect', x: 300, y: 0, w: 300, h: 300, layout: { dir: 'col', gap: 10, pad: [10, 10, 10, 10] } },
+      { id: 'kid', type: 'text', parentId: 'box', x: 310, y: 10, w: 280, h: 50, html: 'In the frame' },
+      { id: 'wire', type: 'shape', shape: 'line', x: 100, y: 50, w: 200, h: 1, from: { el: 'box' }, to: { el: 'kid' } }] },
+    { id: 'b', elements: [{ id: 'box', type: 'shape', shape: 'rect', x: 0, y: 0, w: 100, h: 100 }] },
+  ] })
+  const ra = els(refs.doc.slides[0])
+  const frame2 = ra.find((e) => isObj(e.layout))!
+  const wire = ra.find((e) => e.id === 'wire')!
+  ok(unique(ra) && frame2.id === 'a-shape-1' && ra.find((e) => e.id === 'kid')?.parentId === 'a-shape-1' && (wire.from as Obj).el === 'box' && (wire.to as Obj).el === 'kid',
+    `two \`box\`es, the second a frame: the frame is renamed and its child follows it; the connector's end stays on the first \`box\` (${show(ra)}; kid in ${ra.find((e) => e.id === 'kid')?.parentId}, wire from ${(wire.from as Obj).el})`)
+  const rn = refs.stats.notes.find((n) => n.path === '/slides/0/elements/1/id')?.reason ?? ''
+  ok(rn === 'id `box` is already used on this slide by an element before this one, so this element is now `a-shape-1`; what it holds or links to itself follows it; 1 reference to `box` (a connector, frame child or comment) still means the first; it no longer morphs with `box` on other slides', `the note says what followed, what stayed and the morph (${rn})`)
+  const both = expandDocWithStats({ compact: true, slides: [{ id: 'c', elements: [
+    { id: 'fr', type: 'shape', shape: 'rect', x: 0, y: 0, w: 300, h: 300, layout: { dir: 'col', gap: 10, pad: [10, 10, 10, 10] } },
+    { id: 'fr', type: 'shape', shape: 'rect', x: 400, y: 0, w: 300, h: 300, layout: { dir: 'col', gap: 10, pad: [10, 10, 10, 10] } },
+    { id: 'k', type: 'text', parentId: 'fr', x: 10, y: 10, w: 200, h: 40, html: 'K' }] }] })
+  const bs = els(both.doc.slides[0])
+  ok(unique(bs) && bs.find((e) => e.id === 'k')?.parentId === 'fr' && bs[1].id === 'c-shape-1', `two frames named \`fr\`: which one a child meant cannot be told, so it stays in the first (${show(bs)})`)
+  // two copies of one component under one id: the second copy's members are
+  // renamed, and its title stays in its own frame, not the first copy's
+  const main = [
+    { id: 'cf', type: 'shape', shape: 'rect', x: 0, y: 0, w: 300, h: 200, groupId: 'gm', layout: { dir: 'col', gap: 8, pad: [8, 8, 8, 8] }, component: { id: 'card', key: 'frame', main: true } },
+    { id: 'ct', type: 'text', parentId: 'cf', x: 8, y: 8, w: 284, h: 40, html: 'Card', groupId: 'gm', component: { id: 'card', key: 'title', main: true } }]
+  const uses = expandDocWithStats({ compact: true, slides: [{ id: 'm', elements: main }, { id: 'u', elements: [{ use: 'card', id: 'k', x: 0, y: 0 }, { use: 'card', id: 'k', x: 400, y: 0 }] }] })
+  const us2 = els(uses.doc.slides[1])
+  ok(unique(us2) && us2.length === 4 && us2[1].parentId === 'k-frame' && us2[3].parentId === us2[2].id && us2[2].id !== 'k-frame' && uses.stats.notes.filter((n) => n.path === '/slides/1/elements/1/id').length === 2,
+    `two \`use\`s with one id: the second copy is renamed and its title stays in its own frame (${us2.map((e) => `${e.id}${e.parentId ? ' in ' + e.parentId : ''}`).join(', ')})`)
+  // a renamed text that asked to be fitted is fitted under its new id; a stack follows its renamed member
+  const fitted = expandDocWithStats({ compact: true, slides: [{ layout: 'title-content', elements: [{ role: 'title', html: 'T' }, { id: 'ltc-title', type: 'text', x: 0, y: 600, w: 400, html: 'MINE' }] }] })
+  const fo = els(fitted.doc.slides[0]), fm = fo.find((e) => e.html === 'MINE')!
+  ok(fm.id !== 'ltc-title' && fitted.stats.autoHeight.some((a) => a.id === fm.id) && !fitted.stats.autoHeight.some((a) => a.id === 'ltc-title'), `a renamed text with no h is listed for fitting by its new id, and the slot is not (${JSON.stringify(fitted.stats.autoHeight)})`)
+  const lay2 = { id: 'twoish', background: '#FFFFFF', transition: 'fade', notes: '', elements: [
+    { id: 'x-2', type: 'text', role: 'kicker', x: 0, y: 0, w: 600, h: 60, html: '' },
+    { id: 'x', type: 'text', role: 'body', x: 0, y: 100, w: 600, h: 400, html: '' }] }
+  const st = expandDocWithStats({ compact: true, layouts: [lay2], slides: [{ layout: 'twoish', elements: [{ role: 'kicker', html: 'K' }, { role: 'body', html: 'B1' }, { role: 'body', html: 'B2' }] }] })
+  const so = els(st.doc.slides[0]), b2 = so.find((e) => e.html === 'B2')!
+  ok(unique(so) && so.find((e) => e.id === 'x-2')?.html === 'K' && st.stats.stacks[0]?.ids.join() === `x,${b2.id}` && st.stats.autoHeight.some((a) => a.id === b2.id),
+    `a deck layout with an element \`x-2\` beside a stack on \`x\`: the second body is renamed, and the stack and the fitting list name it (${show(so)}; stack ${st.stats.stacks[0]?.ids.join()})`)
+
+  // wording
+  const svg = expandDocWithStats({ compact: true, slides: [{ layout: 'title-content', elements: [{ type: 'svg', role: 'title', markup: '<svg xmlns="http://www.w3.org/2000/svg"/>' }, { type: 'svg', role: 'aside', markup: '<svg xmlns="http://www.w3.org/2000/svg"/>' }] }] })
+  ok(svg.stats.notes.length === 2 && svg.stats.notes.every((n) => /an SVG element cannot fill the/.test(n.reason) && !/\ba svg\b/i.test(n.reason)), `notes say "an SVG element" (${svg.stats.notes.map((n) => n.reason).join(' | ')})`)
+  const leftChart = expandDocWithStats({ compact: true, slides: [{ layout: 'two-col', elements: [{ type: 'chart', role: 'left', option: {} }, { type: 'chart', role: 'right', option: {} }, { role: 'right', html: 'R' }] }] })
+  ok(leftChart.stats.notes.length === 2 && leftChart.stats.notes[0].reason === 'layout: a chart element cannot fill the `left` slot of `layout-two-col`; placed at the default frame' && /cannot fill the `right` slot/.test(leftChart.stats.notes[1].reason),
+    `a chart written as \`left\` is said not to fill the \`left\` slot, not "the \`body\` slot" (${leftChart.stats.notes.map((n) => n.reason).join(' | ')})`)
+
 }
 
 console.log('\nlayouts decks are made of: stats, big number, timeline, chart + figures (AI-09)\n')

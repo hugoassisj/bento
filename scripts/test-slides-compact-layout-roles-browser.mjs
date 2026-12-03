@@ -378,6 +378,42 @@ try {
   ok(steps.join(' → ') === 'mybox,myfr → myfr → mytx → mytx (editing)', `a placeholder in the person's frame inside a group: group, frame, text, then editing — one level per double-click, as before (${steps.join(' → ')})`)
   await p.keyboard.press('Escape')
 
+  console.log('\nrole names and ids the author wrote never lose text or join two elements (FU-70, real input)\n')
+  // a role named after an Object.prototype member was taken for a slot and its
+  // text lost with no note; a picture kept at its own frame took the left
+  // column's id, so deleting the picture deleted the column's text too
+  const PROTO = ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+  const fu70 = { compact: true, slides: [
+    { id: 'clash', layout: 'two-col', elements: [{ role: 'left', html: 'LEFT TEXT' }, { type: 'image', id: 'l2c-left', role: 'kicker', src: PNG }] },
+    ...PROTO.map((role, k) => ({ id: `p${k}`, layout: 'title-content', elements: [{ role: 'title', html: 'Results' }, { role, html: `AUTHOR TEXT ${k}` }, { role: 'body', html: 'Body' }] })),
+  ] }
+  const fr = await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify(fu70))
+  await p.waitForTimeout(500)
+  const fd = await doc()
+  const kept = PROTO.map((role, k) => {
+    const n = fr.dropped.filter((x) => x.path === `/slides/${k + 1}/elements/1/role`)
+    return fd.slides[k + 1].elements.filter((e) => e.html === `AUTHOR TEXT ${k}`).length === 1 && n.length === 1 && n[0].reason.startsWith(`layout: no \`${role}\` slot in layout \`layout-title-content\``)
+  })
+  ok(kept.every(Boolean), `loadDoc keeps the text of each role named ${PROTO.join(', ')}, with one unknown-role note each (${kept.join(', ')})`)
+  const ids0 = fd.slides[0].elements.map((e) => e.id)
+  const dupFindings = fr.findings.findings.filter((f) => f.code === 'duplicate-id')
+  const picId = fd.slides[0].elements.find((e) => e.type === 'image')?.id
+  ok(new Set(ids0).size === ids0.length && picId && picId !== 'l2c-left' && !dupFindings.length && fr.dropped.some((x) => x.path === '/slides/0/elements/1/id'), `the picture gets its own id (${ids0.join(', ')}); the report has no duplicate-id and says the picture was renamed`)
+  await thumb(0)
+  await p.mouse.click(5, 500); await p.waitForTimeout(150)
+  // the picture is drawn last (it was one of two nodes with the column's id)
+  const picBox = await p.locator(`.ed-stage-scale [data-el-id="${picId}"]`).last().boundingBox()
+  await p.mouse.click(picBox.x + picBox.width / 2, picBox.y + picBox.height / 2); await p.waitForTimeout(250)
+  const picked = await p.evaluate(() => window.bento.selection.join())
+  await p.keyboard.press('Delete'); await p.waitForTimeout(300)
+  const afterDel = (await doc()).slides[0].elements
+  const leftDrawn = await rect('l2c-left')
+  ok(picked === picId && !afterDel.some((e) => e.type === 'image') && afterDel.find((e) => e.id === 'l2c-left')?.html === 'LEFT TEXT' && leftDrawn?.text === 'LEFT TEXT',
+    `click the picture and press Delete: the picture goes, "LEFT TEXT" stays in the left column (selected ${picked}; left column ${leftDrawn?.text ?? 'gone'})`)
+  await p.evaluate(() => window.bento.undo()); await p.waitForTimeout(300)
+  ok((await doc()).slides[0].elements.filter((e) => e.type === 'image' || e.html === 'LEFT TEXT').length === 2, 'undo brings the picture back beside the text')
+
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } finally {
   await browser.close()

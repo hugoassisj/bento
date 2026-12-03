@@ -17,7 +17,9 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseDocInputReport } from '../slides/src/compactload.ts'
-import { isCompact, provisionalHeight } from '../slides/src/compact.ts'
+import { isCompact, provisionalHeight, layoutRoles } from '../slides/src/compact.ts'
+import { slotTakes, textHasContent, type SlideElement } from '../slides/src/model.ts'
+import { roleCases, markerOf, PROTO_ROLES } from './lib/compact-role-cases.ts'
 
 let failures = 0
 let checks = 0
@@ -100,6 +102,110 @@ console.log('\nthe layouts decks are made of (AI-09)\n')
   ok(d.slides[3].elements.find((e) => e.id === 'lcf-chart')?.type === 'chart', 'stats-timeline: the chart sits in the chart slot')
   ok(d.slides.every((s) => s.background === '#0F1720'), 'stats-timeline: every slide wears the deck background, not the layouts\' white')
 }
+
+console.log('\nrandom slides on every built-in layout, through the real loader (FU-70)\n')
+{
+  // the review's property test, seeded and bounded (scripts/lib/compact-role-cases.ts):
+  // random slides on every built-in layout at five deck sizes, every element
+  // type; slot, body, unknown and prototype-named roles, frames and no role; ids
+  // minted, the author's, a layout element's or a stack's. Through the loader an
+  // agent's deck takes (expand, gate, validate), as window.bento.loadDoc does
+  type Obj = Record<string, unknown> & Record<string, any>
+  const show = (out: Obj[]) => out.map((e) => `${e.id}${e.html ? '=' + e.html : e.type !== 'text' ? ':' + e.type : ''}`).join(' ')
+  const unique = (out: Obj[]) => new Set(out.map((e) => e.id)).size === out.length
+  const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
+  const next = roleCases(20261203)
+  const N = 5000
+  const fails = new Map<string, { n: number; ex: string }>()
+  const fail = (k: string, ex: unknown) => { const f = fails.get(k); if (f) f.n++; else fails.set(k, { n: 1, ex: JSON.stringify(ex).slice(0, 600) }) }
+  let protoCases = 0, collideCases = 0, renamed = 0, displaced = 0
+  for (let c = 0; c < N; c++) {
+    const { input, layout: L, ordered, collide } = next()
+    const roles = layoutRoles(L)
+    const slotIds = L.elements.map((e) => e.id)
+    let res: ReturnType<typeof parseDocInputReport>
+    try { res = parseDocInputReport(JSON.stringify(input), false) } catch (err) { fail('loading throws', { input, err: String(err) }); continue }
+    if (!res) { fail('does not load', { input }); continue }
+    const out = res.doc.slides[0].elements as unknown as Obj[]
+    const notes = res.report.dropped.filter((n) => /^\/slides\/0\/elements\/\d+\/role$/.test(n.path))
+    const ctx = { layout: L.id, els: ordered.map((e) => ({ role: e.role, id: e.id, m: e._m, t: e.type })), out: show(out) }
+    if (collide) collideCases++
+    // nothing lost, duplicated or invented
+    const want = ordered.filter((e) => e._m).map((e) => e._m).sort().join()
+    if (want !== out.flatMap(markerOf).sort().join()) fail('content in != content out', ctx)
+    if (out.some((e) => e.type === 'text' && textHasContent(e as unknown as SlideElement) && !markerOf(e).length)) fail('a text no author wrote has content', ctx)
+    // one id, one element: always, whatever ids the author wrote
+    if (!unique(out)) fail('two elements share an id', ctx)
+    if (res.report.findings.findings.some((f) => f.code === 'duplicate-id')) fail('validate() reports a duplicate id', ctx)
+    // each rename is reported once, with ids that are on the slide
+    for (const n of res.report.dropped.filter((x) => x.path.endsWith('/id'))) {
+      renamed++
+      const m = /^id `(.+?)` is already used on this slide by .+?, so this element is now `(.+?)`/.exec(n.reason)
+      if (!m || !out.some((e) => e.id === m[1]) || out.filter((e) => e.id === m[2]).length !== 1) fail('an id note names ids that are not on the slide', { n, ctx })
+    }
+    // no element gets two placement notes; a prototype-named role gets the unknown-role note
+    const per = new Map<string, number>()
+    for (const n of notes) per.set(n.path, (per.get(n.path) ?? 0) + 1)
+    if ([...per.values()].some((k) => k > 1)) fail('an element with two placement notes', ctx)
+    ordered.forEach((e, i) => {
+      if (!PROTO_ROLES.includes(e.role) || !e._m || 'x' in e) return
+      protoCases++
+      const mineN = notes.filter((n) => n.path === `/slides/0/elements/${i}/role`)
+      if (mineN.length !== 1 || !mineN[0].reason.startsWith(`layout: no \`${e.role}\` slot in layout \`${L.id}\``)) fail('a prototype-named role without its one unknown-role note', { e: e._m, ctx, notes: mineN })
+    })
+    if (collide) continue // below, an element is found in its slot by id: an author id equal to a slot's would read as placed there
+    // each element where the placement rules put it (named, then body, then unknown)
+    const expanded = (e: Obj) => ({ ...e, type: e.type ?? 'text', html: e.html ?? (e.md ? `<p>${e.md}</p>` : undefined) }) as unknown as SlideElement
+    const slotOf = (id: string) => L.elements.find((x) => x.id === id)!
+    const fitsSlot = (sid: string, e: Obj) => slotTakes(slotOf(sid), expanded(e))
+    const placeable = ordered.filter((e) => typeof e.role === 'string' && e.role && !('x' in e) && (e._m || (e.type && e.type !== 'text')))
+    const bodySlots = L.elements.filter((x) => x.role === 'body').map((x) => x.id)
+    const has = (r: string) => Object.hasOwn(roles, r)
+    const lists = new Map<string, Obj[]>()
+    const add = (s: string, e: Obj) => lists.set(s, [...(lists.get(s) ?? []), e])
+    const expected = new Map<Obj, string>(), kind = new Map<Obj, string>()
+    for (const e of placeable) if (e.role !== 'body' && has(e.role)) { kind.set(e, 'named'); if (fitsSlot(roles[e.role], e)) add(roles[e.role], e); else expected.set(e, 'aside') }
+    for (const e of placeable) if (e.role === 'body' && has('body')) {
+      kind.set(e, 'body')
+      const s = bodySlots.find((b) => fitsSlot(b, e) && !(lists.get(b) ?? []).length) ?? bodySlots[bodySlots.length - 1]
+      if (fitsSlot(s, e)) add(s, e); else expected.set(e, 'aside')
+    }
+    for (const e of placeable) if (!kind.has(e)) { kind.set(e, 'unknown'); if (has('body') && fitsSlot(roles.body, e)) add(roles.body, e); else expected.set(e, 'aside') }
+    for (const [s, list] of lists) {
+      const allText = list.every((d) => (d.type ?? 'text') === 'text')
+      list.forEach((e, k) => expected.set(e, k === 0 ? s : allText ? `${s}-${k + 1}` : 'aside'))
+    }
+    for (const e of placeable) {
+      if (!e._m) continue
+      const at = out.filter((o) => markerOf(o).includes(e._m))
+      if (at.length !== 1) continue // reported above
+      const exp = expected.get(e)!, o = at[0]
+      const mineN = notes.filter((n) => n.path === `/slides/0/elements/${ordered.indexOf(e)}/role`)
+      if (exp === 'aside') {
+        displaced++
+        if (slotIds.includes(o.id as string) && o.id !== e.id) fail('set aside, but found in a slot', { e: e._m, o: o.id, ctx })
+        if (mineN.length !== 1 || !/default frame/.test(mineN[0].reason)) fail('an element set aside without its one note', { e: e._m, ctx })
+      } else {
+        if (o.id !== exp) fail(`${kind.get(e) === 'unknown' ? 'an' : 'a'} ${kind.get(e)} element not in its slot`, { e: e._m, exp, got: o.id, ctx })
+        if (kind.get(e) === 'unknown' ? mineN.length !== 1 || !/placed after the body slot's content/.test(mineN[0].reason) : mineN.length) fail(`a placed element (${kind.get(e)} role) with the wrong notes`, { e: e._m, mineN, ctx })
+      }
+    }
+    // a frame layout drops exactly the items none of whose slots holds content
+    if (out.some((e) => isObj(e.layout))) {
+      const outer = L.elements.filter((e) => (e as unknown as Obj).layout && !e.parentId).map((e) => e.id)
+      const filled = new Set(out.filter((o) => markerOf(o).length || (o.type !== 'text' && o.type !== 'shape')).map((o) => String(o.id).replace(/-\d+$/, '')).filter((x) => slotIds.includes(x)))
+      const sub = (id: string): string[] => [id, ...L.elements.filter((e) => e.parentId === id).flatMap((e) => sub(e.id))]
+      for (const it of L.elements.filter((e) => outer.includes(e.parentId ?? ''))) {
+        const slots = sub(it.id).filter((id) => slotOf(id).role)
+        const keep = !slots.length || slots.some((id) => filled.has(id))
+        if (keep !== out.some((o) => o.id === it.id)) fail(`a frame item ${keep ? 'dropped though filled' : 'kept though empty'}`, { it: it.id, ctx })
+      }
+    }
+  }
+  ok(!fails.size && protoCases > 300 && collideCases > 1500 && renamed > 300,
+    `${N} seeded random slides (${protoCases} prototype-named roles, ${collideCases} with ids that clash, ${renamed} renames, ${displaced} set aside): nothing lost or invented, one id per element and no duplicate-id from validate(), every rename and placement truthfully reported${[...fails].map(([k, v]) => `\n        FAIL ${v.n}× ${k}: ${v.ex}`).join('')}`)
+}
+
 
 console.log('\nnames that do not resolve, through the real loader\n')
 {
