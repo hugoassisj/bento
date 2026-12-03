@@ -17,13 +17,16 @@
 // removed) and runs every variant through inspect (outline and --slide 1),
 // splice (as the deck, and as the document) and drive.cjs. drive.cjs runs with
 // no browser package reachable, so it stops after its own checks with
-// {"error", "fix"}: this rig starts no browser.
+// {"error", "fix"}: this rig starts no browser. Last, the two checks drive.cjs
+// runs on what the agent wrote (doc.json, the block's theme) take the same
+// fuzzed documents in this process.
 
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const DIR = join(root, 'plugins/bento-slides/skills/bento-slides/scripts')
@@ -49,7 +52,7 @@ const base = () => ({ format: 'bento/slides', title: 't', size: { width: 1280, h
   { id: 's2', background: '#000000', transition: 'morph', notes: '', stateOf: 's1', elements: [T('a')] }],
   assets: { logo: '<svg xmlns="http://www.w3.org/2000/svg"/>' } })
 const VALUES = [null, [], {}, '', 0, -1, 'x', true, '__delete__', [null], { a: null }]
-function mutate(doc) {
+function mutate(doc, values = VALUES) {
   const paths = []
   const walk = (v, p) => { paths.push(p); if (v && typeof v === 'object') for (const k of Object.keys(v)) walk(v[k], [...p, k]) }
   walk(doc, [])
@@ -58,7 +61,7 @@ function mutate(doc) {
     let o = doc
     for (const k of p.slice(0, -1)) o = o && typeof o === 'object' ? o[k] : undefined
     if (!o || typeof o !== 'object') continue
-    const v = pick(VALUES), k = p[p.length - 1]
+    const v = pick(values), k = p[p.length - 1]
     if (v === '__delete__') { if (Array.isArray(o)) o.splice(Number(k), 1); else delete o[k] } else o[k] = JSON.parse(JSON.stringify(v))
   }
   return doc
@@ -142,6 +145,23 @@ try {
     const generic = mine.filter((r) => /could not (read|write) this deck/.test(r.err))
     ok(!generic.length, `${script}: no run fell through to the catch-all message${generic.length ? ` (${generic[0].args.join(' ')}: ${generic[0].err.slice(0, 160)})` : ''}`)
   }
+  // after the app has loaded the deck, drive.cjs runs its own checks in this
+  // process: the deck the app read back is the app's, but two of them also take
+  // what the agent wrote, as it wrote it (doc.json for the role check, the
+  // block's theme for stale-colour), so those meet every fuzzed shape here
+  console.log('\ndrive.cjs\'s own checks on what the agent wrote\n')
+  const drive = createRequire(import.meta.url)(join(DIR, 'drive.cjs'))
+  const built = base().slides, now = { ...base(), theme: { ...base().theme, accent: '#2A9D8F', color: '#222222' } }
+  const placed = () => { const d = base(); d.compact = true; d.slides[0].layout = 'L'; d.slides[0].elements[0].fill = 'rgba(247,166,0,0.5)'
+    d.slides[0].elements.push({ id: 'r', type: 'text', role: 'title', html: 'Hi', color: '#F7A600' }, { id: 'p', type: 'image', role: 'image', src: 'x', fit: 'cover' }); return d }
+  const thrown = []
+  for (let i = 0; i < COUNT * 25; i++) {
+    const m = mutate(placed(), [...VALUES, '#F7A600', 'rgba(247,166,0', 'hsl(,,)', 'rgb(300%,x,1)'])
+    for (const [name, fn] of [['roleLosses(doc.json)', () => drive.roleLosses(m, built)], ['staleColours(block theme)', () => drive.staleColours(m.theme, now)]]) {
+      try { fn() } catch (e) { thrown.push(`${name}: ${String(e.message).slice(0, 100)} on ${JSON.stringify(m).slice(0, 160)}`) }
+    }
+  }
+  ok(!thrown.length, `roleLosses and staleColours take ${COUNT * 25} fuzzed documents without throwing${thrown.length ? ` (${thrown.length}: ${thrown[0]})` : ''}`)
 } finally {
   rmSync(work, { recursive: true, force: true })
 }
