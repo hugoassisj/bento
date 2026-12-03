@@ -18300,3 +18300,55 @@ section O of `scripts/test-draw-editor-browser.mjs`.
 
 Guarded by `scripts/test-draw-router.ts`, `scripts/test-draw-store.ts` and
 section P of `scripts/test-draw-editor-browser.mjs`.
+## 2026-12-03 — slides: compact input binds a name wherever the format carries a binding, and never stores one as a colour
+
+Compact input (`slides/src/compact.ts`) lets an agent write a palette slot or
+a `$token` where a value goes; expansion writes the literal and its
+`themeRefs` entry as a pair. The saved file stays full; no format key is
+added by any of this.
+- **A name is resolved wherever a binding can live, not only at the top
+  level.** `themeRefs` keys are dotted paths under a bindable property
+  (`untrusted.ts` `TOKEN_KEYS`; `palette.ts` and `tokens.ts` walk them), so a
+  name inside a table's `style`, a shadow, the stops of a gradient, a layer
+  of `fills` or `strokes` or a `textStroke` is written as literal plus dotted
+  ref (`style.headerBg`, `shadow.color`, `fillGradient.stops.0.color`).
+  Released shells already read these paths.
+- **Where no binding can live, the literal is written and the load report
+  says so.** A table cell's `color`/`bg`, a chart's `option` and the theme's
+  own `table` and `chartPalette` have no themeRefs path. A key was NOT
+  invented for them: the name becomes its literal and `dropped` says it will
+  not follow the theme, and for a cell that the table's `style` does bind.
+- **A name that does not resolve is reported and never stored.** The
+  property takes its default; a nested key with none (a gradient stop, a
+  shadow's colour) leaves its whole property out, which is what the gate
+  does with a list or a required key it cannot keep.
+- **A bare word that is not a CSS colour is such a name** (`"fill":
+  "primary"`). The gate accepts any word as a colour and a browser paints an
+  unknown one black. The list of CSS colour words lives in `compact.ts`
+  rather than asking `CSS.supports`, so a node tool and the browser give the
+  same report. Deprecated system colours are not in it and are reported.
+- **A value in `use.over` takes the main's binding off the copy on that
+  key.** A copy is a clone of its main, bindings included; a binding left
+  beside a new literal let the open-time palette pass write the main's colour
+  back. `themeRefs` is listed in `over` exactly when the copy's bindings
+  differ from the main's.
+- **A ref written beside a literal it disagrees with is reported, and the
+  existing open-time rule stands**: a `$token` ref is dropped (tokens.ts), a
+  palette ref wins and replaces the literal (palette.ts).
+- Left as they are, and known: a copy that overrides one bound key overrides
+  the whole `themeRefs` map (`components.ts`, the same before compact input
+  had names); a compact round trip changes `component.sig` on every copy (30
+  on the starter deck), because expansion refills bound keys in a different
+  key order and the hash reads key order, while no other value changes; a
+  table `style` written in compact input is taken whole, a key left out of
+  it is not filled.
+- **Byte cost**, `slides/dist-single/Bento_Slides.bento.html`: 694,757 B on
+  `86fb9bc`; 697,569 B with names, `use`, `like` and the theme defaults
+  (+2,812); 697,662 B with the `use.over` fix (+93); 699,489 B with nested
+  names, the literal-only reports and the colour-word list (+1,827, about
+  1.5 KB of source for the list). +4,732 B in all.
+
+Guarded by `scripts/test-slides-compact.ts`,
+`scripts/test-slides-agent-decks.ts` (which also loads every compact example
+in `AGENTS.md` as written) and
+`scripts/test-slides-compact-design-system-browser.mjs`.

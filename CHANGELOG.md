@@ -61,9 +61,14 @@ pre-1.0.
   agent left uncoloured takes your accent instead of orange, and text and
   tables it left without a font or colours use your theme's font and text
   colour and keep following them, so they stay readable when you change the
-  theme. `use` places a copy of one of your components, and `like` starts a
-  slide from an earlier one. A name that does not exist is listed in the load
-  report with the ones that do. Saved files are unchanged.
+  theme. The same names work inside a table's style, a shadow and the stops
+  of a gradient, so a table header can follow your accent. `use` places a
+  copy of one of your components, and a colour the agent gives that copy
+  stays the copy's own instead of snapping back to the component's; `like`
+  starts a slide from an earlier one. A name that does not exist, or a word
+  that is not a colour at all, is listed in the load report with the names
+  that do exist, and the element takes its usual colour rather than being
+  painted black. Saved files are unchanged.
 - **Table colours you pick stay picked.** Recolouring a table's text, grid or
   header in the panel, or choosing one of its looks, keeps your colour after
   the deck is saved and reopened; it used to snap back to the theme's colour,
