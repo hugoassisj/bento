@@ -49,6 +49,15 @@
 //      removing a picture together with the element that showed it does not.
 //      "Nothing in the deck would change" is shown for the deck's own JSON,
 //      whatever its key order and whatever identity the reply carries.
+//  13. The tick and the buttons are always on screen. At 1366×650 (a laptop)
+//      and 390×700 (a phone), with a fenced reply in prose that removes ten
+//      slides and a report of forty lines: the card is inside the window, the
+//      report scrolls inside the dialog (the body and the card do not), the
+//      tick row sits wholly above the buttons and under the report, nothing
+//      covers the tick or Apply (elementFromPoint), and the disabled Apply has
+//      its reason right above it and as its description. All measured with
+//      getBoundingClientRect; then the wheel scrolls the report without moving
+//      the tick, and a real click on the tick and on Apply applies the reply.
 // Also: a fresh summary shows Apply as not ready (aria-disabled) for half a
 // second; "Reviewing…" is on show for a painted frame before a slow parse;
 // applying uses the reviewed document instead of parsing the reply again.
@@ -653,6 +662,76 @@ try {
     ok(werrors.length === 0, `no page errors${werrors.length ? ': ' + werrors.join(' | ') : ''}`)
     await wc.close()
   })
+  console.log('\n13. The tick and the buttons are always on screen\n')
+  for (const [vw, vh] of [[1366, 650], [390, 700]]) {
+    await run(async () => {
+      const at = `${vw}×${vh}`
+      const gc = await browser.newContext({ viewport: { width: vw, height: vh } })
+      await gc.addInitScript(() => { try { localStorage.setItem('bento-slideshow-started', '1'); localStorage.setItem('bento-offline', 'on') } catch {} })
+      await gc.route(/^https?:/, (r) => r.abort())
+      if (gc.routeWebSocket) await gc.routeWebSocket(/.*/, (ws) => ws.close())
+      const g = await gc.newPage()
+      await g.goto('file://' + SHELL)
+      await g.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-topbar'))
+      await g.waitForTimeout(400)
+      const d = await g.evaluate(() => JSON.parse(JSON.stringify(window.bento.doc)))
+      const total = d.slides.length
+      d.slides = d.slides.slice(0, total - 10)
+      // forty misspelt fields: forty lines of report under the summary
+      const el = d.slides[1].elements.find((e) => e.type === 'text')
+      for (let i = 0; i < 40; i++) el['fontSze' + i] = i
+      const text = 'Here is the tidied deck, I removed the slides you no longer need:\n\n' + fenced(d) + '\n\nLet me know if you want anything else.'
+      await g.click('.ed-logo'); await g.waitForTimeout(150)
+      await g.click('.ed-file-menu [data-cmd="replace-json"]')
+      await g.waitForSelector('[role=dialog] textarea')
+      await g.evaluate((v) => { const ta = document.querySelector('[role=dialog] textarea'); ta.focus(); ta.value = v; ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })) }, text)
+      await g.waitForFunction(() => { const b = document.querySelector('[role=dialog] .ed-btn-primary'); return b?.textContent === 'Apply changes' && !b.hasAttribute('aria-disabled') }, null, { timeout: 15000 })
+      await g.waitForTimeout(200)
+      const measure = () => g.evaluate(() => {
+        const box = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, cx: b.left + b.width / 2, cy: b.top + b.height / 2 } }
+        const card = document.querySelector('.bkd-card'), body = card.querySelector('.ed-replace'), row = card.querySelector('.ed-replace-confirm'), tick = row.querySelector('input')
+        const apply = card.querySelector('.ed-btn-primary'), acts = card.querySelector('.bkd-actions'), sc = card.querySelector('.ed-replace-scroll'), st = card.querySelector('[role=status]')
+        const over = (e) => { const b = box(e); const hit = document.elementFromPoint(b.cx, b.cy); return hit === e ? 'itself' : (hit?.className || hit?.tagName || 'nothing') }
+        const why = document.getElementById(apply.getAttribute('aria-describedby') ?? '')
+        return {
+          vw: innerWidth, vh: innerHeight, card: box(card), row: box(row), tick: box(tick), apply: box(apply), acts: box(acts), sc: box(sc), last: box(card.querySelector('.ed-replace-report li:last-child')),
+          buttons: [...acts.children].map(box), overTick: over(tick), overApply: over(apply), rowShown: !row.hidden && row.offsetParent !== null, rowText: row.textContent,
+          scroll: sc ? [sc.scrollHeight, sc.clientHeight, sc.scrollTop] : null, bodyScroll: [body.scrollHeight, body.clientHeight], cardScroll: [card.scrollHeight, card.clientHeight],
+          lines: card.querySelectorAll('.ed-replace-report li').length, statusIn: !!sc?.contains(st), disabled: apply.disabled, why: why?.textContent ?? null, slides: window.bento.doc.slides.length,
+        }
+      })
+      const m = await measure()
+      const r = (b) => b ? `${Math.round(b.top)}–${Math.round(b.bottom)}` : 'none'
+      ok(m.lines >= 40 && m.rowShown && m.disabled && /this removes: 10 of \d+ slides$/.test(m.rowText), `${at}: a report of ${m.lines} lines, the tick asked for, Apply disabled ("${m.rowText}")`)
+      ok(m.card.top >= 0 && m.card.bottom <= m.vh + 0.5 && m.card.left >= 0 && m.card.right <= m.vw + 0.5, `${at}: the card is inside the window (${r(m.card)} of ${m.vh})`)
+      ok(m.row.top >= m.card.top && m.row.bottom <= m.card.bottom && m.row.bottom <= m.vh, `${at}: the tick row is inside the card and the window (row ${r(m.row)}, card ${r(m.card)})`)
+      ok(m.row.bottom <= m.acts.top + 0.5, `${at}: the tick row ends above the buttons (row ${r(m.row)}, buttons ${r(m.acts)})`)
+      ok(m.acts.bottom <= m.card.bottom + 0.5 && m.buttons.every((b) => b.top >= m.row.bottom - 0.5 && b.bottom <= m.card.bottom + 0.5 && b.left >= m.card.left && b.right <= m.card.right), `${at}: every button is inside the card, under the tick row`)
+      ok(m.overTick === 'itself', `${at}: nothing covers the tick (elementFromPoint at its centre: ${m.overTick})`)
+      ok(m.overApply === 'itself', `${at}: nothing covers Apply changes (${m.overApply})`)
+      ok(!!m.sc && m.statusIn && m.sc.bottom <= m.row.top + 0.5, `${at}: the summary and report end above the tick row (${r(m.sc)} then ${r(m.row)})`)
+      ok(!!m.scroll && m.scroll[0] > m.scroll[1] + 50 && m.bodyScroll[0] <= m.bodyScroll[1] + 1 && m.cardScroll[0] <= m.cardScroll[1] + 1, `${at}: the report scrolls inside the dialog — it alone (report ${m.scroll}, body ${m.bodyScroll}, card ${m.cardScroll})`)
+      ok(m.apply.top - m.row.bottom < 48 && m.why === m.rowText && m.rowText !== '', `${at}: the reason Apply is disabled is the line right above it (${Math.round(m.apply.top - m.row.bottom)} px) and its description`)
+      // the wheel over the report scrolls it; the tick and the buttons stay
+      if (m.sc) {
+        await g.mouse.move((m.sc.left + m.sc.right) / 2, (m.sc.top + m.sc.bottom) / 2)
+        await g.mouse.wheel(0, 4000); await g.waitForTimeout(250)
+      }
+      const m2 = await measure()
+      ok(!!m2.scroll && m2.scroll[2] > 0 && m2.scroll[2] >= m2.scroll[0] - m2.scroll[1] - 1 && m2.last.bottom <= m2.row.top + 0.5 && m2.last.top >= m2.sc.top - 0.5, `${at}: the wheel scrolls the report to its last line, still above the tick (scrolled ${m2.scroll?.[2]} px)`)
+      ok(m2.row.top === m.row.top && m2.apply.top === m.apply.top && m2.overTick === 'itself', `${at}: the tick and the buttons did not move`)
+      // trusted input: the tick, then Apply
+      await g.mouse.click(m2.apply.cx, m2.apply.cy); await g.waitForTimeout(150)
+      ok((await measure()).slides === total, `${at}: a click on the disabled Apply applies nothing`)
+      await g.mouse.click(m2.tick.cx, m2.tick.cy); await g.waitForTimeout(100)
+      const m3 = await measure()
+      ok(!m3.disabled && m3.overApply === 'itself', `${at}: a click where the tick is measured ticks it and enables Apply`)
+      await g.mouse.click(m3.apply.cx, m3.apply.cy); await g.waitForTimeout(300)
+      const end = await g.evaluate(() => ({ open: !!document.querySelector('[role=dialog]'), slides: window.bento.doc.slides.length }))
+      ok(!end.open && end.slides === total - 10, `${at}: a click where Apply is measured applies it (${end.slides} slides)`)
+      await gc.close()
+    })
+  }
 } finally {
   await browser.close()
 }

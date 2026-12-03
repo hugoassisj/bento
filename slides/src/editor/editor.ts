@@ -1534,11 +1534,19 @@ export class Editor {
     tick.type = 'checkbox'
     const tickText = document.createElement('span')
     confirmRow.append(tick, tickText)
-    body.append(hint, ta, status, list, confirmRow)
+    // The summary and the report scroll together, inside the body: the tick
+    // and the buttons under it never leave the screen, however long the
+    // report or short the window (styles.css .ed-replace).
+    const scroll = div('ed-replace-scroll')
+    scroll.append(status, list)
+    body.append(hint, ta, scroll, confirmRow)
     const btn = (label: string, cls = 'ed-btn') => { const b = document.createElement('button'); b.className = cls; b.textContent = label; return b }
     const copyB = btn(t('Copy report'))
     const cancelB = btn(t('Cancel'))
     const applyB = btn(t('Review changes'), 'ed-btn ed-btn-primary')
+    // why Apply is disabled is the line right above it, and its description
+    confirmRow.id = 'ed-replace-why'
+    applyB.setAttribute('aria-describedby', confirmRow.id)
     let reviewed: string | null = null // the textarea text the summary on show describes
     let result: { doc: import('../model').BentoDoc; report: LoadReport } | null = null // …and what it describes
     let report: string[] = []
@@ -1572,6 +1580,8 @@ export class Editor {
       applyB.removeAttribute('aria-disabled')
       applyB.textContent = t('Review changes')
       applyB.disabled = false
+      confirmRow.hidden = true
+      tickText.textContent = ''
     }
     const review = (then?: () => void) => {
       clearTimeout(timer)
@@ -1579,7 +1589,6 @@ export class Editor {
       const mine = gen
       report = []
       list.replaceChildren()
-      confirmRow.hidden = true
       tick.checked = false
       // say so before the parse holds the page: a multi-MB reply takes seconds
       const busy = div('')
@@ -1708,7 +1717,6 @@ export class Editor {
       stale()
       status.replaceChildren()
       list.replaceChildren()
-      confirmRow.hidden = true
       clearTimeout(timer)
       // a paste is reviewed by itself (typing waits for the press); a very
       // large one waits for the press too, so the page never stalls unasked
@@ -1728,7 +1736,6 @@ export class Editor {
       d.textContent = t('The deck changed — review again')
       status.replaceChildren(d)
       list.replaceChildren()
-      confirmRow.hidden = true
     })
     copyB.addEventListener('click', () => {
       const copy = () => {
