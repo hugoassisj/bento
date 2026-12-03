@@ -37,7 +37,8 @@ the command sets `validate()`'s side margin (in 1280-wide units).
     `asset-ref-unprefixed` (an image or media `src` must say `asset:<key>`),
     and, after a load that changed a theme colour, `stale-colour` for each
     place still holding the old value (`theme.chartPalette`, chart colours,
-    `theme.table`, unbound literals). `counts` totals them by severity.
+    `theme.table`, unbound literals; an svg drawing that paints in it is
+    noted at `info`, since a logo may be meant to keep it). `counts` totals them by severity.
   - After a load, `findings` lists only what the load added: the deck's own
     findings from before it are counted under `before` (`stillThere`,
     `gone`, `byCode`), matched by code, slide, element and path. `--all`

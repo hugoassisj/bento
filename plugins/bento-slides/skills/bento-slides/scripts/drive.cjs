@@ -184,7 +184,7 @@ function themeColours(theme) {
  * still holding the old value: chartPalette, theme.table, chart option
  * colours, unbound literals. Bound uses were recoloured by the app already.
  */
-function staleColours(oldTheme, doc) {
+function staleColours(oldTheme, doc, drawings = {}) {
   const before = themeColours(oldTheme), after = themeColours(doc && doc.theme)
   const changed = Object.entries(before).filter(([k, v]) => typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v) && typeof after[k] === 'string' && after[k].toLowerCase() !== v.toLowerCase())
   if (!changed.length) return []
@@ -201,6 +201,11 @@ function staleColours(oldTheme, doc) {
   for (const s of (doc && doc.slides) || []) {
     look(s.background, 'background', { slide: s.id })
     for (const e of s.elements || []) { const { id, ...keys } = e; look(keys, '', { slide: s.id, element: id }) }
+  }
+  // an svg drawing that paints in the old colour: often a logo meant to keep it, so only noted
+  for (const [key, markup] of Object.entries(drawings)) {
+    for (const [k, v] of changed) if (String(markup).toLowerCase().includes(v.toLowerCase())) out.push({ severity: 'info', code: 'stale-colour', path: `assets.${key}`,
+      message: `The svg drawing doc.assets["${key}"] paints in ${v}, the old theme ${k}: recolour its markup to ${after[k]} unless it is a logo meant to keep its colours.` })
   }
   return out
 }
@@ -321,7 +326,9 @@ async function main() {
       const builtDoc = await page.evaluate(() => { const d = window.bento.read(); delete d.assets; return d })
       const built = builtDoc.slides
       const heads = await page.evaluate(() => Object.fromEntries(Object.entries(window.bento.doc.assets || {}).map(([k, v]) => [k, String(v).slice(0, 200)])))
-      return [...(loaded ? roleLosses(doc, built) : []), ...assetFindings(built, heads), ...frameSpills(built), ...(loaded && held ? staleColours(held.theme, builtDoc) : []), ...v.findings.filter((f) => f.code !== 'collab-secrets-present')]
+      const drawings = loaded && held ? await page.evaluate(() => { const d = window.bento.doc, used = new Set(d.slides.flatMap((s) => s.elements.filter((e) => e.type === 'svg' && e.asset).map((e) => e.asset)))
+        return Object.fromEntries([...used].filter((k) => typeof (d.assets || {})[k] === 'string').map((k) => [k, d.assets[k].slice(0, 200000)])) }) : {}
+      return [...(loaded ? roleLosses(doc, built) : []), ...assetFindings(built, heads), ...frameSpills(built), ...(loaded && held ? staleColours(held.theme, builtDoc, drawings) : []), ...v.findings.filter((f) => f.code !== 'collab-secrets-present')]
         .map((f) => ({ severity: f.severity, code: f.code, slide: f.slide, element: f.element, path: f.path, message: f.message, fix: fixFor(f.code) }))
     }
     const keyOf = (f) => [f.code, f.slide, f.element, f.path].join('|')

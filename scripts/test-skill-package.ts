@@ -1141,6 +1141,9 @@ console.log('\nchanging the accent leaves copies behind (round 3, finding 4)\n')
   const stale = (drive.staleColours ?? (() => []))(accentDeck(A).theme, changed).map((f) => `${f.element ?? ''}:${f.path}`).sort()
   ok(stale.join(' ') === ':theme.chartPalette[0] :theme.table.headerBg c:option.color[0] c:option.series[0].itemStyle.color loose:fill', `drive.cjs's stale-colour finds exactly the copies (${stale.join(' ')})`)
   ok((drive.staleColours ?? (() => [1]))(accentDeck(A).theme, loadOpen(accentDeck(A)).doc).length === 0, '…and nothing when no theme colour changed')
+  const drawn = (drive.staleColours ?? (() => []))(accentDeck(A).theme, changed, { logo: `<svg><circle fill="${A.toLowerCase()}"/></svg>`, other: '<svg><circle fill="#000"/></svg>' }).filter((f) => f.path?.startsWith('assets.'))
+  ok(drawn.length === 1 && drawn[0].path === 'assets.logo' && drawn[0].severity === 'info', 'an svg drawing painting in the old accent is noted, at info')
+  ok(/An svg drawing in `doc\.assets` that paints in the old colour keeps it too; it is often a logo meant to, so ask before recolouring its markup/.test(flat(gotchas)), 'gotcha 1 says so')
 }
 
 console.log('\na card added to a frame of copies, without editing the main (round 3, finding 5)\n')

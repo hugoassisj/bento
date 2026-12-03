@@ -221,7 +221,9 @@ Each of these fails silently: nothing errors, the deck just comes out wrong.
    chart's `option.color` and series colours, `theme.table` and every unbound
    literal keep the old colour, and `validate()` stays clean, so change them
    in the same edit (`drive.cjs` lists what still holds an old theme colour
-   as `stale-colour`).
+   as `stale-colour`). An svg drawing in `doc.assets` that paints in the old
+   colour keeps it too; it is often a logo meant to, so ask before
+   recolouring its markup.
 2. **A component copy without `sig` turns every difference into an override.**
    A copy with no `sig` reads its main as unmoved, so each key where it differs
    from the main is recorded in `component.over` and stops following the main.
