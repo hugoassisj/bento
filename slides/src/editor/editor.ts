@@ -1746,7 +1746,10 @@ export class Editor {
       // settings by the names the editor shows them under, not the model's keys
       slidesLine((v) => t('Theme settings changed ({n}): {ids}', v), sum.theme, false, themeLabel)
       // assets, then fonts, each on one line: what was added, changed and
-      // removed, and how many of the removed the deck still uses
+      // removed, and how many of the removed the deck still uses. The four
+      // parts serve both lines, so a catalog words them so they agree with
+      // neither noun (French, Spanish, Italian, Portuguese: nouns, such as
+      // "ajouts", never a participle that takes a gender)
       const { assets, fonts } = sum
       const parts = (added: string, changed: string, removed: string, used: number, gone: boolean) => [
         added && t('added: {x}', { x: added }), changed && t('changed: {x}', { x: changed }), removed && t('removed: {x}', { x: removed }),

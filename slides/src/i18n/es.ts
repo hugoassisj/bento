@@ -6,9 +6,9 @@ import type { Catalog } from '../i18n'
 export const es: Catalog = {
   "Pictures and other assets — {list}": "Imágenes y otros recursos — {list}",
   "Fonts — {list}": "Fuentes — {list}",
-  "added: {x}": "añadidos: {x}",
-  "changed: {x}": "modificados: {x}",
-  "removed: {x}": "eliminados: {x}",
+  "added: {x}": "adiciones: {x}",
+  "changed: {x}": "cambios: {x}",
+  "removed: {x}": "eliminaciones: {x}",
   "still in use: {x}": "aún en uso: {x}",
   "Body font": "Fuente del texto",
   "Heading font": "Fuente de los títulos",

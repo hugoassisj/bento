@@ -886,6 +886,13 @@ try {
         ok(line('Theme settings changed ({n}): {ids}') === fill(say('Theme settings changed ({n}): {ids}'), { n: 1, ids: say('Code colors') })
           && line('Other deck settings changed ({n}): {ids}') === fill(say('Other deck settings changed ({n}): {ids}'), { n: 1, ids: say('Document properties') }),
         `${lang}: a theme setting and a deck setting by the names the editor shows ("${line('Theme settings changed ({n}): {ids}')}" · "${line('Other deck settings changed ({n}): {ids}')}")`)
+        // the four parts serve the assets line and the fonts line alike: in a
+        // language with grammatical gender they must not be a participle that
+        // agrees with one noun and not the other ("Fuentes — añadidos")
+        if (['es', 'fr', 'it', 'pt'].includes(lang)) {
+          const gendered = ['added: {x}', 'changed: {x}', 'removed: {x}', 'still in use: {x}'].map(say).filter((x) => /[\p{L}](ad[oa]s?|id[oa]s?|at[ie]|it[ie]|ut[ie]|ss[ie]|é(e)?s?)\s?:/u.test(x))
+          ok(!gendered.length, `${lang}: the parts shared by assets and fonts take no gender (${['added: {x}', 'changed: {x}', 'removed: {x}', 'still in use: {x}'].map(say).join(' · ')})`)
+        }
         const fontsAt = s.lines.indexOf(line('Fonts — {list}'))
         ok(fontsAt >= 0 && JSON.stringify(s.isolated[fontsAt]) === JSON.stringify(['Rig Face', d0.fonts[0].family, fam0.filter((f) => f !== d0.fonts[0].family).join(', ')]), `${lang}: each list of families is set apart in its own isolate (${JSON.stringify(s.isolated[fontsAt])})`)
         ok(line('Pictures and other assets — {list}') === assetsLine && line('Fonts — {list}') === fontsLine, `${lang}: assets on one line and fonts on one line, every part from the catalog ("${line('Pictures and other assets — {list}')}" · "${line('Fonts — {list}')}")`)
