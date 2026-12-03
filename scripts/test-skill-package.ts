@@ -1170,6 +1170,17 @@ console.log('\na card added to a frame of copies, without editing the main (roun
   ok(body.component.over.includes('h') && validateDoc(fixed as never).findings.filter((f) => f.code === 'text-overflow').length === 0, 'with h fill on the body nothing overflows')
   ok(/Adding a card to a frame of copies\.\*\* Cards that fill a row share it, so a new card narrows every card in the row, but a text box whose `w` comes from the main keeps that width and spills out of its card/.test(flat(ds)) && /give each copy's text boxes `"sizing": \{ "w": "fill" \}`, plus `"h": "fill"` on the one that should take the leftover height/.test(flat(ds)) && /If the main itself sits in the frame, its text spills too and only an edit of the main mends it: tell the user/.test(flat(ds)), 'design-system.md says what to do without editing the main, and when to ask')
   ok(/Inside a component copy, `w` comes from the main: give the copy's text children `"sizing": \{ "w": "fill" \}`/.test(flat(fr)), 'frames.md agrees')
+  // the main in the frame: sizing on its text narrows its w, which copies elsewhere follow
+  const withMain = (mainSizing: boolean) => loadOpen({ format: 'bento/slides', slides: [
+    { id: 's1', background: '#000000', transition: 'none', notes: '', elements: [R('row', 'transparent', { x: 96, y: 200, w: 1088, h: 300, layout: { dir: 'row', gap: 40, pad: [0, 0, 0, 0], align: 'stretch' } }),
+      ...card(0, 'g0', 96, { main: true }, 'row', mainSizing ? { w: 'fill' } : undefined), ...[1, 2, 3].flatMap((i) => card(i, `g${i}`, 96 + i * 270, {}, 'row', { w: 'fill' }))] },
+    { id: 's2', background: '#000000', transition: 'none', notes: '', elements: card(9, 'g9', 96, {}, undefined) }] }).doc
+  const mainOff = withMain(false), mainOn = withMain(true)
+  const at = (d: typeof mainOff, s: number, id: string) => d.slides[s].elements.find((e) => e.id === id) as unknown as Record<string, any>
+  const offSpills = (spills(mainOff.slides) as Array<Record<string, any>>).map((f) => f.element).sort().join()
+  ok(offSpills === 'body0,body9,head0,head9', `with the main in the frame, the main's text spills once the copies fill, and so does a copy on another slide, whose card follows the main's width (${offSpills})`)
+  ok(spills(mainOn.slides).length === 0 && at(mainOn, 1, 'head9').w === at(mainOn, 0, 'head0').w && at(mainOn, 1, 'head9').w < 288, `sizing on the main's text mends it, and its narrower w reaches a copy on another slide (${Math.round(at(mainOn, 1, 'head9').w)} px)`)
+  ok(/That edit is `sizing` on the main's text as well, and the main's new, narrower `w` then reaches every copy in the deck that has no `sizing` of its own, on other slides too/.test(flat(ds)), 'design-system.md says what that edit reaches')
 }
 
 console.log('\nthe deck\'s own findings set apart; pictures named by slide (round 3, notes)\n')

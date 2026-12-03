@@ -119,8 +119,11 @@ copy `{ "groupId": "g-cta", "component": { "id": "button", "key": "k1",
   records the new `w` (and `h`) as overrides. Then fix any `text-overflow`
   the narrower text causes (shorter words, or that `h` fill). If the main
   itself sits in the frame, its text spills too and only an edit of the main
-  mends it: tell the user, and change the main only if they ask. A deck whose
-  card text already carries `sizing` needs only the new card.
+  mends it: tell the user, and change the main only if they ask. That edit is
+  `sizing` on the main's text as well, and the main's new, narrower `w` then
+  reaches every copy in the deck that has no `sizing` of its own, on other
+  slides too, so give those copies' text the same `sizing` in the same edit.
+  A deck whose card text already carries `sizing` needs only the new card.
 - Removing `component` from a copy's elements detaches it: they keep their
   values and stop following.
 
