@@ -1238,7 +1238,7 @@ console.log('\nstale-colour reads every notation, gradients and tokens (FU-63 ro
 
 console.log('\nthe scripts name what they cannot read (FU-63 round 1, findings 3 and 4)\n')
 {
-  ok(/Shapes the app tolerates and drops when it opens the deck \(a `null` element, a `null` token\) are listed under `problems`/.test(flat(ed)) && /For a compact block the fix is to copy the empty app \(`assets\/Bento_Slides\.bento\.html`\) to a new name and load the block's JSON into that copy with `drive\.cjs`/.test(flat(ed)), 'editing.md documents problems and the compact-block fix (scripts/test-skill-scripts-fuzz.mjs runs them)')
+  ok(/Shapes the app tolerates and drops when it opens the deck \(a `null` element, a `null` token\) are listed under `problems`/.test(flat(ed)) && /For a compact block the fix is to copy the app the skill bundles \(`assets\/Bento_Slides\.bento\.html`\) to a new name and load the block's JSON into that copy with `drive\.cjs`/.test(flat(ed)), 'editing.md documents problems and the compact-block fix (scripts/test-skill-scripts-fuzz.mjs runs them)')
   ok(/`TIMEOUT=90` gives the app 90 s instead of 30 to open the deck/.test(flat(app)) && /an app that did not finish opening the deck in time/.test(flat(app)), 'app.md documents TIMEOUT and the boot failure')
 }
 

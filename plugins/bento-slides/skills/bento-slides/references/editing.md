@@ -9,8 +9,8 @@ for a missing file, a file with no document block or an unreadable one, a
 password-protected deck, another app's document, a compact document where
 the full form belongs, or a document whose `layouts` entry has no `elements`
 (the app does not open such a deck). For a compact block the fix is to copy
-the empty app (`assets/Bento_Slides.bento.html`) to a new name and load the
-block's JSON into that copy with `drive.cjs`.
+the app the skill bundles (`assets/Bento_Slides.bento.html`) to a new name
+and load the block's JSON into that copy with `drive.cjs`.
 
 ## Reading the block: `scripts/inspect.mjs`
 
