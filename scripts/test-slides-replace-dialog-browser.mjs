@@ -44,9 +44,10 @@
 //      assets, changes the slide size, removes the fonts or changes the title
 //      is never summarised as changing nothing: each says what it does, then
 //      applies exactly that, and one undo restores the deck. Theme settings
-//      are named as the editor names them (Background, Text, Accent 2,
-//      Tokens), and the slides bound to the theme's colours follow them and
-//      are named: exactly the slides applying changes. Assets or fonts
+//      are named in the editor's words (Background, Text, Accent 2, Tokens,
+//      Theme font, Heading · Font, Chart · Colors, Table), and the slides
+//      bound to the theme's colours follow them and are named: exactly the
+//      slides applying changes. Assets or fonts
 //      the deck that is left still uses need the same tick as removed slides
 //      (the starter's svg textures, an embedded picture, the theme's faces);
 //      removing a picture together with the element that showed it does not.
@@ -238,9 +239,9 @@ try {
       return { modal: dlg?.getAttribute('aria-modal'), title: dlg?.querySelector('#' + dlg.getAttribute('aria-labelledby'))?.textContent, text: dlg?.textContent ?? '', focus: document.activeElement?.tagName,
         described: document.getElementById(ta?.getAttribute('aria-describedby') ?? '')?.textContent ?? '' }
     })
-    ok(/chatbot/.test(d.described) && /nothing changes until/.test(d.described), 'the instructions are the text box’s description (aria-describedby)')
+    ok(/chatbot/.test(d.described) && /Nothing changes until/.test(d.described), 'the instructions are the text box’s description (aria-describedby)')
     ok(d.modal === 'true' && d.title === 'Replace from JSON', `role=dialog, aria-modal, labelled by its title (${d.title})`)
-    ok(/chatbot/.test(d.text) && /nothing changes until/.test(d.text), 'one sentence of instructions above the text box')
+    ok(/chatbot/.test(d.text) && /Nothing changes until/.test(d.text), 'one sentence of instructions above the text box')
     ok(d.focus === 'TEXTAREA', `focus is in the text box (${d.focus})`)
     await p.keyboard.press('Escape'); await p.waitForTimeout(80)
     const after = await p.evaluate(() => ({ open: !!document.querySelector('[role=dialog]'), focus: document.activeElement?.className ?? '' }))
@@ -255,7 +256,7 @@ try {
       ['a ```json fence', '```json\n' + full + '\n```', /Markdown code fence/, true],
       ['a sentence, then the fence', 'Here is your updated deck:\n\n```json\n' + pretty + '\n```', /code fence.*ignored the text around the JSON/s, true],
       ['a trailing comma before the final }', full.replace(/\}$/, ',}'), /trailing commas removed \(1\)/, true],
-      ['cut off at 60%', full.slice(0, Math.floor(full.length * 0.6)), /cut off: it ends before the document closes/, false],
+      ['cut off at 60%', full.slice(0, Math.floor(full.length * 0.6)), /cut off before the document ends/, false],
       ['a syntax error', pretty.replace(/\n  "title"/, '\n  "title" "x",\n  "title"'), /JSON syntax error at line \d+, column \d+/, false],
       ['{"hello": "world"}', '{"hello": "world"}', /Not a bento\/slides document/, false],
       ['nothing', '', /Nothing to apply/, false],
@@ -677,6 +678,8 @@ try {
       // the slides bound to those colours follow them: listed, exactly (below)
       ['the theme’s colours changed', (d) => { d.theme.background = '#ff00ff'; d.theme.color = '#00ff00' }, /^Theme settings changed \(2\): Background, Text$/, null, (now) => now.theme.background === '#ff00ff' && now.theme.color === '#00ff00', true],
       ['a palette slot and the tokens changed', (d) => { d.theme.palette = { ...d.theme.palette, accent2: '#00aa00' }; delete d.theme.tokens }, /^Theme settings changed \(2\): (Accent 2, Tokens|Tokens, Accent 2)$/, null, (now) => now.theme.palette.accent2 === '#00aa00' && !now.theme.tokens, true],
+      ['the theme’s fonts, chart colours and table style changed', (d) => { d.theme.fontFamily = 'Georgia, serif'; d.theme.headingFamily = 'Georgia, serif'; d.theme.chartPalette = ['#112233', '#445566']; d.theme.table = { ...d.theme.table, borderWidth: 3 } },
+        /^Theme settings changed \(4\): (?=.*Theme font)(?=.*Heading · Font)(?=.*Chart · Colors)(?=.*, Table(,|$))/, null, (now) => now.theme.headingFamily === 'Georgia, serif' && now.theme.chartPalette[0] === '#112233'],
       ['the assets deleted', (d) => { delete d.assets }, new RegExp(`^Pictures and other assets — removed: ${na}; still in use: ${na}$`), new RegExp(`this removes: pictures or other assets still in use: ${na}$`), (now) => !Object.keys(now.assets ?? {}).length],
       ['the slide size set to 720×1280', (d) => { d.size = { width: 720, height: 1280 } }, /^Slide size changed: 1280×720 → 720×1280$/, null, (now) => now.size.width === 720 && now.size.height === 1280],
       ['the fonts removed', (d) => { delete d.fonts }, new RegExp(`^Fonts — removed: ${esc(families.join(', '))}; still in use: ${families.length}$`), new RegExp(`this removes: fonts still in use: ${families.length}$`), (now) => !(now.fonts ?? []).length],

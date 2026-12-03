@@ -91,10 +91,11 @@ const MODAL = '.ed-about-overlay, .bkd-overlay, .ed-gate-overlay, .ed-ctxmenu, .
  *  is open every key is the dialog's: see wireKeyboard. */
 const KERNEL_DIALOG = '.bkd-overlay'
 
-/** A theme setting as the editor names it, for the Replace from JSON
- *  summary: the three base colours and the palette slots as the colour
- *  pickers call them, the rest by their panel's name. A key this shell
- *  does not know is shown as it is. */
+/** A theme setting in words the editor already uses, for the Replace from
+ *  JSON summary: the three base colours and the palette slots as the colour
+ *  pickers call them, the body font as the font picker does ("Theme font"),
+ *  the rest from the editor's own labels. A key this shell does not know is
+ *  shown as it is. */
 function themeLabel(key: string): string {
   if (key.startsWith('palette.')) return slotLabel(key.slice(8))
   switch (key) {
@@ -102,11 +103,12 @@ function themeLabel(key: string): string {
     case 'color': return slotLabel('tx1')
     case 'accent': return slotLabel('accent1')
     case 'palette': return t('Colors')
-    case 'fontFamily': return t('Body font')
-    case 'headingFamily': return t('Heading font')
-    case 'codeFontFamily': return t('Code font')
-    case 'chartPalette': return t('Chart colors')
-    case 'table': return t('Table style')
+    case 'fontFamily': return t('Theme font')
+    // what it is a setting of, then what it sets: "Heading · Font"
+    case 'headingFamily': return t('Heading') + ' · ' + t('Font')
+    case 'codeFontFamily': return t('Code') + ' · ' + t('Font')
+    case 'chartPalette': return t('Chart') + ' · ' + t('Colors')
+    case 'table': return t('Table')
     case 'codePalette': return t('Code colors')
     case 'tokens': return t('Tokens')
     default: return key
@@ -1559,7 +1561,7 @@ export class Editor {
     const hint = document.createElement('p')
     hint.className = 'ed-hint'
     hint.id = 'ed-replace-hint'
-    hint.textContent = t('Paste the JSON a chatbot or tool gave back. A code fence or text around it is fine; nothing changes until you have reviewed the changes and applied them.')
+    hint.textContent = t('Paste the JSON a chatbot gave back, code fence and all. Nothing changes until you apply it.')
     const ta = document.createElement('textarea')
     ta.className = 'ed-about-json'
     ta.rows = 8
@@ -1712,7 +1714,7 @@ export class Editor {
       if (!parsed) {
         const e = c.error ?? docRejection(c.json)
         say(e.code === 'syntax' ? t('JSON syntax error at line {line}, column {col}', { line: String(e.line), col: String(e.col) })
-          : e.code === 'cut-off' ? t('The reply was cut off: it ends before the document closes. Ask for the rest of it.')
+          : e.code === 'cut-off' ? t('The reply was cut off before the document ends. Ask for the rest.')
             : e.code === 'empty' ? t('Nothing to apply — paste the document JSON first')
               : e.code === 'no-json' ? t('No JSON object found in the pasted text')
                 : e.code === 'not-document' ? t('Not a bento/slides document: it has no “format” and is not compact')
