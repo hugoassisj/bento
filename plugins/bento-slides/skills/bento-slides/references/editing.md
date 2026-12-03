@@ -41,7 +41,12 @@ is not a bento/slides document, and splices by position, so a `$` in the text
 - Change what the user asked for and leave the rest, including keys you do
   not recognise and the order of what you did not move.
 - A new slide is best copied from a neighbour made from the same layout, so it
-  shares that slide's geometry, bindings and furniture ids.
+  shares that slide's geometry, bindings and furniture ids. Give the copy a
+  new slide id and keep its element ids (they pair for morph). If it holds a
+  component main (`component.main: true`), remove `main` from those elements
+  in the copy and give them one new shared `groupId`, so they become a copy:
+  a component has one main. A chart with `source.tableId` keeps its stored
+  `option`: write the new table's values into it as well.
 - Removing a frame from the JSON leaves its children where they are; remove
   or move them too. Delete a component main in the editor (it promotes the
   first copy to be the new main), not in the JSON.

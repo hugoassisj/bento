@@ -43,6 +43,8 @@ the command sets `validate()`'s side margin (in 1280-wide units).
   `renderFailed`); otherwise the script opens the deck in the show
   (`shots: "show"`).
 - Leave out `doc.json` to check and photograph a deck without changing it.
+  Do that once before you edit someone's deck: its findings are the ones
+  that were already there, and after your load only the new ones are yours.
 
 ## The page's API (`window.bento`)
 

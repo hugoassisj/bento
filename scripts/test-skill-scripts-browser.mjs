@@ -167,6 +167,15 @@ try {
   ok(codes.includes('role-element-removed') && codes.includes('role-keys-replaced'), `loadDoc's result is read back: the removed chart and the replaced title are reported (${codes.join(', ')})`)
   const entries = [...(rr?.findings ?? []), ...(rr?.load?.dropped ?? [])]
   ok(entries.length >= 3 && entries.every((f) => typeof f.fix === 'string' && f.fix.length > 10), `every finding and every dropped entry names its fix (${entries.length} entries)`)
+
+  console.log('\na text child is measured at the width written, not the one the frame gives it (frames.md)\n')
+  const narrowDeck = join(dir, 'Narrow.bento.html')
+  copyFileSync(shell, narrowDeck)
+  writeFileSync(join(dir, 'narrow.json'), JSON.stringify({ format: 'bento/slides', compact: true, slides: [{ id: 'a', elements: [
+    { id: 'col', type: 'shape', shape: 'rect', x: 96, y: 96, w: 300, h: 400, fill: '#EEEEEE', layout: { dir: 'col', gap: 8, pad: [20, 20, 20, 20], align: 'stretch' } },
+    { id: 't', type: 'text', w: 600, parentId: 'col', html: 'A long sentence that fits on one line at six hundred pixels wide.', fontSize: 20, align: 'left', valign: 'top' }] }] }))
+  const nr = report(run(narrowDeck, 'narrow.json'))
+  ok((nr?.findings ?? []).some((f) => f.code === 'text-overflow' && f.element === 't'), `a text child drafted at 600 px in a 260 px column overflows, as frames.md says (${(nr?.findings ?? []).map((f) => f.code).join(', ')})`)
 } finally {
   if (browser) await browser.close()
   rmSync(dir, { recursive: true, force: true })

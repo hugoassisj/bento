@@ -27,6 +27,13 @@ space on that axis, shared between the fill children; `minW` / `minH` give a
 filling child a least size in a wrapping frame. Without `sizing` a child keeps
 its own size.
 
+A text child without `h` is measured at the `w` you write, before the frame
+sets its width, and is not measured again: a box that `fill` or
+`align: "stretch"` then widens keeps the height of its narrower draft (too
+tall), and one it narrows overflows. So write each text child's `w` as the
+width the frame gives it: the frame's width less its side `pad` in a column,
+or its share of a row less the gaps.
+
 ```json
 { "id": "stats", "type": "shape", "shape": "rect", "x": 96, "y": 220, "w": 1088, "h": 240,
   "fill": "#F3F0EA", "layout": { "dir": "row", "gap": 32, "pad": [24, 24, 24, 24], "align": "stretch" } },

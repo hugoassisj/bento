@@ -987,5 +987,26 @@ console.log('\nembed and table-linked charts (round 2, item 4)\n')
   ok(/carries `"source": \{ "tableId": "<table id>" \}`/.test(flat(da)) && /The show and every other reader draw `option` as the file has it/.test(flat(da)) && /point `tableId` at the table on that slide \(or remove `source`\)/.test(flat(da)), 'data.md documents source.tableId, the stored option, and the copy rule')
 }
 
+console.log('\nwhat the three agent trials found (round 2, item 5)\n')
+{
+  // a fresh themed deck: the built-ins carry the editor's look, so roles go into the deck's own layouts
+  ok(/The built-in layouts carry the editor's own look \(a white slide, the system font\), so on a deck with its own theme or faces, a fresh one you are styling included, place by role only into the deck's own `layouts`, and lay out everything else with frames and `x y w h`/.test(flat(s3)), 'SKILL.md\'s author step says built-in layouts carry the editor\'s look, fresh themed decks included')
+  // a slide copied whole copies its component main: the first main in deck order wins
+  ok(/should a file carry two main sets[^\n]*\n[^\n]*the first in deck order is the main/.test(read('slides/src/components.ts')) && /a main whose component already has a\n \* main in the deck becomes a copy of it/.test(read('slides/src/components.ts')), 'components.ts: the first main in deck order is the main; the editor\'s duplicate turns a second main into a copy')
+  const g = (id: string, gid: string, x: number, fill: string, comp: Record<string, unknown>) => R(id, fill, { x, groupId: gid, component: { id: 'c', key: 'k0', ...comp } })
+  const two = open({ ...deck('#F7A600', '#FF0000', [g('m1', 'g1', 96, '#111111', { main: true }), g('cp', 'g2', 300, '#111111', {})]), slides: [
+    { id: 's1', background: '#FFFFFF', transition: 'none', notes: '', elements: [g('m1', 'g1', 96, '#111111', { main: true }), g('cp', 'g2', 300, '#111111', {})] },
+    { id: 's2', background: '#FFFFFF', transition: 'none', notes: '', elements: [g('m2', 'g3', 96, '#111111', { main: true })] }] })
+  const els = (sid: string) => two.slides.find((x) => x.id === sid)!.elements as unknown as Array<Record<string, any>>
+  els('s1')[0].fill = '#333333'; derive(two, deriveMemory(two))
+  ok(els('s1')[1].fill === '#333333' && els('s2')[0].fill === '#111111', 'with two mains the copy follows the first, and the second follows nothing')
+  ok(/A component has one main\. A slide copied whole copies any main on it: in the copy, remove `main` from those elements and give them one new shared `groupId`/.test(flat(ds)) && /If it holds a component main \(`component\.main: true`\), remove `main` from those elements in the copy and give them one new shared `groupId`/.test(flat(ed)), 'design-system.md and editing.md say to turn a copied main into a copy')
+  ok(/A chart with `source\.tableId` keeps its stored `option`: write the new table's values into it as well/.test(flat(ed)), 'editing.md repeats the linked-chart rule where slides are copied')
+  // frames: text measured at its written width (the browser rig shows the overflow)
+  ok(/A text child without `h` is measured at the `w` you write, before the frame sets its width, and is not measured again/.test(flat(fr)), 'frames.md says a text child is measured at its written width')
+  ok(/Do that once before you edit someone's deck: its findings are the ones that were already there/.test(flat(app)), 'app.md says to take the findings a deck already has before editing it')
+  ok(/inner\.style\.letterSpacing = `\$\{el\.letterSpacing\}px`/.test(renderSrc) && /`letterSpacing` \(px\)/.test(flatSkill), 'letterSpacing is in px, as SKILL.md says')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

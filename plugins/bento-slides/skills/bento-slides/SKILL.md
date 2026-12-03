@@ -135,8 +135,12 @@ default (`node scripts/bento.mjs --help` lists its verbs).
      `window.bento.loadDoc(json)`. It replaces the whole document, so start an
      edit from `window.bento.read({ compact: true })`. A slide's `layout`
      with a `role` on a text box or picture pours it into the layout's slot,
-     which keeps only its content (the role gotcha, section 5); a text box
-     without `h` is sized to its text; `md` replaces `html`;
+     which keeps only its content (the role gotcha, section 5). The built-in
+     layouts carry the editor's own look (a white slide, the system font), so
+     on a deck with its own theme or faces, a fresh one you are styling
+     included, place by role only into the deck's own `layouts`, and lay out
+     everything else with frames and `x y w h`. A text box without `h` is
+     sized to its text; `md` replaces `html`;
    - for rows, columns, grids and cards, use an **auto-layout frame**: the
      app computes the children's boxes, in the file as well as in a browser;
    - write `x y w h` yourself only where no layout or frame fits.
@@ -273,7 +277,7 @@ each type's own content and styling keys:
 
 | `type` | Keys you write |
 |---|---|
-| `text` | `html`, `fontSize`, `fontWeight`, `color`, `align`, `valign`, `lineHeight`; optional `fontFamily`, `letterSpacing`, `role` |
+| `text` | `html`, `fontSize`, `fontWeight`, `color`, `align`, `valign`, `lineHeight`; optional `fontFamily`, `letterSpacing` (px), `role` |
 | `shape` | `shape` (`rect`, `ellipse`, `triangle`, `arrow`, `line`, `path`), `fill`, `stroke`, `strokeWidth`, `radius`; `d` and `pathBox` for a path; `layout` with `dir`, `gap` and `pad` makes a rect a frame; a `line` draws in its `fill` at `strokeWidth` across the middle of its box (no `stroke`; give it an `h`) |
 | `image` | `src` (`asset:<key>` or a data URI), `fit`, `radius` |
 | `chart` | `preset`, `option` |

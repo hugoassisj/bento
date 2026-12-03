@@ -101,6 +101,11 @@ copy `{ "groupId": "g-cta", "component": { "id": "button", "key": "k1",
   `over` when the file opens.
 - A main sitting inside a frame of its own carries that frame into the copy:
   point the copy's `parentId` at the copy's own frame id.
+- A component has one main. A slide copied whole copies any main on it: in
+  the copy, remove `main` from those elements and give them one new shared
+  `groupId`, so they become a copy, as the editor's duplicate does. Left as
+  a second main, they follow nothing and nothing follows them (the first
+  main in deck order is the main), with no finding.
 - Editing a main changes every copy in the deck. Change a main only when the
   user asks for that; otherwise override on the copy.
 - Removing `component` from a copy's elements detaches it: they keep their
