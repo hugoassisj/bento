@@ -68,8 +68,8 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | DT-03 | dt-03-chart-from-table-numbers | main | rework | `slides/src/model.ts` imports `./countnumber` without `.ts`, which breaks ten node rigs; owner decision: store the link in `option.series[i].encode.y` |
 | DT-10 | dt-10-code-block-tab-paste-language | FH-02 | rework | fresh review, round 3 |
 | FH-01 | fh-01-placeholder-prompt-not-content | main | ready | confirming review PASSED 2026-12-03 ([`reviews/FH-01-02-03-confirm.md`](reviews/FH-01-02-03-confirm.md)). P0; +66 B; upstream candidate |
-| FH-02 | fh-02-tab-in-plain-text-box | FH-01 | rework | confirming review FAILED 2026-12-03: Tab with text selected bullets only the first line and drops the selection |
-| FH-03 | fh-03-caret-where-clicked | FH-02 | rework | confirming review FAILED 2026-12-03: caret can land inside a field or maths token (plus FH-02's finding) |
+| FH-02 | fh-02-tab-in-plain-text-box | FH-01 | review | finding fixed 2026-12-03 (tip `2de9fd72`): Tab/Shift+Tab move every selected line and keep the selection; rig 55/55 (32/55 before). +846 B. Round 2 owed |
+| FH-03 | fh-03-caret-where-clicked | FH-02 | review | finding fixed 2026-12-03 (tip `82f92184`): caret mapped through the renderer, never inside a field or formula (end otherwise); rig 48/48 (39/48 before). Round 2 owed |
 | FH-05 | fh-05-empty-state-title-layout | FH-01 | ready | |
 | FH-06 | fh-06-drop-image-on-canvas | main | ready? | |
 | FH-10 | fh-10-toasts-announced | main | ready | |
