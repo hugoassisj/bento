@@ -736,8 +736,8 @@ console.log('\nwhat a role keeps, element by element (round 2, finding 3)\n')
   ok(partial.html === 'T' && partial.x !== 300, 'some but not all of x y w h: placed by role, the coordinates lost')
   const noLayout = parseDocInputReport(JSON.stringify({ format: 'bento/slides', compact: true, slides: [{ id: 'a', elements: [{ role: 'title', html: 'T' }] }] }), false)!
   ok(noLayout.doc.slides[0].elements.length === 1 && noLayout.doc.slides[0].elements[0].x !== undefined && noLayout.report.dropped.length === 0, 'a role on a slide without layout is ignored: the element stays, at the default frame')
-  ok(/A `chart`, `table`, `shape`, `code`, `media`, `svg` or `embed` with a role is removed from the slide, also unlisted, and so is a picture whose role has no picture slot \(the report says "placed as body"\)/.test(flatSkill) && /it does not list what role placement discards/.test(flat(s3)), 'SKILL.md says which elements take a role, what they lose and that dropped does not list it')
-  ok(/\| `chart`, `table`, `shape`, `code`, `media`, `svg`, `embed` \| removed, with nothing in `dropped`/.test(ds) && /\| text with `html` or `md` \| goes into the slot and keeps `html` and `link`/.test(ds), 'design-system.md carries the table')
+  ok(/Any other element with a role \(a `chart`, `table`, `shape`, `code`, `media`, `svg` or `embed`, or a picture without a placeholder to go to\) is removed when its role names one of the layout's slots, unlisted, or when the layout has a body slot to send it to \(the report says "placed as body"\); only on a layout with neither does it stay itself, at the editor's default frame for its type/.test(flatSkill) && /it does not list what role placement discards/.test(flat(s3)), 'SKILL.md says which elements take a role, when the others are removed or kept, and that dropped does not list it')
+  ok(/\| `chart`, `table`, `shape`, `code`, `media`, `svg`, `embed`, or an `image` with no placeholder to go to, whose role names one of the layout's slots \| removed, with nothing in `dropped`/.test(ds) && /\| text with `html` or `md` \| goes into the slot and keeps `html` and `link`/.test(ds), 'design-system.md carries the table')
 }
 
 console.log('\na compact block in the file (finding 2)\n')
@@ -1046,15 +1046,39 @@ console.log('\nasset references: a bare key for svg, asset:<key> for images (rou
   const svgRow = ess.find((r) => ticks(r[0])[0] === 'svg')?.[1] ?? ''
   ok(/`asset` \(the bare key, no `asset:` prefix, of a `doc\.assets` entry holding raw `<svg>…<\/svg>` markup\)/.test(svgRow), 'the svg row says bare key and raw markup')
   ok(/An `image` or `media` `src` \(and `poster`\) and an embed `view` name an entry as `asset:<key>`; an `svg` element's `asset` and a `doc\.fonts` entry's `asset` take the bare key/.test(flatSkill), 'SKILL.md contrasts the two forms')
-  const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as { assetFindings: (s: unknown[], h: Record<string, string>) => Array<Record<string, any>> }
+  const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as { assetFindings?: (s: unknown[], h: Record<string, string>) => Array<Record<string, any>> }
   const MARK = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle r="5"/></svg>'
   const heads = { dot: MARK, xml: `<?xml version="1.0"?>\n<!-- logo -->\n${MARK}`, uri: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=', png: 'data:image/png;base64,iVBORw0KGgo=' }
   const el = (id: string, type: string, k: Record<string, string>) => ({ id, type, ...k })
-  const found = drive.assetFindings([{ id: 's', elements: [el('ok', 'svg', { asset: 'dot' }), el('okxml', 'svg', { asset: 'xml' }), el('inline', 'svg', { markup: MARK }),
+  const found = (drive.assetFindings ?? (() => []))([{ id: 's', elements: [el('ok', 'svg', { asset: 'dot' }), el('okxml', 'svg', { asset: 'xml' }), el('inline', 'svg', { markup: MARK }),
     el('pre', 'svg', { asset: 'asset:dot' }), el('gone', 'svg', { asset: 'nope' }), el('uri', 'svg', { asset: 'uri' }),
     el('img', 'image', { src: 'asset:png' }), el('bare', 'image', { src: 'png' }), el('clip', 'media', { src: 'data:audio/mpeg;base64,AA', poster: 'png' })] }], heads)
   const got = found.map((f) => `${f.element}:${f.code}`).sort().join(' ')
   ok(got === 'bare:asset-ref-unprefixed clip:asset-ref-unprefixed gone:svg-asset-missing pre:svg-asset-prefixed uri:svg-asset-not-markup', `drive.cjs flags exactly the wrong forms (${got})`)
+}
+
+console.log('\nrole images and stacked ids, measured (round 3, finding 2)\n')
+{
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+  const lay = (layout: string, els: unknown[]) => parseDocInputReport(JSON.stringify({ format: 'bento/slides', compact: true, slides: [{ id: 'a', layout, elements: els }] }), false)!
+  const pic = (layout: string, role: string) => { const r = lay(layout, [{ id: 'pic', type: 'image', role, src: PNG }]); return { el: r.doc.slides[0].elements.find((e) => e.type === 'image') as unknown as Record<string, any> | undefined, dropped: r.report.dropped } }
+  const noBody = builtinLayouts().filter((l) => !Object.keys(layoutRoles(l)).includes('body')).map((l) => l.id.replace('layout-', ''))
+  ok(same(noBody, ['title', 'section', 'three-cards', 'quote', 'blank']), `the built-ins without a body slot are title, section, three-cards, quote and blank (${noBody.join(', ')})`)
+  for (const l of noBody) {
+    const r = pic(l, l === 'title' ? 'image' : 'body')
+    ok(!!r.el && r.el.id === 'pic' && r.el.x === 440 && r.el.y === 210 && r.el.w === 400 && r.el.h === 300 && r.dropped.some((d) => /default frame/.test(d.reason)), `a picture whose role names no slot on ${l} is kept at the default frame, noted`)
+  }
+  ok(!pic('title', 'title').el && pic('title', 'title').dropped.length === 0, 'a picture whose role names a text slot is removed, unlisted')
+  ok(!pic('title-content', 'image').el && pic('title-content', 'image').dropped.some((d) => /placed as body/.test(d.reason)), 'with a body slot to go to it is removed, reported as "placed as body"')
+  const chart = lay('quote', [{ id: 'c', type: 'chart', role: 'zzz', preset: 'bar', option: { series: [{ type: 'bar', data: [1] }] } }]).doc.slides[0].elements.find((e) => e.id === 'c') as unknown as Record<string, any> | undefined
+  ok(!!chart && chart.x === 400 && chart.y === 190 && chart.w === 800 && chart.h === 520, 'a chart likewise stays at its default frame (400, 190, 800×520)')
+  const svgKept = lay('blank', [{ id: 'v', type: 'svg', role: 'x', markup: '<svg xmlns="http://www.w3.org/2000/svg"/>' }]).doc.slides[0].elements.find((e) => e.id === 'v') as unknown as Record<string, any> | undefined
+  ok(!!svgKept && svgKept.x === undefined && svgKept.w === undefined, 'an svg kept that way has no box at all')
+  const ids = (els: unknown[]) => lay('title-content', els).doc.slides[0].elements.map((e) => e.id).filter((id) => /^ltc-(body|title)/.test(id)).join()
+  ok(ids([{ role: 'body', html: 'a' }, { role: 'body', type: 'chart', preset: 'bar', option: { series: [{ type: 'bar', data: [1] }] } }, { role: 'body', html: 'b' }]) === 'ltc-title,ltc-body,ltc-body-3', 'a removed chart still uses up its number: body, body-3')
+  ok(ids([{ role: 'body', html: 'a' }, { role: 'body', html: '' }, { role: 'body', html: 'b' }]) === 'ltc-title,ltc-body,ltc-body-2,ltc-body-3', 'an empty text box in a stack is kept, with its number')
+  ok(ids([{ role: 'title', html: 't1' }, { role: 'title', html: 't2' }]).startsWith('ltc-title,ltc-title-2'), 'any slot stacks, not only body: title, title-2')
+  ok(/Every element sent to the slot counts, in order, removed ones included: the first keeps the slot's id and the n-th becomes `<slot>-n`, so the numbers skip where a chart or picture was removed/.test(flat(ds)) && /kept as itself at the editor's default frame for its type \(a picture at x 440, y 210, 400×300 and a chart at x 400, y 190, 800×520, whatever the deck's size\)/.test(flat(ds)), 'design-system.md states the numbering and the default frames')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

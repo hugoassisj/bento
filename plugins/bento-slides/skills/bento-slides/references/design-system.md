@@ -130,12 +130,13 @@ editor's *Save slide as layout* writes. Their text elements carry a
   | Element | Result |
   |---|---|
   | text with `html` or `md` | goes into the slot and keeps `html` and `link`; its id, box, style, `themeRefs`, `fx` and every other key (unknown ones too) are the slot's, with nothing in `dropped` |
-  | several text boxes for one slot | stacked in the slot, each in the slot's style, with ids `<slot>`, `<slot>-2`, `<slot>-3` |
-  | text with empty `html` | skipped; the slot stays empty |
+  | several elements for one slot | the text boxes stack in the slot, each in the slot's style. Every element sent to the slot counts, in order, removed ones included: the first keeps the slot's id and the n-th becomes `<slot>-n`, so the numbers skip where a chart or picture was removed (it is reported as text "missing required html" at the built slide's element index); an empty text box in a stack is kept, empty |
+  | text with empty `html`, alone for its slot | skipped; the slot stays empty |
   | `image`, role `image`, into a built-in layout's picture placeholder | takes the placeholder's id, box and rotation and keeps its own other keys (`fit`, `radius`, `fx`) |
   | `image` into an `image` element of the deck's own layout | keeps `src`, `fit`, `crop` and `link`; the rest is the layout element's |
-  | `image` whose role has no picture slot | removed, though the report says "placed as body" |
-  | `chart`, `table`, `shape`, `code`, `media`, `svg`, `embed` | removed, with nothing in `dropped` (several on one slot are reported as text "missing required html" at the built slide's element index) |
+  | `chart`, `table`, `shape`, `code`, `media`, `svg`, `embed`, or an `image` with no placeholder to go to, whose role names one of the layout's slots | removed, with nothing in `dropped` |
+  | the same, whose role names no slot, on a layout with a body slot | sent to the body slot and removed there; the report says "placed as body" |
+  | the same, whose role names no slot, on a layout without a body slot (`title`, `section`, `three-cards`, `quote`, `blank`) | kept as itself at the editor's default frame for its type (a picture at x 440, y 210, 400×300 and a chart at x 400, y 190, 800×520, whatever the deck's size), noted in `dropped`; an `svg` or `embed` kept this way gets no box at all, so give it `x y w h` |
   | a text role the layout lacks | goes to the body slot, or with none stays itself at the editor's default frame; `dropped` notes either |
   | any element with a role whose `id` equals one of the layout's element ids | removed together with that layout element (a text box's words too), with nothing in `dropped` |
   | some but not all of `x y w h` | placed by role; the coordinates are lost silently |

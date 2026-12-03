@@ -238,14 +238,18 @@ And a few more that cost a guess each time:
 - **Only text and pictures take a role, and they keep only their content.**
   On a slide with `layout`, an element with a `role` and not all four of
   `x y w h` goes into the layout's slot: a text box keeps its `html` (or
-  `md`) and `link`, a picture its `src`, `fit`, `crop` and `link`. Its id,
-  box, colour, font, `themeRefs` and `fx` become the slot's, so your own id,
+  `md`) and `link`, and a picture with role `image` going to a picture
+  placeholder keeps its `src`, `fit`, `crop` and `link`. Its id, box,
+  colour, font, `themeRefs` and `fx` become the slot's, so your own id,
   styles, bindings, builds (`fx.step`), entrances and unknown keys are lost,
-  and `dropped` does not list them. A `chart`, `table`, `shape`, `code`,
-  `media`, `svg` or `embed` with a role is removed from the slide, also
-  unlisted, and so is a picture whose role has no picture slot (the report
-  says "placed as body"). An element with all of `x y w h` is kept whole
-  above the layout, its role ignored. A built-in layout brings a white slide,
+  and `dropped` does not list them. Any other element with a role (a
+  `chart`, `table`, `shape`, `code`, `media`, `svg` or `embed`, or a picture
+  without a placeholder to go to) is removed when its role names one of the
+  layout's slots, unlisted, or when the layout has a body slot to send it to
+  (the report says "placed as body"); only on a layout with neither does it
+  stay itself, at the editor's default frame for its type, noted in
+  `dropped`. An element with all of `x y w h` is kept whole above the
+  layout, its role ignored. A built-in layout brings a white slide,
   dark text and the system stack. On a themed deck, place by role only into
   the deck's own `layouts` (full slides, `transition` included) whose
   elements carry the bound styles, or give the element `x y w h`, no `role`,
