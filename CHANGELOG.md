@@ -80,7 +80,9 @@ pre-1.0.
   the left one no longer swaps them, and a role the layout does not have no
   longer pushes one column's text into the other and drops the rest:
   everything written arrives once, in its place, and the load report says
-  where anything unusual went and which roles the layout has.
+  where anything unusual went and which roles the layout has. In the editor,
+  applying Two columns again to a slide whose empty left column was deleted
+  no longer moves the right column's text to the left.
 
 ## [1.3.0] — 2026-11-22
 
