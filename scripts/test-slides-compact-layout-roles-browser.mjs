@@ -6,8 +6,10 @@
 // Compact input through window.bento.loadDoc: on the two-column layout an
 // unknown role written before the named columns keeps all four texts, LEFT in
 // the left column and RIGHT in the right one (measured on the canvas), and
-// `right` before `left` no longer swaps them. The stats layout without its
-// third stat closes up: the two items fill the row on the canvas. Then the
+// `right` before `left` no longer swaps them. Two `body` elements fill both
+// columns; an image with an unknown role gets one truthful note. The stats
+// layout without its third stat closes up: the two items fill the row on the
+// canvas. Then the
 // editor: the New-slide picker lists Statistics, Big number, Timeline and
 // Chart + figures, and a Timeline inserted by clicks wears the deck's colours;
 // Apply layout (clicks) puts a slide's chart into the chart slot of Chart +
@@ -53,6 +55,8 @@ const deck = {
       { id: 'mychart', type: 'chart', role: 'chart', x: 700, y: 300, w: 400, h: 300,
         option: { xAxis: { type: 'category', data: ['a', 'b', 'c'] }, yAxis: { type: 'value' }, series: [{ type: 'bar', data: [3, 5, 8] }] } },
       { type: 'text', role: 'stat1', x: 96, y: 500, w: 300, h: 80, html: '+58%' }] },
+    { id: 'bodies', layout: 'two-col', elements: [{ role: 'title', html: 'T3' }, { role: 'body', html: 'BODY1' }, { role: 'body', html: 'BODY2' }] },
+    { id: 'pic', layout: 'title-body', elements: [{ role: 'title', html: 'T4' }, { type: 'image', role: 'aside', src: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' }] },
   ],
 }
 
@@ -77,7 +81,8 @@ try {
   await p.waitForTimeout(600)
   ok(!!report && report.compact, 'the compact deck loads')
   const notes = report.dropped.map((d) => d.reason)
-  ok(notes.length === 1 && /^layout: no `kicker` slot in layout `layout-two-col` \(its roles: title, body, left, right\)/.test(notes[0]), `the only note is the unknown kicker, naming the layout's roles (${notes.join(' | ')})`)
+  ok(notes.length === 2 && /^layout: no `kicker` slot in layout `layout-two-col` \(its roles: title, body, left, right\)/.test(notes[0]), `the first note is the unknown kicker, naming the layout's roles (${notes[0]})`)
+  ok(/^layout: no `aside` slot in layout `layout-title-content` \(its roles: title, body\), and an image element cannot fill the body slot; placed at the default frame$/.test(notes[1] ?? ''), `an image with an unknown role gets ONE note, and it says the default frame (${notes.slice(1).join(' | ')})`)
   const d0 = await doc()
   const texts = d0.slides[0].elements.filter((e) => e.type === 'text' && e.html).map((e) => e.html)
   ok(['TITLE', 'KICKER', 'LEFT', 'RIGHT'].every((h) => texts.filter((x) => x === h).length === 1), `all four texts are on the slide once each (${texts.join(', ')})`)
@@ -87,6 +92,11 @@ try {
   await thumb(1)
   const l2 = await rect('l2c-left'), r2 = await rect('l2c-right')
   ok(l2?.text === 'LEFT2' && r2?.text === 'RIGHT2', '`right` written before `left`: still RIGHT on the right')
+  await thumb(4)
+  const b1 = await rect('l2c-left'), b2 = await rect('l2c-right')
+  ok(b1?.text === 'BODY1' && b2?.text === 'BODY2' && b2.x > b1.r, `two \`body\` elements: the second is drawn in the right column (${b1?.text} | ${b2?.text})`)
+  const pic = (await doc()).slides[5].elements.find((e) => e.type === 'image')
+  ok(!!pic && !String(pic.id).startsWith('ltc-'), 'the image with an unknown role is on its slide, at its own frame')
 
   console.log('\nthe stats layout closes up\n')
   await thumb(2)

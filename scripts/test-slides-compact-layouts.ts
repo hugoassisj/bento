@@ -157,6 +157,28 @@ console.log('\nno content is ever lost (AI-09)\n')
   const os = odd.doc.slides[0].elements as unknown as X[]
   ok(['data:,a', 'data:,b', 'data:,c'].every((src) => os.filter((e) => e.src === src).length === 1) && os.find((e) => e.src === 'data:,b')?.id === 'lil-image' && os.find((e) => e.html === 'T')?.id === 'lil-title', 'an image with a text role and a second image for the image slot are kept at their own frames; the slots take the rest')
   ok(odd.stats.notes.length === 2 && odd.stats.notes.every((n) => n.reason.startsWith('layout: ')), `both are reported with the layout prefix (${odd.stats.notes.map((n) => n.reason).join(' | ')})`)
+  // an image or chart with an unknown role, on a layout with a (text) body slot:
+  // ONE note, and it says where the element really went
+  for (const type of ['image', 'chart'] as const) {
+    const lone = expandDocWithStats({ compact: true, slides: [{ layout: 'title-body', elements: [
+      { role: 'title', html: 'T' }, type === 'image' ? { type, role: 'aside', src: 'data:,u' } : { type, role: 'aside' }] }] })
+    const ln = lone.stats.notes
+    const el = (lone.doc.slides[0].elements as unknown as X[]).find((e) => e.type === type)
+    ok(ln.length === 1 && /^layout: no `aside` slot in layout `layout-title-content` \(its roles: title, body\), and an? (image|chart) element cannot fill the body slot; placed at the default frame$/.test(ln[0].reason) && !!el && !String(el.id).startsWith('ltc-'),
+      `${type === 'image' ? 'an' : 'a'} ${type} with an unknown role gets one truthful note and keeps its own frame (${ln.map((n) => n.reason).join(' | ')})`)
+  }
+  // every `body` fills the next free body slot; more than there are stack in the last
+  const bodies = (n: number, extra: Obj[] = []) => expandDocWithStats({ compact: true, slides: [{ layout: 'two-col', elements: [
+    { role: 'title', html: 'T' }, ...Array.from({ length: n }, (_, k) => ({ role: 'body', html: `B${k + 1}` })), ...extra] }] }).doc.slides[0].elements as unknown as X[]
+  const b2 = bodies(2)
+  ok(b2.find((e) => e.html === 'B1')?.id === 'l2c-left' && b2.find((e) => e.html === 'B2')?.id === 'l2c-right', `two \`body\` elements on Two columns fill the left column then the right one (${b2.filter((e) => e.html).map((e) => `${e.id}=${e.html}`).join(' ')})`)
+  const b3 = bodies(3)
+  ok(b3.find((e) => e.html === 'B3')?.id === 'l2c-right-2', 'a third `body` stacks into the last body slot, after the second')
+  const bl = bodies(1, [{ role: 'left', html: 'L' }])
+  ok(bl.find((e) => e.html === 'L')?.id === 'l2c-left' && bl.find((e) => e.html === 'B1')?.id === 'l2c-right', 'a `body` written before `left` takes the slot `left` leaves free')
+  // "a image" and friends never reach the report
+  const art = expandDocWithStats({ compact: true, slides: [{ layout: 'image-left', elements: [{ type: 'image', role: 'title', src: 'data:,a' }, { type: 'image', role: 'body', src: 'data:,b' }] }] })
+  ok(art.stats.notes.length === 2 && art.stats.notes.every((n) => !/\ba [aeiou]/i.test(n.reason)), `notes put \`an\` before a vowel (${art.stats.notes.map((n) => n.reason).join(' | ')})`)
 
   // the property: every built-in layout, every ordering of its roles plus one unknown role
   let seed = 7
@@ -167,6 +189,11 @@ console.log('\nno content is ever lost (AI-09)\n')
     if (l.id === 'layout-blank') continue
     const map = layoutRoles(l)
     const roles = Object.keys(map)
+    const bodySlots = l.elements.filter((e) => e.role === 'body').map((e) => e.id)
+    // where a role belongs: its own slot; `body` the first body slot no other
+    // role names (the last one when every body slot is named)
+    const slotOf = (role: string, order: string[]) => role !== 'body' ? map[role]
+      : bodySlots.find((s) => !order.some((r) => r !== 'body' && map[r] === s)) ?? bodySlots[bodySlots.length - 1]
     const orders = roles.length <= 5 ? perms(roles) : sample(roles, 120)
     let cases = 0, lost = 0, misplaced = 0
     const bad: string[] = []
@@ -180,11 +207,43 @@ console.log('\nno content is ever lost (AI-09)\n')
       if (want.join('|') !== got.join('|')) { lost++; if (bad.length < 2) bad.push(`${withUnknown.join(',')} → ${got.join(',')}`) }
       for (const role of order) {
         const el = out.find((e) => content(e) === content(authored(role) as Obj))
-        const slot = map[role]
+        const slot = slotOf(role, order)
         if (!el || !(el.id === slot || String(el.id).startsWith(`${slot}-`))) misplaced++
       }
     }
     ok(lost === 0 && misplaced === 0, `${l.id}: ${cases} orderings (+1 unknown role at every position): the author's content in = content out, each named role in its own slot${bad.length ? ' — ' + bad.join(' ; ') : ''}${misplaced ? ` (${misplaced} misplaced)` : ''}`)
+  }
+
+  // the property, for `body`: on every layout with body slots, 1…(slots + 1)
+  // body elements mixed at random with the other roles (not left/right) and an
+  // unknown one — the k-th body fills the k-th body slot, the ones beyond stack
+  // into the last slot in the order written, and nothing is lost
+  for (const l of builtinLayouts()) {
+    const bodySlots = l.elements.filter((e) => e.role === 'body').map((e) => e.id)
+    if (!bodySlots.length) continue
+    const others = Object.keys(layoutRoles(l)).filter((r) => !['body', 'left', 'right'].includes(r))
+    let cases = 0, wrong = 0
+    const bad: string[] = []
+    for (let n = 1; n <= bodySlots.length + 1; n++) for (let t = 0; t < 40; t++) {
+      const parts: Obj[] = [...others.map((r) => authored(r) as Obj), { role: 'aside', html: 'ASIDE' }, ...Array.from({ length: n }, (_, k) => ({ role: 'body', html: `B${k + 1}` }))]
+      const order = sample(parts.map((_, i) => String(i)), 1)[0].map(Number)
+      const bs = parts.filter((p) => p.role === 'body')
+      // keep the bodies in their own order among themselves: B1 is written first
+      let b = 0
+      const els = order.map((i) => parts[i].role === 'body' ? bs[b++] : parts[i])
+      const out = expandDocWithStats({ compact: true, slides: [{ layout: l.id, elements: els }] }).doc.slides[0].elements as unknown as X[]
+      cases++
+      const want = els.map((e) => content(e)).sort().join('|'), got = (out as unknown as Obj[]).map(content).filter(Boolean).sort().join('|')
+      const last = bodySlots[bodySlots.length - 1]
+      const placed = Array.from({ length: n }, (_, k) => out.find((e) => e.html === `B${k + 1}`)?.id)
+      const expect = placed.map((_, k) => k < bodySlots.length ? bodySlots[k] : `${last}-${k - bodySlots.length + 2}`)
+      // an unknown role before a body that shares its slot shifts the stack ids,
+      // so beyond the slots compare the slot and the order, not the suffix
+      const okay = want === got && placed.every((id, k) => k < bodySlots.length ? id === expect[k] : !!id && (id === last || id.startsWith(`${last}-`)))
+        && placed.slice(bodySlots.length - 1).every((id, k, a) => k === 0 || out.findIndex((e) => e.id === id) > out.findIndex((e) => e.id === a[k - 1]))
+      if (!okay) { wrong++; if (bad.length < 2) bad.push(`${els.map((e) => e.role).join(',')} → ${placed.join(',')}`) }
+    }
+    ok(wrong === 0, `${l.id}: ${cases} mixes of 1–${bodySlots.length + 1} \`body\` elements: the k-th fills the k-th body slot, the rest stack in the last one in order, nothing lost${bad.length ? ' — ' + bad.join(' ; ') : ''}`)
   }
 }
 
