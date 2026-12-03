@@ -528,6 +528,66 @@ console.log('\npatch: nothing is cut or coerced in silence')
   ok(title(crlf.next!).html === 'one<br>two', `a CRLF line end is one line break, with no stray newline (${JSON.stringify(title(crlf.next!).html)})`)
 }
 
+console.log('\npatch: no binding is dropped without a word')
+{
+  const d = opened()
+  const s3 = (x: BentoDoc) => x.slides[2]
+  // --- slide {layout}: "Apply layout" restyles the slide to the layout
+  const ly = rep(run(d, [{ op: 'slide', slide: 3, layout: 'title' }]))
+  const why = ly.skipped[0]?.reason ?? ''
+  ok(!ly.committed && /background=accent1/.test(why) && /3\/sd-title fontFamily=\$font\.display/.test(why) && /"detach": true/.test(why), `a layout that would unbind the slide's background and its title's font is refused, naming both and the way through (${why.slice(0, 150)}…)`)
+  const lyd = run(d, [{ op: 'slide', slide: 3, layout: 'title', detach: true }])
+  const note = (rep(lyd).notes ?? []).find((x) => /^slide 3: layout "title"/.test(x)) ?? ''
+  ok(rep(lyd).committed && s3(lyd.next!).background === '#FFFFFF' && /background=accent1/.test(note) && /3\/sd-title fontFamily=\$font\.display/.test(note), `with "detach": true it applies, and a note lists the bindings it dropped (${note.slice(0, 110)}…)`)
+  ok((rep(lyd).replies[0].ids ?? []).includes('3/lt-title') && /3\/sd-title is now 3\/lt-title/.test(note), 'the note and the reply say where the title went (its new address)')
+  const again = run(lyd.next!, [{ op: 'slide', slide: 3, layout: 'title' }])
+  ok(rep(again).skipped.length === 0, 'a layout that drops no binding (the slide is already on it) needs no detach')
+  // --- a frame whose gap is bound: the rest of its layout is free
+  const cards = (x: BentoDoc) => x.slides[16].elements.find((e) => e.id === 'sd-cards') as Obj
+  const pad = run(d, [{ op: 'set', id: '17/sd-cards', layout: { pad: [8, 8, 8, 8] } }])
+  ok(rep(pad).committed && JSON.stringify(cards(pad.next!).layout.pad) === '[8,8,8,8]' && cards(pad.next!).themeRefs['layout.gap'] === '$space.cards' && cards(pad.next!).layout.gap === 40, 'layout.pad changes on a frame whose layout.gap is bound; the gap keeps its token')
+  const padD = run(d, [{ op: 'set', id: '17/sd-cards', layout: { pad: [8, 8, 8, 8] }, detach: true }])
+  ok(cards(padD.next!).themeRefs?.['layout.gap'] === '$space.cards', '"detach": true on a pad change does not touch the gap\'s token')
+  const gap = rep(run(d, [{ op: 'set', id: '17/sd-cards', layout: { gap: 24 } }]))
+  ok(!gap.committed && /layout\.gap is bound to \$space\.cards/.test(gap.skipped[0]?.reason ?? '') && /"layout\.gap": "\$space\.cards"/.test(gap.skipped[0]?.reason ?? ''), `a literal over the bound gap is refused, and the advice is a line that works (${gap.skipped[0]?.reason})`)
+  const gapD = run(d, [{ op: 'set', id: '17/sd-cards', layout: { gap: 24 }, detach: true }])
+  ok(cards(gapD.next!).layout.gap === 24 && !cards(gapD.next!).themeRefs?.['layout.gap'], 'with "detach": true the gap is the literal and only that binding goes')
+  // --- a nested binding can be written, both ways
+  for (const [how, op] of [['an object', { op: 'set', id: '17/sd-cards', layout: { gap: '$space.gap' } }], ['a dotted path', { op: 'set', id: '17/sd-cards', 'layout.gap': '$space.gap' }]] as Array<[string, Obj]>) {
+    const r = run(d, [op])
+    ok(rep(r).committed && cards(r.next!).layout.gap === 16 && cards(r.next!).themeRefs['layout.gap'] === '$space.gap' && cards(r.next!).layout.dir === 'row', `a token is bound inside layout by ${how} (gap ${cards(r.next!)?.layout.gap}, ${cards(r.next!)?.themeRefs?.['layout.gap']})`)
+  }
+  const stop = run(d, [{ op: 'set', id: '17/sd-glow', 'fillGradient.stops.0.color': 'accent3 /a' }])
+  const glow = stop.next!.slides[16].elements.find((e) => e.id === 'sd-glow') as Obj
+  ok(rep(stop).committed && glow.themeRefs['fillGradient.stops.0.color'] === 'accent3 /a' && /^rgba\(.*0\.16\)$/.test(glow.fillGradient.stops[0].color) && glow.themeRefs['fillGradient.stops.1.color'] === 'accent1 /a', `a gradient stop is rebound by its path, keeping its opacity and its neighbour (${glow.fillGradient.stops[0].color})`)
+  const badPath = rep(run(d, [{ op: 'set', id: '17/sd-cards', 'layout.gap': 12 }, { op: 'set', id: '17/sd-cards', 'layout.nope': '$space.gap' }, { op: 'set', id: '17/sd-cards', 'layout.gap': '$font.body' }]))
+  ok(badPath.skipped.length === 3 && /binds/.test(badPath.skipped[0].reason) && /layout\.nope: nothing there to bind/.test(badPath.skipped[1].reason) && /fontFamily token/.test(badPath.skipped[2].reason), `a dotted path takes a name, at a place that exists, of the right kind (${badPath.skipped.map((x) => x.reason).join(' | ')})`)
+  const newFrame = run(d, [{ op: 'insert', slide: 2, type: 'shape', shape: 'rect', id: 'fr', x: 0, y: 0, w: 200, h: 100, fill: 'bg2', layout: { dir: 'row', gap: '$space.gap', pad: [0, 0, 0, 0] } }])
+  const fr = newFrame.next?.slides[1].elements.find((e) => e.id === 'fr') as Obj
+  ok(rep(newFrame).committed && fr?.layout.gap === 16 && fr?.themeRefs['layout.gap'] === '$space.gap' && fr?.themeRefs.fill === 'bg2', 'a new frame is inserted with its gap bound')
+  // --- own alpha (" /a"): the outline prints it, and it round-trips
+  const refs: Array<{ addr: string; k: string; ref: string }> = []
+  d.slides.forEach((s, i) => s.elements.forEach((e: Obj) => Object.entries(e.themeRefs ?? {}).forEach(([k, v]) => { if (/ \/a$/.test(String(v))) refs.push({ addr: `${i + 1}/${e.id}`, k, ref: String(v) }) })))
+  const top = refs.filter((r) => !r.k.includes('.'))
+  const o = outlineDoc(d)
+  const shown = top.filter((r) => ['color', 'fill', 'stroke'].includes(r.k) && o.split('\n').some((l) => l.trimStart().startsWith(r.addr + ' ')))
+  const missing = shown.filter((r) => { const l = o.split('\n').find((x) => x.trimStart().startsWith(r.addr + ' '))!; return l.includes(`${r.k}=`) && !l.includes(`${r.k}=${r.ref}`) })
+  ok(refs.length > 50 && missing.length === 0, `the outline prints a binding that keeps its own opacity with its " /a" (${refs.length} such bindings in the starter, ${shown.length} on listed lines; wrong: ${missing.slice(0, 3).map((r) => r.addr).join(', ') || 'none'})`)
+  const full = outlineDoc(d, { slide: 17 })
+  ok(/"color":"rgba\(185, 195, 212, 0\.6\)"[^\n]*"themeRefs":\{"color":"tx2 \+4% \/a"/.test(full), 'the slide view prints it too, with the literal that holds the opacity')
+  const back = rep(run(d, refs.map((r) => ({ op: 'set', id: r.addr, [r.k]: r.ref }))))
+  ok(!back.committed && back.skipped.length === 0 && back.replies.every((x) => x.unchanged), `all ${refs.length} written back as printed, top-level and nested, are unchanged`)
+  const cap = d.slides[16].elements.find((e) => e.name === 'Caption') as Obj // its id is minted per starterDoc()
+  const reb = run(d, [{ op: 'set', id: `17/${cap.id}`, color: 'accent1 /a' }])
+  const capA = reb.next!.slides[16].elements.find((e) => e.id === cap.id) as Obj
+  ok(rep(reb).committed && capA.themeRefs.color === 'accent1 /a' && /0\.6\)$/.test(capA.color) && !(rep(reb).notes ?? []).length, `rebinding with " /a" takes the new slot and keeps the 60% opacity (${capA.color})`)
+  const plain = run(d, [{ op: 'set', id: `17/${cap.id}`, color: 'tx2 +4%' }])
+  const capP = plain.next!.slides[16].elements.find((e) => e.id === cap.id) as Obj
+  ok(rep(plain).committed && capP.themeRefs.color === 'tx2 +4%' && /^#[0-9a-f]{6}$/i.test(capP.color) && (rep(plain).notes ?? []).some((x) => x.startsWith(`17/${cap.id} color: `) && /opacity/.test(x) && /tx2 \+4% \/a/.test(x)), `the same slot without " /a" makes it opaque and the reply says the opacity went, and how to keep it (${(rep(plain).notes ?? [])[0]})`)
+  const fresh = rep(run(d, [{ op: 'insert', slide: 2, type: 'text', md: 'x', x: 0, y: 0, w: 10, color: 'tx2 /a' }, { op: 'set', id: '2/sd-title', fontSize: '$size.kicker /a' }]))
+  ok(fresh.skipped.length === 1 && /\/a/.test(fresh.skipped[0].reason) && fresh.skipped[0].i === 1, `" /a" on a size is refused; on a new element with no opacity of its own it is the plain slot (${fresh.skipped[0]?.reason})`)
+}
+
 console.log('\nwhat it costs an agent (bytes / 4 ≈ tokens)')
 {
   const d = starterDoc()

@@ -76,7 +76,7 @@
 import { markdownToHtml } from './editor/markdown.ts'
 import { expandDocWithStats, findLayout, type ExpandStats } from './compact.ts'
 import { applyLayout, isWebUrl, layoutElementIds, type BentoDoc, type Slide, type SlideElement } from './model.ts'
-import { paletteOf, paletteSignature, parseThemeRef, resolveRef, formatThemeRef } from './palette.ts'
+import { OWN_ALPHA, keepAlpha, paletteOf, paletteSignature, parseThemeRef, resolveRef, formatThemeRef } from './palette.ts'
 import { tokenName, tokenSignature, tokenValue } from './tokens.ts'
 import { adoptComponents, components, instanceOf } from './components.ts'
 import { isFrame, moveInFrame, moveIntoFrame, reflowByArray, withDescendants } from './layout.ts'
@@ -133,30 +133,61 @@ export interface Sanitizers { html: (html: string) => string; svg: (markup: stri
 // ---------------------------------------------------------------------------
 // values: a slot or token name → the literal and the binding
 
-type RefValue = { literal: unknown; ref: string } | { err: string } | null
+type RefValue = { literal: unknown; ref: string; lost?: true } | { err: string } | null
 
-/** `"$name"` or a palette slot on a key that takes it; null = a plain literal. */
-function refValue(doc: BentoDoc, key: string, v: unknown, slideLevel: boolean): RefValue {
+/** The value at a dotted path (`layout.gap`, `fillGradient.stops.0.color`). */
+const peek = (o: unknown, path: string): unknown => path.split('.').reduce<unknown>((c, k) => (c && typeof c === 'object' && Object.hasOwn(c, k) ? (c as Obj)[k] : undefined), o)
+/** Write the value at a dotted path whose parent exists (undefined = take it away); false when there is no such place. */
+function put(o: Obj, path: string, v: unknown): boolean {
+  const segs = path.split('.')
+  const last = segs.pop()!
+  const parent = segs.length ? peek(o, segs.join('.')) : o
+  if (!parent || typeof parent !== 'object' || [...segs, last].some((k) => k in Object.prototype)) return false
+  if (v === undefined) Reflect.deleteProperty(parent, last); else (parent as Obj)[last] = v
+  return true
+}
+
+/**
+ * `"$name"` or a palette slot written at `path` of a holder whose value there
+ * is `cur`: the literal and the binding, or why not; null = a plain literal.
+ * A trailing ` /a` keeps the opacity the field has (the palette's own mark,
+ * palette.ts ThemeRef.ownAlpha: the outline prints it, and written back it
+ * changes nothing); without it the value is the slot's or token's own, and
+ * `lost` says an opacity went. `fresh`: a new element, nothing there yet.
+ */
+function refValue(doc: BentoDoc, path: string, v: unknown, slideLevel: boolean, cur: unknown, fresh = false): RefValue {
+  const key = path.split('.')[0]
   // only a key that can be bound reads a name: "$9 a month" in a text, a
   // note or an alt is words
   if (!str(v) || !(slideLevel ? SLIDE_TOKEN_KEYS : TOKEN_KEYS).has(key)) return null
-  if (v.trim().startsWith('$')) {
-    const name = tokenName(v.trim())
-    if (!name) return { err: `${key}: ${JSON.stringify(v)} is not a token name` }
+  const keep = /\s\/a\s*$/.test(v)
+  const t = v.replace(/\s*\/a\s*$/, '').trim()
+  const nested = path !== key
+  let own: unknown, ref: string, type = 'color'
+  if (t.startsWith('$')) {
+    const name = tokenName(t)
+    if (!name) return { err: `${JSON.stringify(v)} is not a token name` }
     const tok = doc.theme.tokens?.set?.[name]
-    const val = tok && Object.hasOwn(doc.theme.tokens!.set, name) ? tokenValue(doc, name) : undefined
-    if (val === undefined) return { err: `${key}: no token named $${name}` }
-    const type = tok!.type ?? 'color'
-    if (!(TOKEN_FITS[type] ?? []).includes(key)) return { err: `${key}: $${name} is a ${type} token` }
-    return { literal: clone(val), ref: `$${name}` }
+    own = tok && Object.hasOwn(doc.theme.tokens!.set, name) ? clone(tokenValue(doc, name)) : undefined
+    if (own === undefined) return { err: `no token named $${name}` }
+    type = tok!.type ?? 'color'
+    if (nested ? type === 'fontFamily' || type === 'shadow' : !(TOKEN_FITS[type] ?? []).includes(key)) return { err: `$${name} is a ${type} token` }
+    ref = `$${name}`
+  } else {
+    const slot = nested || COLOR_KEYS.has(key) ? parseThemeRef(t) : null
+    if (!slot) return keep ? { err: `${JSON.stringify(v)} is not a palette slot or a token of this deck` } : null
+    own = resolveRef(t, paletteOf(doc))
+    if (own === null) return { err: `palette slot ${slot.slot} is not set in this deck` }
+    ref = formatThemeRef(slot)
   }
-  if (!COLOR_KEYS.has(key)) return null
-  const ref = parseThemeRef(v)
-  if (!ref) return null
-  if (ref.ownAlpha) return { err: `${key}: write the slot without " /a"` }
-  const literal = resolveRef(v, paletteOf(doc))
-  if (literal === null) return { err: `${key}: palette slot ${ref.slot} is not set in this deck` }
-  return { literal, ref: formatThemeRef(ref) }
+  if (keep && type !== 'color') return { err: `" /a" keeps a colour's own opacity; ${ref} is a ${type} token` }
+  // inside an object a name binds what is there, of the same kind
+  if (nested && !fresh && typeof cur !== typeof own) return { err: cur === undefined ? `nothing there to bind` : `${ref} is ${short(own)}, and ${short(cur)} is there` }
+  const kept = type === 'color' && str(own) ? keepAlpha(cur, own) : own
+  const literal = keep ? kept : own
+  // the palette's mark on a slot whose field keeps an opacity of its own
+  if (ref[0] !== '$' && literal !== own) ref += OWN_ALPHA
+  return { literal, ref, ...(!keep && kept !== own ? { lost: true as const } : {}) }
 }
 
 const refsUnder = (h: { themeRefs?: Record<string, string> }, k: string) =>
@@ -350,57 +381,74 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
     }
   }
 
-  /** Write `fields` onto a holder (element or slide): refs, the bound-value
-   *  guard, one-level merge, null deletes. Returns how many fields changed. */
-  const writeFields = (holder: Obj & { themeRefs?: Record<string, string> }, fields: Obj, slideLevel: boolean, detach: boolean): number => {
+  /**
+   * Write `fields` onto a holder (an element, or a slide): a slot or token
+   * name writes the literal and the binding; a literal over a bound value is
+   * refused unless `detach`; an object merges one level, key by key, so a
+   * binding beside the key written is never touched; a dotted key
+   * (`"layout.gap"`) binds a value inside an object; null takes a value
+   * away. `label` is how a note names the holder. Returns how many changed.
+   */
+  const writeFields = (holder: Obj & { themeRefs?: Record<string, string> }, fields: Obj, slideLevel: boolean, detach: boolean, label: string): number => {
     let did = 0
-    for (const [k, v] of Object.entries(fields)) {
-      wroteKey(holder, k)
-      if (LOCKED_FIELDS.has(k)) { refuse(`${k} cannot be changed by a patch`); continue }
-      if (str(v) && ELIDED.test(v)) { refuse(`${k}: that is the outline's placeholder for a long value; leave the field out to keep it`); continue }
-      const r = refValue(doc, k, v, slideLevel)
-      if (r && 'err' in r) { refuse(r.err); continue }
+    const one = (path: string, v: unknown, nameOnly = false) => {
+      const cur = peek(holder, path)
+      const r = refValue(doc, path, v, slideLevel, cur)
+      if (r && 'err' in r) { refuse(`${path}: ${r.err}`); return }
       if (r) {
-        if (sameValue(holder[k], r.literal) && holder.themeRefs?.[k] === r.ref) continue
-        holder[k] = r.literal
-        dropRefs(holder, k)
-        ;(holder.themeRefs ??= {})[k] = r.ref
-        did++; continue
+        // as the outline prints it: nothing to do (under a token the field
+        // keeps the opacity it has, as the derive pass leaves it)
+        if (holder.themeRefs?.[path] === r.ref && (r.ref[0] === '$' || sameValue(cur, r.literal))) return
+        if (!put(holder, path, r.literal)) { refuse(`${path}: nothing there to bind`); return }
+        dropRefs(holder, path)
+        ;(holder.themeRefs ??= {})[path] = r.ref
+        wroteKey(holder, 'themeRefs')
+        if (r.lost) notes.push(`${label} ${path}: ${short(cur)} had an opacity of its own and is now the plain ${r.ref}; write "${r.ref} /a" to keep a field's opacity`)
+        did++
+        return
       }
-      const bound = refsUnder(holder, k)
+      if (nameOnly) { refuse(`${path}: a dotted key binds a value inside an object to a slot or token name; write a literal through the object ({"${path.split('.')[0]}": {…}})`); return }
+      const bound = refsUnder(holder, path)
       if (bound.length && !detach) {
-        if (sameValue(holder[k], v)) continue
-        refuse(`${k} is bound to ${bound.map((p) => holder.themeRefs![p]).join(', ')}: name a slot or token to rebind (e.g. "${k}": "${holder.themeRefs![bound[0]]}"), or add "detach": true to write a literal`)
-        continue
+        if (sameValue(cur, v)) return
+        refuse(`${bound.map((p) => `${p} is bound to ${holder.themeRefs![p]}`).join(', ')}: name a slot or token to rebind ("${bound[0]}": "${holder.themeRefs![bound[0]]}")${bound[0] === path ? '' : `, write only the keys you mean ({"${path}": {…}})`}, or add "detach": true to write a literal`)
+        return
       }
-      if (v === null) { if (k in holder) { delete holder[k]; dropRefs(holder, k); did++ } continue }
-      if (isObj(v) && isObj(holder[k])) {
-        const merged: Obj = { ...(holder[k] as Obj) }
-        for (const [sk, sv] of Object.entries(v)) { if (sk === '__proto__') continue; if (sv === null) delete merged[sk]; else merged[sk] = clone(sv) }
-        if (JSON.stringify(merged) === JSON.stringify(holder[k])) continue
-        holder[k] = merged
-      } else {
-        if (JSON.stringify(holder[k]) === JSON.stringify(v)) continue
-        holder[k] = clone(v)
-      }
-      if (bound.length) dropRefs(holder, k)
+      if (v === null ? cur === undefined : JSON.stringify(cur) === JSON.stringify(v)) return
+      if (!put(holder, path, v === null ? undefined : clone(v))) return
+      dropRefs(holder, path)
       did++
+    }
+    for (const [k, v] of Object.entries(fields)) {
+      const top = k.split('.')[0]
+      wroteKey(holder, top)
+      if (LOCKED_FIELDS.has(top)) { refuse(`${top} cannot be changed by a patch`); continue }
+      if (str(v) && ELIDED.test(v)) { refuse(`${k}: that is the outline's placeholder for a long value; leave the field out to keep it`); continue }
+      if (k !== top) one(k, v, true)
+      else if (isObj(v) && isObj(holder[k])) { for (const [sk, sv] of Object.entries(v)) if (sk !== '__proto__') one(`${k}.${sk}`, sv) }
+      else one(k, v)
     }
     return did
   }
 
-  /** compact fields with slot/token values → the literal and the binding */
+  /** compact fields with slot/token values → the literal and the binding
+   *  (one level into an object too: a new frame's `layout.gap`) */
   const literals = (fields: Obj, skipKeys: string[] = []): Obj | null => {
     const el: Obj = {}
     const refs: Record<string, string> = {}
     let bad = false
+    const one = (path: string, v: unknown): unknown => {
+      const r = refValue(doc, path, v, false, undefined, true)
+      if (r && 'err' in r) { refuse(`${path}: ${r.err}`); bad = true; return undefined }
+      if (r) refs[path] = r.ref
+      return r ? r.literal : clone(v)
+    }
     for (const [k, v] of Object.entries(fields)) {
       if (skipKeys.includes(k)) continue
       if (LOCKED_FIELDS.has(k) && k !== 'type' && k !== 'id') { refuse(`${k} cannot be written by a patch`); bad = true; continue }
       if (str(v) && ELIDED.test(v)) { refuse(`${k}: the outline's placeholder is not a value`); bad = true; continue }
-      const r = refValue(doc, k, v, false)
-      if (r && 'err' in r) { refuse(r.err); bad = true; continue }
-      if (r) { el[k] = r.literal; refs[k] = r.ref } else if (v !== null) el[k] = clone(v)
+      if (v === null) continue
+      el[k] = isObj(v) ? Object.fromEntries(Object.entries(v).filter(([sk]) => sk !== '__proto__').map(([sk, sv]) => [sk, one(`${k}.${sk}`, sv)])) : one(k, v)
     }
     if (Object.keys(refs).length) el.themeRefs = refs
     return bad ? null : el
@@ -566,7 +614,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
         else if (moveInFrame(h.slide, h.el.id, at)) did++
       }
       if (did) reoff(h.slide)
-      did += writeFields(h.el, o, false, detach)
+      did += writeFields(h.el, o, false, detach, h.addr)
       if (!did && replies[i].ok) replies[i].unchanged = true
       wrote(h.el)
     },
@@ -660,17 +708,41 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
         const ly = str(o.layout) ? findLayout(o.layout, view() as unknown as Obj) : undefined
         if (!ly) refuse(`no layout ${JSON.stringify(o.layout)}; the outline's header lists the layouts`)
         else {
-          // "Apply layout" (editor.ts applyLayoutToCurrent): content matched by id, then role
-          s.elements = applyLayout(s, ly, layoutElementIds(view()))
-          s.background = ly.background
-          dropRefs(s as unknown as Obj, 'background')
-          did++
+          // "Apply layout" (editor.ts applyLayoutToCurrent): content matched
+          // by id, then role; the layout gives frame, type and background.
+          // What that takes from the slide is said, never done in silence:
+          // the bindings it drops (refused without "detach": true), the
+          // elements it removes, and where each one's words went.
+          const here = new Set<SlideElement>(s.elements)
+          const els = applyLayout(s, ly, layoutElementIds(view())) as El[]
+          const stay = new Set<SlideElement>(els)
+          const lost: string[] = [], moved: string[] = [], gone: string[] = []
+          const rebg = !sameValue(s.background, ly.background)
+          if (rebg && s.themeRefs?.background) lost.push(`background=${s.themeRefs.background}`)
+          for (const d of s.elements as El[]) {
+            if (stay.has(d)) continue
+            const to = els.find((e) => !here.has(e) && (e.id === d.id || (!!d.role && e.role === d.role && (d.type === 'text' ? e.html === d.html : e.type === d.type))))
+            if (!to) { gone.push(d.id); continue }
+            if (to.id !== d.id) moved.push(`${num(s)}/${d.id} is now ${num(s)}/${to.id}`)
+            for (const [k, r] of Object.entries(d.themeRefs ?? {})) if (to.themeRefs?.[k] !== r) lost.push(`${num(s)}/${d.id} ${k}=${r}`)
+          }
+          const some = (a: string[]) => `${a.slice(0, 8).join(', ')}${a.length > 8 ? ` (+${a.length - 8} more)` : ''}`
+          if (lost.length && !detach) refuse(`layout ${JSON.stringify(o.layout)} restyles the slide to the layout and would drop ${lost.length} of its bindings: ${some(lost)}. Add "detach": true to apply it all the same`)
+          else {
+            s.elements = els
+            if (rebg) { s.background = ly.background; dropRefs(s as unknown as Obj, 'background') }
+            const told = [lost.length ? `dropped ${lost.length} bindings (${some(lost)})` : '', some(moved), gone.length ? `removed ${some(gone)}` : ''].filter(Boolean)
+            if (told.length) notes.push(`slide ${num(s)}: layout ${JSON.stringify(o.layout)} ${told.join('; ')}`)
+            const made = els.filter((e) => !here.has(e) && !s.elements.some((d) => d !== e && d.id === e.id)).map((e) => `${num(s)}/${e.id}`)
+            if (moved.length) replies[i].ids = made
+            did++
+          }
         }
         delete o.layout
       }
       for (const k of Object.keys(o)) if (!SLIDE_FIELDS.has(k)) { refuse(`${k} is not a slide field a patch sets (${[...SLIDE_FIELDS].join(', ')})`); delete o[k] }
       if (!fits(o.notes, 'notes')) delete o.notes
-      did += writeFields(s as unknown as Obj, o, true, detach)
+      did += writeFields(s as unknown as Obj, o, true, detach, `slide ${num(s)}`)
       if (!did && replies[i].ok) replies[i].unchanged = true
       wrote(s)
     },
@@ -737,7 +809,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       if (str(a.notes)) slide.notes = a.notes
       const fields: Obj = {}
       for (const k of ['background', 'transition', 'hidden', 'unnumbered', 'name']) if (a[k] !== undefined) fields[k] = a[k]
-      writeFields(slide as unknown as Obj, fields, true, true)
+      writeFields(slide as unknown as Obj, fields, true, true, `slide ${sid}`)
       // after its anchor's unit (never between a slide and its states), and
       // after the slides this patch already put there
       const key = anchor ? parentSlide(anchor) : null

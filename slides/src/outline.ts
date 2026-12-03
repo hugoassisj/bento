@@ -71,12 +71,15 @@ const cap = (s: string, max: number) => s.length <= max ? s : `${s.slice(0, max)
 export const CUT = /…\(\+\d+ chars\)$/
 const q = (s: string, max = OUTLINE_TEXT_MAX) => JSON.stringify(cap(s, max))
 
-/** `{color=tx1 fill=$color.card}`: what an element's values are bound to. */
+/** `{color=tx1 fill=$color.card}`: what an element's values are bound to,
+ *  as stored and as a patch takes it back: ` /a` on a slot is the palette's
+ *  mark for a field that keeps an opacity of its own (palette.ts), and
+ *  written back with it the opacity stays. */
 function refs(el: SlideElement, usual?: Map<string, string>): string {
   const r = el.themeRefs ?? {}
   // what this element's kind usually binds: by role, else by type
   const expect = (k: string) => usual?.get(`${el.role} ${k}`) ?? usual?.get(`${el.type} ${k}`)
-  const parts = Object.entries(r).map(([k, v]) => [k, bare(v)])
+  const parts = Object.entries(r)
     .filter(([k, v]) => !usual || (HEADLINE_REFS.has(k) && expect(k) !== v))
     .map(([k, v]) => `${k}=${v}`)
   // a usual binding this element does NOT carry: its literal, so a line with
@@ -87,8 +90,6 @@ function refs(el: SlideElement, usual?: Map<string, string>): string {
   }
   return parts.length ? ` {${parts.join(' ')}}` : ''
 }
-/** A ref as an agent writes it: the " /a" own-alpha mark is the runtime's, not an author's. */
-const bare = (v: string) => v.replace(/\s*\/a\s*$/, '').trim()
 
 /** Per kind of element (its role, else its type) and headline key, the
  *  binding most of them carry — said once in the header and left off every
@@ -103,7 +104,7 @@ function usualRefs(doc: BentoDoc): Map<string, string> {
       holders.set(g, (holders.get(g) ?? 0) + 1)
       if (!v) continue
       const m = tally.get(g) ?? new Map<string, number>()
-      m.set(bare(v), (m.get(bare(v)) ?? 0) + 1); tally.set(g, m)
+      m.set(v, (m.get(v) ?? 0) + 1); tally.set(g, m)
     }
   }
   const out = new Map<string, string>()
@@ -236,7 +237,7 @@ function slideHead(doc: BentoDoc, s: Slide, n: number): string {
   if (steps) f.push(`${steps} steps`)
   if (s.hover) f.push(`hover ${s.hover.type}`)
   const bgRef = s.themeRefs?.background
-  if (bgRef) f.push(`bg=${bare(bgRef)}`)
+  if (bgRef) f.push(`bg=${bgRef}`)
   else if (s.background && s.background.toLowerCase() !== doc.theme.background.toLowerCase()) f.push(`bg ${cap(s.background, 60)}`)
   return `## ${n} ${s.id}${f.length ? ` · ${f.join(' · ')}` : ''}`
 }
@@ -374,7 +375,6 @@ function slideFull(doc: BentoDoc, s: Slide, n: number): string[] {
       // a field bound at the top level is its binding's value: the literal is
       // left out (a field that keeps its own opacity, " /a", keeps it)
       for (const [k, v] of Object.entries(e.themeRefs)) if (!k.includes('.') && !/\/a\s*$/.test(String(v))) delete e[k]
-      e.themeRefs = Object.fromEntries(Object.entries(e.themeRefs).map(([k, v]) => [k, bare(String(v))]))
     }
     lines.push(`${n}/${full.id} ${JSON.stringify(elide(e))}`)
   })

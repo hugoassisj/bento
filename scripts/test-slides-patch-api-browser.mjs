@@ -266,6 +266,38 @@ try {
       })
       ok(money.r.committed && money.got.join('|') === '$9 a month|$$E = mc^2$$|$9 plan|$ npm install', `text that starts with $ is stored as written (${money.got.join(' | ')})`)
       ok(await snap(page) === j0, 'undone')
+
+      console.log('\nbindings: a layout, a bound gap, own opacity (" /a")')
+      const bind = await page.evaluate(() => {
+        const b = window.bento
+        const out = {}
+        out.layout = b.patch([{ op: 'slide', slide: 3, layout: 'title' }])
+        const cards = () => b.doc.slides[16].elements.find((e) => e.id === 'sd-cards')
+        out.pad = b.patch([{ op: 'set', id: '17/sd-cards', layout: { pad: [8, 8, 8, 8] } }])
+        out.cards = JSON.parse(JSON.stringify(cards()))
+        b.undo()
+        out.gap = b.patch([{ op: 'set', id: '17/sd-cards', 'layout.gap': '$space.gap' }])
+        out.cards2 = JSON.parse(JSON.stringify(cards()))
+        b.undo()
+        const refs = []
+        b.doc.slides.forEach((s, i) => s.elements.forEach((e) => Object.entries(e.themeRefs ?? {}).forEach(([k, v]) => { if (/ \/a$/.test(v)) refs.push({ op: 'set', id: `${i + 1}/${e.id}`, [k]: v }) })))
+        out.n = refs.length
+        out.back = b.patch(refs)
+        const cap = b.doc.slides[16].elements.find((e) => e.name === 'Caption')
+        out.line = b.outline().split('\n').find((l) => l.includes(`17/${cap.id} `))
+        out.plain = b.patch([{ op: 'set', id: `17/${cap.id}`, color: 'tx2 +4%' }])
+        out.after = JSON.parse(JSON.stringify(b.doc.slides[16].elements.find((e) => e.id === cap.id)))
+        b.undo()
+        return out
+      })
+      const lwhy = bind.layout.skipped?.[0]?.reason ?? ''
+      ok(!bind.layout.committed && /background=accent1/.test(lwhy) && /3\/sd-title fontFamily=\$font\.display/.test(lwhy), `slide {layout} that would unbind the background and the title's font is refused by name (${lwhy.slice(0, 120)}…)`)
+      ok(bind.pad.committed && JSON.stringify(bind.cards.layout.pad) === '[8,8,8,8]' && bind.cards.themeRefs['layout.gap'] === '$space.cards', 'a pad change on a frame with a bound gap applies and the gap keeps its token, after the derive pass')
+      ok(bind.gap.committed && bind.cards2.layout.gap === 16 && bind.cards2.themeRefs['layout.gap'] === '$space.gap', `"layout.gap": "$space.gap" rebinds the gap (${bind.cards2.layout.gap})`)
+      ok(bind.n > 50 && !bind.back.committed && bind.back.skipped.length === 0 && bind.back.replies.every((x) => x.unchanged), `all ${bind.n} own-opacity bindings written back as stored are unchanged`)
+      ok(/\{color=tx2 \+4% \/a\}/.test(bind.line ?? ''), `the outline prints the mark (${(bind.line ?? '').slice(-24)})`)
+      ok(bind.plain.committed && bind.after.themeRefs.color === 'tx2 +4%' && /^#/.test(bind.after.color) && (bind.plain.notes ?? []).some((x) => /opacity/.test(x)), `without " /a" the colour is the plain slot, and a note says the opacity went (${(bind.plain.notes ?? [])[0]})`)
+      ok(await snap(page) === j0, 'all undone')
     }
     ok(errors.length === 0, `no page errors (${errors.slice(0, 2).join(' | ')})`)
     await ctx.close()
