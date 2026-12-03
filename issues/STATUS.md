@@ -67,9 +67,9 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | DT-02 | dt-02-chart-type-switch-keeps-data | main | ready? | |
 | DT-03 | dt-03-chart-from-table-numbers | main | rework | `slides/src/model.ts` imports `./countnumber` without `.ts`, which breaks ten node rigs; owner decision: store the link in `option.series[i].encode.y` |
 | DT-10 | dt-10-code-block-tab-paste-language | FH-02 | rework | fresh review, round 3 |
-| FH-01 | fh-01-placeholder-prompt-not-content | main | ready? | |
-| FH-02 | fh-02-tab-in-plain-text-box | FH-01 | ready? | |
-| FH-03 | fh-03-caret-where-clicked | FH-02 | ready? | |
+| FH-01 | fh-01-placeholder-prompt-not-content | main | ready | confirming review PASSED 2026-12-03 ([`reviews/FH-01-02-03-confirm.md`](reviews/FH-01-02-03-confirm.md)). P0; +66 B; upstream candidate |
+| FH-02 | fh-02-tab-in-plain-text-box | FH-01 | rework | confirming review FAILED 2026-12-03: Tab with text selected bullets only the first line and drops the selection |
+| FH-03 | fh-03-caret-where-clicked | FH-02 | rework | confirming review FAILED 2026-12-03: caret can land inside a field or maths token (plus FH-02's finding) |
 | FH-05 | fh-05-empty-state-title-layout | FH-01 | ready | |
 | FH-06 | fh-06-drop-image-on-canvas | main | ready? | |
 | FH-10 | fh-10-toasts-announced | main | ready | |

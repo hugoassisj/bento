@@ -69,3 +69,4 @@ Numbered by the first run (2026-11-23 to 2026-11-25). **The full write-ups were 
 | FU-63 | Carries the skill's (AI-01 + FU-28a) last five findings, see `reviews/FU-28a-round-3.md` | FU-28a | in progress |
 | FU-64 | `validate()` does not flag a frame child wider than its frame's share (text spills out of cards) | main | not started (found 2026-12-03) |
 | FU-65 | **Shipped bug:** undo after picking a swatch in the colour popover takes two steps (the panel rebuild ends the edit between preview and commit; the first Ctrl+Z restores only the link and the colour snaps back on reopen). Fix in `popoverOn` (`color.ts`) | main | not started (found 2026-12-03) |
+| FU-66 | Enter in an empty placeholder then Escape grows the box (title 112 → 229 px) and makes an undo step (on `main`) | main | not started (found 2026-12-03) |
