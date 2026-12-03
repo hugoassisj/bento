@@ -1471,7 +1471,8 @@ export const slotTakes = (lel: SlideElement, d: SlideElement): boolean =>
 /**
  * Apply a layout to an existing slide's elements. The matching ladder:
  *   1. by id     — re-applying the slide's own layout resets frames/typography
- *                  while keeping content
+ *                  while keeping content; every slot's id match is settled
+ *                  before any slot falls back to a role
  *   2. by role   — cross-layout: the slide's 'title' moves into the new
  *                  layout's 'title' frame (same element type required;
  *                  donors consumed in document order)
@@ -1487,9 +1488,17 @@ export function applyLayout(
 ): SlideElement[] {
   const donors = slide.elements
   const consumed = new Set<SlideElement>()
+  // Every id match is taken BEFORE any role fallback: otherwise an earlier
+  // slot's role fallback could take the donor that carries a later slot's id
+  // (Two columns with no left text moved the right column's text left).
+  const byId = new Map<string, SlideElement>()
+  for (const lel of layout.elements) {
+    const d = donors.find((e) => !consumed.has(e) && e.id === lel.id)
+    if (d) { byId.set(lel.id, d); consumed.add(d) }
+  }
   const findDonor = (lel: SlideElement): SlideElement | undefined => {
-    const byId = donors.find((e) => !consumed.has(e) && e.id === lel.id)
-    if (byId) return byId
+    const own = byId.get(lel.id)
+    if (own) return own
     if (!lel.role) return undefined
     return donors.find((e) => !consumed.has(e) && e.role === lel.role && slotTakes(lel, e))
   }

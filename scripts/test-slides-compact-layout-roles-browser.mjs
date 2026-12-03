@@ -79,6 +79,32 @@ try {
   const pic = (await doc()).slides[3].elements.find((e) => e.type === 'image')
   ok(!!pic && !String(pic.id).startsWith('ltc-'), 'the image with an unknown role is on its slide, at its own frame')
 
+  console.log('\nthe editor\'s Apply layout keeps the right column right (real input)\n')
+  // a Two columns slide: type the right column, delete the empty left
+  // placeholder, apply Two columns again — the text used to move left
+  await p.locator('.ed-sidebar .ed-add-slide').click(); await p.waitForTimeout(300)
+  await p.locator('.ed-layoutpick-item', { hasText: 'Two columns' }).click(); await p.waitForTimeout(500)
+  await p.mouse.click(5, 500); await p.waitForTimeout(150)
+  const box = async (id) => p.locator(`.ed-stage-scale [data-el-id="${id}"]`).boundingBox()
+  const rb = await box('l2c-right')
+  await p.mouse.dblclick(rb.x + 40, rb.y + 30); await p.waitForTimeout(250)
+  await p.keyboard.type('Cons'); await p.keyboard.press('Escape'); await p.waitForTimeout(300)
+  await p.mouse.click(5, 500); await p.waitForTimeout(150)
+  const lb = await box('l2c-left')
+  await p.mouse.click(lb.x + 40, lb.y + 30); await p.waitForTimeout(250)
+  await p.keyboard.press('Delete'); await p.waitForTimeout(300)
+  const last = () => doc().then((d) => d.slides[d.slides.length - 1])
+  const del = await last()
+  ok(!del.elements.some((e) => e.id === 'l2c-left') && del.elements.find((e) => e.id === 'l2c-right')?.html === 'Cons', 'the right column holds "Cons" and the left placeholder is deleted')
+  const applyBtn2 = p.locator('.ed-props button', { hasText: 'Apply layout' })
+  if (!(await applyBtn2.isVisible())) { await p.locator('.ed-props .ed-section', { hasText: /^Layout$/ }).first().click(); await p.waitForTimeout(250) }
+  await applyBtn2.click(); await p.waitForTimeout(300)
+  await p.locator('.ed-layoutpick-item', { hasText: 'Two columns' }).click(); await p.waitForTimeout(500)
+  const re = await last()
+  const cons = await rect('l2c-right'), leftNow = await rect('l2c-left')
+  ok(re.elements.find((e) => e.id === 'l2c-right')?.html === 'Cons' && !re.elements.find((e) => e.id === 'l2c-left')?.html && cons?.text === 'Cons' && cons.x > leftNow?.r,
+    `Apply layout → Two columns again: "Cons" stays in the right column, drawn right of the left one (right ${re.elements.find((e) => e.id === 'l2c-right')?.html || '(empty)'}, left ${re.elements.find((e) => e.id === 'l2c-left')?.html || '(empty)'})`)
+
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } finally {
   await browser.close()

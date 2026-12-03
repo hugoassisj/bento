@@ -171,6 +171,15 @@ console.log('\nno content is ever lost (AI-09)\n')
   ok(b3.find((e) => e.html === 'B3')?.id === 'l2c-right-2', 'a third `body` stacks into the last body slot, after the second')
   const bl = bodies(1, [{ role: 'left', html: 'L' }])
   ok(bl.find((e) => e.html === 'L')?.id === 'l2c-left' && bl.find((e) => e.html === 'B1')?.id === 'l2c-right', 'a `body` written before `left` takes the slot `left` leaves free')
+  // named content keeps its slot: a `right` with no usable `left` is still the
+  // right column, and an extra body written first stacks AFTER the named text
+  const lone = bodies(0, [{ role: 'right', html: 'Cons' }])
+  ok(lone.find((e) => e.html === 'Cons')?.id === 'l2c-right' && !lone.some((e) => e.id === 'l2c-left' && e.html), `a lone \`right\` lands in the right column (${lone.filter((e) => e.html).map((e) => `${e.id}=${e.html}`).join(' ')})`)
+  const unf = expandDocWithStats({ compact: true, slides: [{ layout: 'two-col', elements: [{ type: 'chart', role: 'left' }, { role: 'right', html: 'R' }] }] })
+  const us = unf.doc.slides[0].elements as unknown as X[]
+  ok(us.find((e) => e.html === 'R')?.id === 'l2c-right' && us.filter((e) => e.type === 'chart').length === 1 && unf.stats.notes.length === 1, `a \`right\` beside a chart for \`left\` stays right; the chart keeps its own frame, with one note (${us.filter((e) => e.html).map((e) => `${e.id}=${e.html}`).join(' ')})`)
+  const brl = expandDocWithStats({ compact: true, slides: [{ layout: 'two-col', elements: [{ role: 'body', html: 'BODY' }, { role: 'right', html: 'RIGHT' }, { role: 'left', html: 'LEFT' }] }] }).doc.slides[0].elements as unknown as X[]
+  ok(brl.find((e) => e.html === 'LEFT')?.id === 'l2c-left' && brl.find((e) => e.html === 'RIGHT')?.id === 'l2c-right' && brl.find((e) => e.html === 'BODY')?.id === 'l2c-right-2', `[body, right, left]: LEFT and RIGHT keep their columns, the extra body stacks after RIGHT (${brl.filter((e) => e.html).map((e) => `${e.id}=${e.html}`).join(' ')})`)
   // "a image" and friends never reach the report
   const art = expandDocWithStats({ compact: true, slides: [{ layout: 'image-left', elements: [{ type: 'image', role: 'title', src: 'data:,a' }, { type: 'image', role: 'body', src: 'data:,b' }] }] })
   ok(art.stats.notes.length === 2 && art.stats.notes.every((n) => !/\ba [aeiou]/i.test(n.reason)), `notes put \`an\` before a vowel (${art.stats.notes.map((n) => n.reason).join(' | ')})`)
@@ -207,6 +216,45 @@ console.log('\nno content is ever lost (AI-09)\n')
       }
     }
     ok(lost === 0 && misplaced === 0, `${l.id}: ${cases} orderings (+1 unknown role at every position): the author's content in = content out, each named role in its own slot${bad.length ? ' — ' + bad.join(' ; ') : ''}${misplaced ? ` (${misplaced} misplaced)` : ''}`)
+  }
+
+  // the property, for named columns: on every layout with two or more body
+  // slots, `left` and `right` each as text, missing or an unfillable chart,
+  // with 0–3 bodies, in EVERY order — a named text is always in its own slot,
+  // bodies fill the free slots in order and then stack after what the last
+  // slot holds, a chart keeps its own frame, and nothing is lost
+  for (const l of builtinLayouts()) {
+    const bodySlots = l.elements.filter((e) => e.role === 'body').map((e) => e.id)
+    if (bodySlots.length < 2) continue
+    let cases = 0, wrong = 0
+    const bad: string[] = []
+    const kinds = ['text', 'missing', 'chart'] as const
+    for (const lk of kinds) for (const rk of kinds) for (let n = 0; n <= 3; n++) {
+      const items: Obj[] = []
+      if (lk !== 'missing') items.push(lk === 'text' ? { role: 'left', html: 'LEFT' } : { type: 'chart', role: 'left' })
+      if (rk !== 'missing') items.push(rk === 'text' ? { role: 'right', html: 'RIGHT' } : { type: 'chart', role: 'right' })
+      for (let k = 0; k < n; k++) items.push({ role: 'body', html: `B${k + 1}` })
+      for (const order of perms(items.map((_, i) => String(i)))) {
+        // bodies keep their own order among themselves (B1 written first)
+        let b = 0
+        const bs = items.filter((x) => x.role === 'body')
+        const els = [{ role: 'title', html: 'T' }, ...order.map((i) => items[+i].role === 'body' ? bs[b++] : items[+i])]
+        const out = expandDocWithStats({ compact: true, slides: [{ layout: l.id, elements: els }] }).doc.slides[0].elements as unknown as X[]
+        cases++
+        // expected: each slot's list is [its named text?] then bodies
+        const lists = bodySlots.map((_, si) => (si === 0 && lk === 'text' ? ['LEFT'] : si === 1 && rk === 'text' ? ['RIGHT'] : []))
+        for (let k = 0; k < n; k++) {
+          const free = lists.findIndex((li, si) => !li.length && (si > 1 || (si === 0 ? lk : rk) !== 'text'))
+          lists[free >= 0 ? free : lists.length - 1].push(`B${k + 1}`)
+        }
+        const want = lists.flatMap((li, si) => li.map((h, k) => `${k ? `${bodySlots[si]}-${k + 1}` : bodySlots[si]}=${h}`)).sort().join(' ')
+        const got = out.filter((e) => e.html && /^(LEFT|RIGHT|B\d)$/.test(e.html)).map((e) => `${e.id}=${e.html}`).sort().join(' ')
+        const charts = out.filter((e) => e.type === 'chart')
+        const okay = want === got && charts.length === [lk, rk].filter((x) => x === 'chart').length && charts.every((c) => !bodySlots.some((s) => String(c.id).startsWith(s)))
+        if (!okay) { wrong++; if (bad.length < 3) bad.push(`${els.map((e) => `${e.role}${e.type === 'chart' ? '(chart)' : ''}`).join(',')} → ${got} (want ${want})`) }
+      }
+    }
+    ok(wrong === 0, `${l.id}: ${cases} orders of left/right (text, missing or a chart) with 0–3 bodies: named text keeps its slot, bodies fill free slots then stack after${bad.length ? ' — ' + bad.join(' ; ') : ''}`)
   }
 
   // the property, for `body`: on every layout with body slots, 1…(slots + 1)
@@ -247,6 +295,15 @@ const donorSlide = { id: 'x', elements: [{ id: 'q', type: 'text', role: 'title',
 const applied = applyLayout(donorSlide, byId['layout-title-content'], new Set(ids))
 ok((applied.find((x) => x.id === 'ltc-title') as TextElement).html === 'Hi', 'applyLayout (the editor\'s "Apply layout") fills a slot by role the same way')
 ok(/applyLayout\(slideForApply, layout, known\)/.test(read('slides/src/compact.ts')), 'compact.ts calls that function, not a copy of it')
+{
+  // re-applying Two columns to a slide whose empty left placeholder was deleted:
+  // the right column's text stays right (its id is matched before any role)
+  const own = JSON.parse(JSON.stringify(byId['layout-two-col'].elements)).filter((e: Obj) => e.id !== 'l2c-left') as SlideElement[]
+  ;(own.find((e) => e.id === 'l2c-right') as TextElement).html = 'Cons'
+  const re = applyLayout({ id: 'x', elements: own } as unknown as Slide, byId['layout-two-col'], new Set(ids))
+  ok((re.find((x) => x.id === 'l2c-right') as TextElement).html === 'Cons' && !(re.find((x) => x.id === 'l2c-left') as TextElement).html,
+    'Apply layout: Two columns again, with the left placeholder deleted, keeps the right text in the right column')
+}
 ok(!/layout\?:/.test(read('slides/src/model.ts').slice(read('slides/src/model.ts').indexOf('export interface Slide '))), 'the Slide model gains no `layout` field — input only')
 
 console.log('\nAGENTS.md cannot drift\n')
