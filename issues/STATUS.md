@@ -31,7 +31,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | AI-04 | ai-04-bento-agent-cli | AI-06 | ready | add a Gate 1 assertion to its rig |
 | AI-05 | ai-05-bento-check-report | main | ready | |
 | AI-06 | ai-06-window-bento-render | AI-05 | ready | |
-| AI-07 | ai-07-outline-patch-stats | main | rework | round 2 FAILED 2026-12-02 with five blocking findings: [`reviews/AI-07-round-2.md`](reviews/AI-07-round-2.md); fix, then round 3 (final). +14,034 B |
+| AI-07 | ai-07-outline-patch-stats | main | review | round 2 findings fixed 2026-12-03 (tip `001dc82d`, ten commits); round 3 (final) owed. Reply shape changed: `applied` + `skipped` with index `i`, `ok:false` means nothing changed. Now +16,496 B over main (711,253 B) |
 | AI-08 | ai-08-compact-design-system | main | carried | by FU-38 |
 | AI-09 | ai-09-layout-role-never-drops | AI-08 | blocked | passes its own delta; needs FU-38 merged in |
 | AI-09b | ai-09b-four-new-layouts | AI-09 | blocked | same |
