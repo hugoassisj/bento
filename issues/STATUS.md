@@ -33,8 +33,8 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | AI-06 | ai-06-window-bento-render | AI-05 | ready | |
 | AI-07 | ai-07-outline-patch-stats | main | carried | round 3 (final) FAILED 2026-12-03 on one class: a move or resize of an element an auto-layout frame lays out replies ok but is not kept ([`reviews/AI-07-round-3.md`](reviews/AI-07-round-3.md)). All 7 criteria met; 900-patch fuzz otherwise clean. Carried by FU-48. +16,496 B |
 | AI-08 | ai-08-compact-design-system | main | ready | with FU-38 (passed 2026-12-03); propose as one branch |
-| AI-09 | ai-09-layout-role-never-drops | AI-08 | rework | review FAILED 2026-12-03 on three small defects in `layOut` (false note, second `body` stacks left, "a image"); property test of 3,600 cases otherwise clean ([`reviews/AI-09-AI-09b-round-1.md`](reviews/AI-09-AI-09b-round-1.md)) |
-| AI-09b | ai-09b-four-new-layouts | AI-09 | rework | review FAILED 2026-12-03 with six findings (figures wrap, timeline labels overflow, frame placeholders need four clicks, dark-deck previews, stale background binding on Apply layout, second `stat1` misplaced) |
+| AI-09 | ai-09-layout-role-never-drops | AI-08 | review | round 1 findings fixed 2026-12-03 (tip `f4372c58`): one truthful note; each `body` fills the next body slot; "an". Rig 79/79 (71/79 before). +135 B. Round 2 owed (with AI-09b) |
+| AI-09b | ai-09b-four-new-layouts | AI-09 | review | round 1 findings fixed 2026-12-03 (tip `6a8ed0f8`): figures fit in six faces; timeline holds two lines; one double-click edits a placeholder; dark previews; background binding follows Apply layout; second `stat1` stacks. Browser rig 38/38 (26/38 before). +546 B. Round 2 owed |
 | AI-10 | ai-10-frames-fit-text-stretch-hug | main | ready | |
 | AI-11 | ai-11-loaddoc-findings-after-layout | main | ready | |
 | AI-12 | ai-12-binding-losses-stale-token | AI-11 | carried | by FU-36 |
