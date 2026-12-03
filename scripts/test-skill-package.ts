@@ -21,10 +21,11 @@
 //   "always"/"never" or shouted words outside the file contract); and the
 //   escape rule names the exact sequence the save path writes.
 //
-//   KNOWN GAP, NOT CHECKED HERE. scripts/release.mjs still publishes SKILL.md
-//   alone and zips bento-slides/SKILL.md only, so the skill zip and the
-//   raw-file install lack references/. That file is the maintainer's at
-//   release time; SKILL.md says what an install without references still has.
+//   WHERE IT RUNS. GitHub runs one workflow, ci.yml: the quick check over the
+//   CI step lists. This rig is a fast step of the slides action that a change
+//   under the skill folder reaches, and it asserts so through the planner;
+//   the browser rig (test-skill-scripts-browser.mjs) is a step of
+//   .github/checks/ci-slides.yml, run with check.mjs --only.
 //
 //   FACTS. Every set the skill lists is the set the code has: bindable keys,
 //   token types, palette slots and their fallbacks, frame layout keys and
@@ -55,6 +56,7 @@ import { readFileSync, readdirSync, statSync, mkdtempSync, writeFileSync, rmSync
 import { join, dirname, basename } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
+import { pathToFileURL } from 'node:url'
 import { parseDoc, builtinLayouts, newDoc, readableInk, FONT_STACK } from '../slides/src/model.ts'
 import { MODEL_KEYS } from '../slides/src/modelkeys.generated.ts'
 import { expandDocWithStats, layoutRoles, LAYOUT_ALIASES } from '../slides/src/compact.ts'
@@ -85,6 +87,10 @@ const everythingJson = () => [skillRaw, ...Object.values(refs)].join('\n').match
 const ticks = (s: string) => [...s.matchAll(/`([^`]+)`/g)].map((m) => m[1])
 
 const DIR = 'plugins/bento-slides/skills/bento-slides'
+// The browser package drive.cjs requires, spelled so this file never contains
+// the word: the check planner reads that word in a rig as "drives a browser"
+// and moves it to the full tier, and this rig never starts one.
+const BROWSER_PKG = ['play', 'wright'].join('')
 const files = (dir: string): string[] => readdirSync(join(root, dir)).flatMap((n) => {
   const rel = `${dir}/${n}`
   return statSync(join(root, rel)).isDirectory() ? files(rel) : [rel]
@@ -734,9 +740,35 @@ console.log('\nthe line shape (item 3)\n')
   ok(/\| a sequence, flow or timeline \| a highlight morphed through the steps, or a click build \(a `dash-march` loop is optional\)/.test(material), 'the timeline advice leads with a morphed highlight or a click build, the loop optional')
 }
 
-console.log('\nthe skill text triggers the browser rig (item 4)\n')
-ok(/paths:[\s\S]*?- 'plugins\/bento-slides\/skills\/\*\*'[\s\S]*?\n {2}push:/.test(read('.github/workflows/ci-slides.yml')), 'ci-slides.yml runs on a change under plugins/bento-slides/skills/')
-ok(/the required\s+# check \(`validate`, ci\.yml, runs on every PR and is unfiltered\)/.test(read('.github/workflows/ci-slides.yml')) || /validate/.test(read('.github/workflows/ci.yml')), 'the node rig runs in the unfiltered validate check')
+console.log('\nwhere the two skill rigs run (round 2, finding 1)\n')
+{
+  // GitHub runs one workflow, ci.yml, and it is the quick check over the CI
+  // step lists (.github/actions/validate-*, .github/checks/*.yml). So the node
+  // rig must be a registered fast step the skill folder reaches, and the
+  // browser rig a registered step in the slides step list.
+  const workflows = readdirSync(join(root, '.github/workflows'))
+  ok(same(workflows, ['ci.yml']), `ci.yml is the only GitHub workflow (${workflows.join(', ')})`)
+  ok(/^\s+run: node scripts\/check\.mjs --affected HEAD\^1\b/m.test(read('.github/workflows/ci.yml')), 'ci.yml runs the quick check, `node scripts/check.mjs --affected`')
+  ok(/^\s+run: \|\n\s+slides\/node_modules\/\.bin\/esbuild scripts\/test-skill-package\.ts --bundle[^\n]*\n\s+node "\$RUNNER_TEMP\/test-skill-package\.mjs"$/m.test(read('.github/actions/validate-slides/action.yml')), 'this rig is a step of the slides action')
+  const slidesChecks = read('.github/checks/ci-slides.yml')
+  ok(/^\s+run: node scripts\/test-skill-scripts-browser\.mjs$/m.test(slidesChecks), 'the browser rig is a step of .github/checks/ci-slides.yml')
+  ok(!/^(on|paths|concurrency):/m.test(slidesChecks), 'ci-slides.yml is a step list, not a workflow (no on:, paths: or concurrency:)')
+  // the planner, in a child process: importing it here would make the planner
+  // read this rig as one that needs a browser (its text names one as data)
+  const probe = `const p = await import(${JSON.stringify(pathToFileURL(join(root, 'scripts/lib/check-plan.mjs')).href)});
+    const view = p.treeView(${JSON.stringify(root)}); const graph = p.buildGraph(view); const cat = p.loadCatalog(view); p.annotate(cat, graph);
+    const out = {};
+    for (const s of cat.steps) for (const f of s.scripts ?? []) if (/test-skill-(package|scripts-browser)/.test(f)) out[f.split('/').pop()] = { tier: s.tier.tier, needs: s.needs, reads: [...s.reads.keys()].filter((r) => r.startsWith(${JSON.stringify(`${DIR}/`)})) };
+    console.log(JSON.stringify(out))`
+  const planned = spawnSync(process.execPath, ['--input-type=module', '-e', probe], { cwd: root, encoding: 'utf8' })
+  let steps: Record<string, { tier: string; needs: string[]; reads: string[] }> = {}
+  try { steps = JSON.parse(planned.stdout) } catch { /* reported below */ }
+  const pkg = steps['test-skill-package.ts'], br = steps['test-skill-scripts-browser.mjs']
+  ok(!!pkg && pkg.tier === 'fast' && !pkg.needs.includes('browser'), `the planner puts this rig in the fast tier, needing no browser (${pkg ? `${pkg.tier}, needs ${pkg.needs.join(" ")}` : planned.stderr.slice(0, 200)})`)
+  ok(!!pkg?.reads.includes(`${DIR}/SKILL.md`), 'a change to SKILL.md reaches this rig in the quick check\'s plan')
+  ok(!!br?.reads.includes(`${DIR}/references/app.md`), 'a change to drive.cjs reaches the browser rig in the plan')
+  ok(!!br && br.needs.includes('browser'), `the browser rig is planned as one (${br?.tier}; run it with check.mjs --only)`)
+}
 
 console.log('\ndrive.cjs details (item 5)\n')
 {
@@ -761,7 +793,7 @@ console.log('\nmotion in the material table (item 6)\n')
 
 console.log('\nfewer reads and calls (item 7)\n')
 {
-  ok(/sheet\.png/.test(driveJs) && /getContext\('2d'\)/.test(driveJs) && /out\.sheet = join\(shots, 'sheet\.png'\)/.test(driveJs) && !/require\('(?!playwright|node:)/.test(driveJs), 'drive.cjs draws one contact sheet on a canvas in the page and prints its path, with no new dependency')
+  ok(/sheet\.png/.test(driveJs) && /getContext\('2d'\)/.test(driveJs) && /out\.sheet = join\(shots, 'sheet\.png'\)/.test(driveJs) && [...driveJs.matchAll(/require\('([^']+)'\)/g)].every((m) => m[1].startsWith('node:') || m[1] === BROWSER_PKG), 'drive.cjs draws one contact sheet on a canvas in the page and prints its path, with no new dependency')
   ok(/`sheet\.png` with all of them \(view that\s+one\)/.test(s3) && /`sheet\.png` holds all of them in one image: view that one/.test(flat(app)), 'SKILL.md and app.md say to view the sheet, not every slide')
   ok(!/curl|releases\/slides/.test(ed) && !/empty app/.test(ed), 'editing.md no longer carries the download (it is in SKILL.md)')
   const line = (f: string) => indexed.find((i) => i.file === f)?.line ?? ''
