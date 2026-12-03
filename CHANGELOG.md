@@ -75,9 +75,6 @@ pre-1.0.
   the starter deck's tables included. A deck an assistant loads with only a
   background colour, or with a text colour that does not read on its
   background, now gets text, code and tables that read from the first view.
-  theme. `use` places a copy of one of your components, and `like` starts a
-  slide from an earlier one. A name that does not exist is listed in the load
-  report with the ones that do. Saved files are unchanged.
 - **Placing a deck's text by layout role never loses or swaps it.** In a deck
   an assistant loads with a layout and roles, writing the right column before
   the left one no longer swaps them, and a role the layout does not have no
