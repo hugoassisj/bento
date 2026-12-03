@@ -153,7 +153,8 @@ default (`node scripts/bento.mjs --help` lists its verbs).
    with what you meant (`drive.cjs` does, as `role-element-removed` and
    `role-keys-replaced`). `findings` is `window.bento.validate()` (overflow,
    off-canvas, broken links and refs, unknown keys). Fix and load again until
-   nothing you caused remains.
+   nothing you caused remains (after a load `drive.cjs` lists only the
+   findings the load added).
    `past-margin`'s `margin` is in 1280-wide units, scaled to the deck (the
    default 96 is 120 px on a 1600-wide deck): for 80 px sides there pass
    `window.bento.validate(undefined, { margin: 64 })`, or `0` to turn it off.

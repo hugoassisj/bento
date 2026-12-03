@@ -38,7 +38,12 @@ the command sets `validate()`'s side margin (in 1280-wide units).
     and, after a load that changed a theme colour, `stale-colour` for each
     place still holding the old value (`theme.chartPalette`, chart colours,
     `theme.table`, unbound literals). `counts` totals them by severity.
-- With a folder it writes `slide-01.png`, `slide-02.png`, … and
+  - After a load, `findings` lists only what the load added: the deck's own
+    findings from before it are counted under `before` (`stillThere`,
+    `gone`, `byCode`), matched by code, slide, element and path. `--all`
+    lists every finding instead; without `doc.json` every finding is listed.
+- With a folder it writes `slide-01.png`, `slide-02.png`, … (`pictures`
+  maps each file to its slide id and its number in the deck) and
   `sheet.png`, all of them on one image: view the sheet, and open a single
   slide only to look closer. Each picture is a slide as the audience sees it
   in the show, at the deck's size, with every build step revealed and no
@@ -55,8 +60,6 @@ the command sets `validate()`'s side margin (in 1280-wide units).
   password-protected deck, another app's document, a read-only player file,
   a `doc.json` that is not JSON or not a document, or no browser package.
 - Leave out `doc.json` to check and photograph a deck without changing it.
-  Do that once before you edit someone's deck: its findings are the ones
-  that were already there, and after your load only the new ones are yours.
 
 ## The page's API (`window.bento`)
 

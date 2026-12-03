@@ -1,12 +1,15 @@
-// node drive.cjs deck.bento.html [doc.json] [shots-dir]   (any order; -h, --help)
+// node drive.cjs deck.bento.html [doc.json] [shots-dir] [--all]   (any order; -h, --help)
 // Opens the deck in headless Chromium with the app's network switched off,
 // loads doc.json (full or compact) when given, and saves the deck back to its
 // path after a load. A doc.json with no "assets" key keeps the deck's own (as
 // splice.mjs does). Prints one JSON report: what the loader dropped, what role
-// placement lost, and validate()'s findings, each entry with a `fix`. With a
+// placement lost, and validate()'s findings, each entry with a `fix`; after a
+// load only the findings the load added are listed (the deck's own are
+// counted under "before"; --all lists everything). With a
 // shots-dir it writes one PNG per slide as the audience sees it in the show
 // (every build step revealed, no motion, no editor, no show counter) plus
-// sheet.png, every slide on one image. Arguments go by kind: a .json file is
+// sheet.png, every slide on one image; "pictures" maps each file to its slide
+// id and its number in the deck. Arguments go by kind: a .json file is
 // the document, a .html file the deck, anything else the folder for pictures.
 // Needs the playwright package (looked up from the current folder first) and
 // its Chromium. MARGIN=64 sets validate()'s side margin (1280-wide units).
@@ -230,14 +233,16 @@ async function photographShow(browser, file, size) {
   const SLIDE = '.bento-present-overlay .reveal .slides > section.present'
   const at = () => page.evaluate((sel) => { const p = document.querySelector(sel); return p ? [...p.parentElement.children].indexOf(p) : -1 }, SLIDE)
   const urls = []
+  const ids = await page.evaluate(() => window.bento.doc.slides.map((s) => s.id))
   for (const { i, steps } of plan) {
     // the show can open on a slide it does not walk (a hidden first slide): press on until slide i is up
     for (let n = 0; (await at()) !== i && n < 200; n++) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(60) }
-    if ((await at()) !== i) { urls.push(`failed: the show did not reach slide ${i + 1}`); continue }
+    if ((await at()) !== i) { urls.push({ url: `failed: the show did not reach slide ${i + 1}`, slide: ids[i], n: i + 1 }); continue }
     for (let k = 0; k < steps; k++) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(80) }
     await page.waitForTimeout(400)
     const box = (await at()) === i ? await page.locator(SLIDE).first().boundingBox() : null
     urls.push(box ? 'data:image/png;base64,' + (await page.screenshot({ clip: box })).toString('base64') : `failed: slide ${i + 1} left the screen while its steps were revealed`)
+    urls[urls.length - 1] = { url: urls[urls.length - 1], slide: ids[i], n: i + 1 }
   }
   await page.context().close()
   return urls
@@ -275,8 +280,9 @@ async function main() {
   }
   const deck = args.find((a) => /\.html?$/i.test(a))
   const json = args.find((a) => /\.json$/i.test(a))
-  const shots = args.find((a) => a !== deck && a !== json)
+  const shots = args.find((a) => a !== deck && a !== json && !a.startsWith('--'))
   const margin = process.env.MARGIN === undefined ? undefined : Number(process.env.MARGIN)
+  const all = args.includes('--all')
   if (!deck) throw usage('no .bento.html given', 'Run: node drive.cjs deck.bento.html [doc.json] [shots-dir] (node drive.cjs --help)')
   if (margin !== undefined && !(margin >= 0)) throw usage(`MARGIN must be a number of 0 or more, not "${process.env.MARGIN}"`, 'Set MARGIN to the side margin in 1280-wide units (MARGIN=64), 0 to turn the check off, or leave it unset.')
   if (!existsSync(deck)) throw Object.assign(new Error(`${deck} does not exist`), { fix: 'Pass the path of the deck\'s .bento.html, or copy the app the skill bundles (assets/Bento_Slides.bento.html) to it first.' })
@@ -307,6 +313,20 @@ async function main() {
     await page.goto(pathToFileURL(resolve(deck)).href)
     await page.waitForFunction(() => window.bento && window.bento.loadDoc)
     const out = {}
+    /** validate() and this script's own checks on the deck the page holds now. */
+    const check = async (loaded) => {
+      await page.evaluate(() => document.fonts.ready)
+      await page.waitForTimeout(300) // boxes measured before the fonts settled are fitted again
+      const v = await page.evaluate((m) => window.bento.validate(undefined, m === null ? undefined : { margin: m }), margin ?? null)
+      const builtDoc = await page.evaluate(() => { const d = window.bento.read(); delete d.assets; return d })
+      const built = builtDoc.slides
+      const heads = await page.evaluate(() => Object.fromEntries(Object.entries(window.bento.doc.assets || {}).map(([k, v]) => [k, String(v).slice(0, 200)])))
+      return [...(loaded ? roleLosses(doc, built) : []), ...assetFindings(built, heads), ...frameSpills(built), ...(loaded && held ? staleColours(held.theme, builtDoc) : []), ...v.findings.filter((f) => f.code !== 'collab-secrets-present')]
+        .map((f) => ({ severity: f.severity, code: f.code, slide: f.slide, element: f.element, path: f.path, message: f.message, fix: fixFor(f.code) }))
+    }
+    const keyOf = (f) => [f.code, f.slide, f.element, f.path].join('|')
+    // the deck's own findings before the load, so the report can say which are new
+    const before = json && held && !all ? await check(false) : null
     if (json) {
       // as splice.mjs does: a document with no "assets" key keeps the deck's own
       // pictures, fonts and files (read from the file's block, not the page, so
@@ -322,14 +342,15 @@ async function main() {
       if (!out.load) throw Object.assign(new Error(`${json} is not a bento/slides document: nothing was loaded, the deck is unchanged`), { fix: 'Write an object with "format": "bento/slides" and a non-empty "slides" array (the compact form adds "compact": true).' })
       out.load.dropped = out.load.dropped.map((d) => ({ ...d, fix: dropFix(d.reason) }))
     }
-    await page.evaluate(() => document.fonts.ready)
-    await page.waitForTimeout(300) // boxes measured before the fonts settled are fitted again
-    const v = await page.evaluate((m) => window.bento.validate(undefined, m === null ? undefined : { margin: m }), margin ?? null)
-    const builtDoc = await page.evaluate(() => { const d = window.bento.read(); delete d.assets; return d })
-    const built = builtDoc.slides
-    const heads = await page.evaluate(() => Object.fromEntries(Object.entries(window.bento.doc.assets || {}).map(([k, v]) => [k, String(v).slice(0, 200)])))
-    out.findings = [...roleLosses(doc, built), ...assetFindings(built, heads), ...frameSpills(built), ...(json && held ? staleColours(held.theme, builtDoc) : []), ...v.findings.filter((f) => f.code !== 'collab-secrets-present')]
-      .map((f) => ({ severity: f.severity, code: f.code, slide: f.slide, element: f.element, path: f.path, message: f.message, fix: fixFor(f.code) }))
+    const after = await check(!!json)
+    if (before) {
+      // only what the load added is listed; what the deck already had is counted
+      const had = new Set(before.map(keyOf)), now = new Set(after.map(keyOf))
+      out.findings = after.filter((f) => !had.has(keyOf(f)))
+      const kept = after.filter((f) => had.has(keyOf(f)))
+      out.before = { stillThere: kept.length, gone: before.filter((f) => !now.has(keyOf(f))).length,
+        byCode: kept.reduce((m, f) => ({ ...m, [f.code]: (m[f.code] || 0) + 1 }), {}) }
+    } else out.findings = after
     out.counts = { error: 0, warning: 0, info: 0 }
     for (const f of out.findings) out.counts[f.severity] = (out.counts[f.severity] || 0) + 1
     if (json) writeFileSync(deck, await page.evaluate(() => window.bento.serialize()))
@@ -337,13 +358,23 @@ async function main() {
       mkdirSync(shots, { recursive: true })
       // a shell with window.bento.renderAll draws the slides itself; older ones
       // are photographed in the show, from the deck as just saved
-      let urls = await page.evaluate(async () => typeof window.bento.renderAll === 'function'
-        ? (await Promise.all(await window.bento.renderAll())).map((r) => (r && r.ok ? r.dataUrl : `failed: ${r ? r.err : 'no result'}`)) : null)
-      out.shots = urls ? 'renderAll' : 'show'
-      if (!urls) urls = await photographShow(browser, deck, await page.evaluate(() => window.bento.doc.size))
-      const failed = urls.map((u, i) => (u.startsWith('failed') ? `slide ${i + 1}: ${u}` : null)).filter(Boolean)
+      let shotsOf = await page.evaluate(async () => {
+        if (typeof window.bento.renderAll !== 'function') return null
+        const shown = window.bento.doc.slides.map((s, i) => ({ slide: s.id, n: i + 1, show: !s.stateOf && !s.hidden })).filter((s) => s.show)
+        return (await Promise.all(await window.bento.renderAll())).map((r, k) => ({ url: r && r.ok ? r.dataUrl : `failed: ${r ? r.err : 'no result'}`, slide: shown[k] && shown[k].slide, n: shown[k] && shown[k].n }))
+      })
+      out.shots = shotsOf ? 'renderAll' : 'show'
+      if (!shotsOf) shotsOf = await photographShow(browser, deck, await page.evaluate(() => window.bento.doc.size))
+      const failed = shotsOf.map((p, k) => (p.url.startsWith('failed') ? `picture ${k + 1} (slide ${p.n}, ${p.slide}): ${p.url}` : null)).filter(Boolean)
       if (failed.length) out.renderFailed = failed
-      urls.forEach((u, i) => { if (!u.startsWith('failed')) writeFileSync(join(shots, `slide-${String(i + 1).padStart(2, '0')}.png`), Buffer.from(u.split(',')[1], 'base64')) })
+      out.pictures = []
+      shotsOf.forEach((p, k) => {
+        if (p.url.startsWith('failed')) return
+        const file = join(shots, `slide-${String(k + 1).padStart(2, '0')}.png`)
+        writeFileSync(file, Buffer.from(p.url.split(',')[1], 'base64'))
+        out.pictures.push({ file, slide: p.slide, n: p.n })
+      })
+      const urls = shotsOf.map((p) => p.url)
       const sheet = await contactSheet(page, urls)
       if (sheet) { writeFileSync(join(shots, 'sheet.png'), Buffer.from(sheet.split(',')[1], 'base64')); out.sheet = join(shots, 'sheet.png') }
     }

@@ -516,7 +516,7 @@ ok(driveJs.includes("localStorage.setItem('bento-offline', 'on')") && /addInitSc
 ok(/ctx\.route\(\/\^https\?:\/, \(r\) => r\.abort\(\)\)/.test(driveJs) && /routeWebSocket/.test(driveJs), 'drive.cjs aborts every http(s) request and closes every socket')
 const used = [...driveJs.matchAll(/window\.bento\.(\w+)/g)].map((m) => m[1])
 for (const api of new Set(used)) {
-  if (api === 'renderAll') { ok(/typeof window\.bento\.renderAll === 'function'/.test(driveJs), 'drive.cjs uses window.bento.renderAll only where the shell has it'); continue }
+  if (api === 'renderAll') { ok(/if \(typeof window\.bento\.renderAll !== 'function'\) return null/.test(driveJs), 'drive.cjs uses window.bento.renderAll only where the shell has it'); continue }
   ok(['loadDoc', 'validate', 'serialize', 'doc', 'read', 'schema'].includes(api) && (api === 'doc' ? /get doc\(\)/.test(mainSrc) : mainSrc.includes(`  ${api}`)), `drive.cjs calls window.bento.${api}, which exists`)
 }
 ok(/show: !s\.stateOf && !s\.hidden/.test(driveJs) && /\(await at\(\)\) !== i/.test(driveJs), 'drive.cjs photographs the slides inLinearFlow walks (no hidden, no states), each by its index in the deck')
@@ -799,7 +799,7 @@ console.log('\nframes and font weights until the gate relaxes (finding 6)\n')
 console.log('\nthe smaller corrections\n')
 {
   ok(/font: option\?\.textStyle\?\.fontFamily \?\? 'sans-serif'/.test(chartsSrc) && /A chart draws its text in `option\.textStyle\.fontFamily`, else a plain sans-serif/.test(flat(da)), 'a chart\'s font is option.textStyle.fontFamily, else sans-serif, as data.md says')
-  ok(/otherwise the script opens the deck in the show \(`shots: "show"`\)/.test(flat(app)) && /out\.shots = urls \? 'renderAll' : 'show'/.test(driveJs), 'app.md and drive.cjs say the pictures come from renderAll where the shell has it, else from the show')
+  ok(/otherwise the script opens the deck in the show \(`shots: "show"`\)/.test(flat(app)) && /out\.shots = shotsOf \? 'renderAll' : 'show'/.test(driveJs), 'app.md and drive.cjs say the pictures come from renderAll where the shell has it, else from the show')
   const reportText = flat([skillRaw, ...Object.values(refs)].join('\n')).match(/`dropped` lists what the document gate discarded/g) ?? []
   ok(reportText.length === 1, `the load report is explained once (${reportText.length})`)
   const dir = mkdtempSync(join(tmpdir(), 'skill-modes-'))
@@ -1032,7 +1032,7 @@ console.log('\nwhat the three agent trials found (round 2, item 5)\n')
   ok(/A chart with `source\.tableId` keeps its stored `option`: write the new table's values into it as well/.test(flat(ed)), 'editing.md repeats the linked-chart rule where slides are copied')
   // frames: text measured at its written width (the browser rig shows the overflow)
   ok(/A text child without `h` is measured at the `w` you write, before the frame sets its width, and is not measured again/.test(flat(fr)), 'frames.md says a text child is measured at its written width')
-  ok(/Do that once before you edit someone's deck: its findings are the ones that were already there/.test(flat(app)), 'app.md says to take the findings a deck already has before editing it')
+  ok(/After a load, `findings` lists only what the load added: the deck's own findings from before it are counted under `before`/.test(flat(app)), 'app.md says the report sets the deck\'s own findings apart')
   ok(/inner\.style\.letterSpacing = `\$\{el\.letterSpacing\}px`/.test(renderSrc) && /`letterSpacing` \(px\)/.test(flatSkill), 'letterSpacing is in px, as SKILL.md says')
 }
 
@@ -1170,6 +1170,13 @@ console.log('\na card added to a frame of copies, without editing the main (roun
   ok(body.component.over.includes('h') && validateDoc(fixed as never).findings.filter((f) => f.code === 'text-overflow').length === 0, 'with h fill on the body nothing overflows')
   ok(/Adding a card to a frame of copies\.\*\* Cards that fill a row share it, so a new card narrows every card in the row, but a text box whose `w` comes from the main keeps that width and spills out of its card/.test(flat(ds)) && /give each copy's text boxes `"sizing": \{ "w": "fill" \}`, plus `"h": "fill"` on the one that should take the leftover height/.test(flat(ds)) && /If the main itself sits in the frame, its text spills too and only an edit of the main mends it: tell the user/.test(flat(ds)), 'design-system.md says what to do without editing the main, and when to ask')
   ok(/Inside a component copy, `w` comes from the main: give the copy's text children `"sizing": \{ "w": "fill" \}`/.test(flat(fr)), 'frames.md agrees')
+}
+
+console.log('\nthe deck\'s own findings set apart; pictures named by slide (round 3, notes)\n')
+{
+  ok(/const before = json && held && !all \? await check\(false\) : null/.test(driveJs) && /out\.findings = after\.filter\(\(f\) => !had\.has\(keyOf\(f\)\)\)/.test(driveJs) && /const keyOf = \(f\) => \[f\.code, f\.slide, f\.element, f\.path\]\.join\('\|'\)/.test(driveJs), 'drive.cjs checks the deck before a load and lists only what the load added (--all lists everything)')
+  ok(/out\.pictures\.push\(\{ file, slide: p\.slide, n: p\.n \}\)/.test(driveJs) && /`pictures` maps each file to its slide id and its number in the deck/.test(flat(app)), 'each picture is mapped to its slide id and number, and app.md says so')
+  ok(/after a load `drive\.cjs` lists only the findings the load added/.test(flat(s3)), 'SKILL.md\'s check step says so')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
