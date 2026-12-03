@@ -33,8 +33,8 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | AI-06 | ai-06-window-bento-render | AI-05 | ready | |
 | AI-07 | ai-07-outline-patch-stats | main | carried | round 3 (final) FAILED 2026-12-03 on one class: a move or resize of an element an auto-layout frame lays out replies ok but is not kept ([`reviews/AI-07-round-3.md`](reviews/AI-07-round-3.md)). All 7 criteria met; 900-patch fuzz otherwise clean. Carried by FU-48. +16,496 B |
 | AI-08 | ai-08-compact-design-system | main | ready | with FU-38 (passed 2026-12-03); propose as one branch |
-| AI-09 | ai-09-layout-role-never-drops | AI-08 | review | FU-38 merged in 2026-12-03, all compact rigs pass; a stale changelog fragment from that merge removed (`2796e566`). One combined review with AI-09b owed |
-| AI-09b | ai-09b-four-new-layouts | AI-09 | review | merged with AI-09 2026-12-03 (tip `3be18328`); two defects fixed (chart placeholder hard-coded grey; a stat wrapped out of its box). Four new layouts: 40 colours bound, 0 literal. +1,307 B over AI-09. One combined review owed |
+| AI-09 | ai-09-layout-role-never-drops | AI-08 | rework | review FAILED 2026-12-03 on three small defects in `layOut` (false note, second `body` stacks left, "a image"); property test of 3,600 cases otherwise clean ([`reviews/AI-09-AI-09b-round-1.md`](reviews/AI-09-AI-09b-round-1.md)) |
+| AI-09b | ai-09b-four-new-layouts | AI-09 | rework | review FAILED 2026-12-03 with six findings (figures wrap, timeline labels overflow, frame placeholders need four clicks, dark-deck previews, stale background binding on Apply layout, second `stat1` misplaced) |
 | AI-10 | ai-10-frames-fit-text-stretch-hug | main | ready | |
 | AI-11 | ai-11-loaddoc-findings-after-layout | main | ready | |
 | AI-12 | ai-12-binding-losses-stale-token | AI-11 | carried | by FU-36 |
@@ -90,7 +90,7 @@ Every branch's added or changed rigs and upstream's quick check were run on the 
 
 The owner's instruction on 2026-12-03: continue the original plan, solve every planned issue ruthlessly, **no bugs allowed** (any reproducible defect in a branch's own code fails its review). Rule-skipped issues (format change, needs upstream, kernel, proposal, parked) stay skipped unless named. Batches of about five agents; this list is the order.
 
-1. **In flight:** FU-39 final fix (round 3); FU-48 (carries AI-07); FU-42 (new branch, shipped bug); FU-28a fix round (then final review); AI-09 + AI-09b combined review.
+1. **In flight:** FU-39 final fix (round 3); FU-48 (carries AI-07); FU-42 (new branch, shipped bug); FU-28a fix round (then final review); AI-09 + AI-09b rework (one agent, AI-09 first then merged into AI-09b).
 2. Reviews owed: MP-13 round 3, FU-35 round 1 (with DS-10), FU-36 round 1 (with AI-12). Confirmation reviews for the wave-1 "ready?" branches, grouped: FH-01 + FH-02 + FH-03; MP-03 + MP-07 + DS-08 + DS-09; DT-02 + MP-06 + FH-06.
 3. Reworks whose findings were lost (audit, fix, then review): F-01, DS-01, DS-11, MP-12, DT-03, DT-10.
 4. Revive dependents once parents pass: F-02, DS-02 (F-01); SC-04 (SC-01); DT-07 (DT-03); AI-15, AI-16, AI-18 (AI-07, FU-39, FU-36); AI-17 (AI-01, AI-04).
