@@ -86,8 +86,10 @@ pre-1.0.
   deck, one writes a document into it without a browser, and one loads,
   checks, photographs and saves a deck in one call. That one reports every
   problem with how to fix it, including what placing elements by layout and
-  role threw away, and its pictures are the slides as the slideshow shows
-  them, every slide on one contact sheet. Its motion advice is restrained
+  role threw away, pictures referenced the wrong way, colours left behind by
+  a theme change and text spilling out of its frame, and keeps the problems
+  a deck already had apart from those an edit added. Its pictures are the
+  slides as the slideshow shows them, every slide on one contact sheet. Its motion advice is restrained
   (builds and morphs that explain a step, and every slide readable with
   motion turned off), and it shows agents how to keep your theme's colours
   and fonts on slides placed by layout, on code and on charts.
