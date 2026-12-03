@@ -98,6 +98,9 @@
 //      .bento.html dropped on the dimmed page is not opened. Ctrl+V in the
 //      text box pastes there; with no dialog open the same Ctrl+V adds a text
 //      box to the slide.
+//  18. A long title: 96 characters show as the first 79 and an ellipsis; an
+//      emoji at the cut stays whole; 80 characters with no space are shown
+//      whole and wrap inside the dialog (measured: no sideways scroll).
 // Also: a fresh summary shows Apply as not ready (aria-disabled) for half a
 // second; "Reviewing…" is on show for a painted frame before a slow parse;
 // applying uses the reviewed document instead of parsing the reply again.
@@ -1151,6 +1154,46 @@ try {
     ok(!(await x.$('[role=dialog]')) && after.slides.some((s) => s.elements.some((e) => /Pasted behind a dialog/.test(e.html ?? ''))), 'with no dialog open, the same Ctrl+V adds a text box to the slide')
     ok(xerrors.length === 0, `no page errors${xerrors.length ? ': ' + xerrors.join(' | ') : ''}`)
     await xc.close()
+  })
+  console.log('\n18. A long title is shown cut with an ellipsis, and wraps\n')
+  await run(async () => {
+    const tc = await browser.newContext({ viewport: { width: 1366, height: 650 } })
+    await tc.addInitScript(() => { try { localStorage.setItem('bento-slideshow-started', '1'); localStorage.setItem('bento-offline', 'on') } catch {} })
+    await tc.route(/^https?:/, (r) => r.abort())
+    if (tc.routeWebSocket) await tc.routeWebSocket(/.*/, (ws) => ws.close())
+    const z = await tc.newPage()
+    const zerrors = []
+    z.on('pageerror', (e) => zerrors.push(e.message))
+    await z.goto('file://' + SHELL)
+    await z.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-topbar'))
+    await z.waitForTimeout(400)
+    const d0 = await z.evaluate(() => JSON.parse(JSON.stringify(window.bento.doc)))
+    const titled = async (title) => {
+      await z.click('.ed-logo'); await z.waitForTimeout(100)
+      await z.click('.ed-file-menu [data-cmd="replace-json"]')
+      await z.waitForSelector('[role=dialog] textarea')
+      await z.evaluate((v) => { const ta = document.querySelector('[role=dialog] textarea'); ta.focus(); ta.value = v; ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })) }, fenced({ ...d0, title }))
+      await z.waitForFunction(() => document.querySelector('[role=dialog] .ed-btn-primary')?.textContent === 'Apply changes', null, { timeout: 15000 })
+      const r = await z.evaluate(() => {
+        const line = [...document.querySelectorAll('[role=dialog] [role=status] > div')].find((x) => x.textContent.startsWith('Deck title changed to: '))
+        const sc = document.querySelector('.ed-replace-scroll')
+        const b = line?.getBoundingClientRect(), s = sc.getBoundingClientRect()
+        return { text: line?.textContent ?? '', shown: line?.querySelector('bdi')?.textContent ?? '', inside: !!b && b.left >= s.left - 0.5 && b.right <= s.right + 0.5, sideways: sc.scrollWidth - sc.clientWidth, lines: b ? Math.round(b.height / parseFloat(getComputedStyle(line).lineHeight)) : 0 }
+      })
+      await z.keyboard.press('Escape'); await z.waitForTimeout(120)
+      return r
+    }
+    const long = 'The plan for the quarter that the whole team agreed on in October, with the dates and the owners'
+    let r = await titled(long)
+    ok(long.length === 96 && r.shown === long.slice(0, 79) + '…', `a 96-character title shows its first 79 characters and an ellipsis ("…${r.shown.slice(-16)}")`)
+    r = await titled('a'.repeat(78) + '👨‍👩‍👧‍👦' + ' and more after it')
+    ok(r.shown === 'a'.repeat(78) + '👨‍👩‍👧‍👦…', `an emoji at the cut is kept whole, then the ellipsis (${JSON.stringify(r.shown.slice(-6))})`)
+    r = await titled('x'.repeat(80))
+    ok(r.shown === 'x'.repeat(80) && r.inside && r.sideways <= 0 && r.lines >= 2, `an 80-character title with no spaces is shown whole and wraps inside the dialog (${r.lines} lines, ${r.sideways} px sideways)`)
+    r = await titled('A short new title')
+    ok(r.shown === 'A short new title', 'a short title is shown as it is')
+    ok(zerrors.length === 0, `no page errors${zerrors.length ? ': ' + zerrors.join(' | ') : ''}`)
+    await tc.close()
   })
 } finally {
   await browser.close()

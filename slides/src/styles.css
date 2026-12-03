@@ -1100,7 +1100,7 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
 .ed-replace-scroll { flex-shrink: 1; min-height: 0; overflow: auto; }
 .ed-replace-scroll:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .ed-replace-scroll:has(.ed-replace-status > *) { min-height: 58px; margin-top: 8px; }
-.ed-replace-status { font-size: 12.5px; line-height: 1.5; }
+.ed-replace-status { font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
 .ed-replace-err { color: var(--danger); }
 .ed-replace textarea[aria-invalid='true'] { border-color: var(--danger); }
 .bkd-card:has(.ed-replace) .ed-btn:disabled,

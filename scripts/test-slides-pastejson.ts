@@ -25,8 +25,10 @@
 //      ones the new deck still uses), fonts added, changed and removed (and how
 //      many are still named), and any other document key each show up. `none`
 //      is set only when nothing but identity and the `modified` stamp differs.
+//   7. A long name (the new title) is cut as a person counts characters, with
+//      an ellipsis: never inside an emoji, a flag or a letter with its accent.
 
-import { cleanPastedJson, docRejection, summarizeReplace, same, lineCol, type Cleaned } from '../slides/src/editor/pastejson.ts'
+import { cleanPastedJson, clipText, docRejection, summarizeReplace, same, lineCol, type Cleaned } from '../slides/src/editor/pastejson.ts'
 import { starterDoc } from '../slides/src/starterdeck.ts'
 
 let checks = 0
@@ -228,6 +230,21 @@ console.log('\n6. The summary is true for the whole document\n')
   const keysBack = Object.fromEntries(Object.keys(reordered).reverse().map((k) => [k, reordered[k]]))
   ok(summarizeReplace(deck, keysBack as typeof deck).none, 'the document’s keys in another order: nothing differs')
   for (const [name, s] of Object.entries({ rev, last, theme, size, title, noAssets, noFonts, other, spare, swapped, refaced })) ok(!s.none, `${name}: never "nothing would change"`)
+}
+
+console.log('\n7. A long name is cut with an ellipsis, never inside a character\n')
+{
+  const long = 'The plan for the quarter that the whole team agreed on in October, with dates and owners'
+  ok(long.length > 80 && clipText(long, 80) === long.slice(0, 79) + '…', `a ${long.length}-character title: 79 characters and an ellipsis ("…${clipText(long, 80).slice(-12)}")`)
+  ok(clipText('x'.repeat(80), 80) === 'x'.repeat(80) && clipText('Short', 80) === 'Short', 'a title of 80 characters or fewer is shown whole, with no ellipsis')
+  const family = '👨‍👩‍👧‍👦'
+  const fam = clipText('a'.repeat(78) + family + 'bcd', 80)
+  ok(fam === 'a'.repeat(78) + family + '…', `an emoji of seven code points at the cut stays whole (${JSON.stringify(fam.slice(-12))})`)
+  const flags = clipText('🇧🇷'.repeat(90), 80)
+  ok(flags === '🇧🇷'.repeat(79) + '…', 'flags are counted one each and never split into letters')
+  const accents = clipText('e\u0301'.repeat(90), 80)
+  ok(accents === 'e\u0301'.repeat(79) + '…', 'a letter with a combining accent is one character')
+  ok(![...clipText('a'.repeat(79) + '😀'.repeat(5), 80)].some((c) => /[\uD800-\uDFFF]/.test(c)), 'no lone surrogate is ever left')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

@@ -61,7 +61,7 @@ import { stripCollabSecrets } from '../envelope'
 import { compactJson } from '../compact'
 import { parseDocInputReport, type LoadReport } from '../compactload'
 import { keepLiveIdentity } from '../../../kernel/src/docfields.ts'
-import { cleanPastedJson, docRejection, summarizeReplace } from './pastejson'
+import { cleanPastedJson, clipText, docRejection, summarizeReplace } from './pastejson'
 import { gateRestored, guardOpenedDoc } from '../restoregate'
 import { lsGet, lsJson, lsSet } from '../../../kernel/src/storage.ts'
 import { hostRelay } from '../../../kernel/src/net.ts'
@@ -1741,7 +1741,7 @@ export class Editor {
       slidesLine((v) => t('Slides moved to another place ({n}): {ids}', v), sum.moved, false, now)
       // the rest of the document: whatever differs is said, so "nothing
       // would change" below is only ever shown when that is the whole truth
-      if (sum.title !== null) say(t('Deck title changed to: {ids}', { ids: '\u0001' }), false, sum.title.slice(0, 80))
+      if (sum.title !== null) say(t('Deck title changed to: {ids}', { ids: '\u0001' }), false, clipText(sum.title, 80))
       if (sum.size) say(t('Slide size changed: {ids}', { ids: '\u0001' }), false, sum.size)
       // settings by the names the editor shows them under, not the model's keys
       slidesLine((v) => t('Theme settings changed ({n}): {ids}', v), sum.theme, false, themeLabel)

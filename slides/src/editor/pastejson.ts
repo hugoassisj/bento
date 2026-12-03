@@ -170,6 +170,15 @@ export function cleanPastedJson(text: string): Cleaned {
   return { ...out, json, commas: r.commas.length }
 }
 
+/** `s` cut to at most `max` characters as a person counts them (graphemes:
+ *  an emoji, a flag or a letter with its accents is one, never split), with
+ *  an ellipsis as the last one when anything was cut. Where Intl.Segmenter is
+ *  missing, code points (a surrogate pair is never split). */
+export function clipText(s: string, max: number): string {
+  const chars = typeof Intl.Segmenter === 'function' ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s)].map((x) => x.segment) : [...s]
+  return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : s
+}
+
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
 /**
