@@ -64,6 +64,16 @@ default to `theme.color` and `theme.background`); a deck that sets them, as
 the starter does with a dark panel and light text, keeps them as they are,
 so its `bg2` panels stay dark on what is now a dark background.
 
+The same check goes inside each slide: wherever one side of a pair is bound
+to `bg1` or `tx1` and the other is a literal, the swap moves one and not the
+other. In the starter, a white panel (`fill: "#FFFFFF"`, unbound) holding
+text bound to `tx1` ends up with light text on white, and a table whose
+`style.headerBg` is bound to `tx1` under a literal `#FFFFFF` `headerColor`
+ends up with white on light. Rebind the literal side to the slot that now
+contrasts (the panel's `fill` to `bg1` or `bg2`, dark after the swap; the
+header's `headerColor` to `bg1`), and look at the photographs: no check
+reports contrast.
+
 ## Design tokens
 
 `theme.tokens` holds named values of six types and, optionally, modes:

@@ -1287,6 +1287,15 @@ console.log('\nthe review notes: fresh decks bind, layout-only frames, light and
     const pal = (palette?: Record<string, string>) => paletteOf({ theme: { background: '#0D1B2E', color: '#F2F0EA', accent: '#FF9E8A', fontFamily: 'x', ...(palette ? { palette } : {}) } } as unknown as Parameters<typeof paletteOf>[0])
     const unset = pal(), set = pal({ bg2: '#16263D', tx2: '#C9D3E0' })
     ok(unset.bg2 === '#F2F0EA' && unset.tx2 === '#0D1B2E' && set.bg2 === '#16263D' && set.tx2 === '#C9D3E0' && /`bg2` and `tx2` follow the swap only while `theme\.palette` leaves them unset \(they default to `theme\.color` and `theme\.background`\)/.test(flat(ds)), 'paletteOf: unset bg2/tx2 follow theme.color/background, set ones stay; design-system.md says so')
+  {
+    const d = JSON.parse(JSON.stringify(st)); const { background, color } = d.theme; d.theme.background = color; d.theme.color = background
+    const o = parseDoc(JSON.stringify(d))!; derive(o, deriveMemory(o))
+    const all = o.slides.flatMap((x) => x.elements) as unknown as Array<Record<string, any>>
+    const table = all.find((e) => e.type === 'table' && e.themeRefs?.['style.headerBg'] === 'tx1' && !e.themeRefs?.['style.headerColor'])
+    const panel = st.slides.find((x: any) => x.elements.some((e: any) => e.type === 'shape' && e.fill === '#FFFFFF' && !e.themeRefs?.fill) && x.elements.some((e: any) => e.type === 'text' && e.themeRefs?.color === 'tx1'))
+    ok(!!table && table.style.headerBg.toLowerCase() === st.theme.background.toLowerCase() && table.style.headerColor === '#FFFFFF' && !!panel, `swapped, the starter's table header is ${table?.style.headerBg} under ${table?.style.headerColor}, and a slide has a white literal panel with tx1 text`)
+    ok(/a white panel \(`fill: "#FFFFFF"`, unbound\) holding text bound to `tx1` ends up with light text on white, and a table whose `style\.headerBg` is bound to `tx1` under a literal `#FFFFFF` `headerColor` ends up with white on light/.test(flat(ds)), 'design-system.md names the half-bound pairs a swap breaks')
+  }
   }
   // splice.mjs --asset: one asset replaced, everything else as it was
   const dir = mkdtempSync(join(tmpdir(), 'skill-asset-'))
