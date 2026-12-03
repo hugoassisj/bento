@@ -24,7 +24,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | F-08 | f-08-validator-flags-silent-accepts | main | ready | |
 | F-09 | f-09-validator-sees-what-people-see | F-08 | ready | contrast mostly skipped on the starter: see FU-12 |
 | F-10 | f-10-check-deck-panel | F-07 + F-09 | ready | |
-| F-11 | f-11-unreadable-doc-block-recovery | main | review | final-review findings fixed 2026-12-03 (tip `84dde03d`): no starter exit, upstream's result shape and wording, alertdialog, password path routed to the card, DECISIONS entry. Rig 183/183 (40/183 on main). +3,242 B. One more review owed |
+| F-11 | f-11-unreadable-doc-block-recovery | main | ready | final review PASSED 2026-12-03 (tip `84dde03d`): [`reviews/F-11-round-final-2.md`](reviews/F-11-round-final-2.md), with a draft PR description. Seven small items before proposing (one-line: refuse an empty decrypted block). +3,242 B. First upstream candidate |
 | AI-01 | ai-01-skill-package-rebuild | AI-03 | carried | by FU-28a |
 | AI-02 | ai-02-generated-agent-reference | AI-03 | ready | merge MP-13's two new validator codes into its findings list |
 | AI-03 | ai-03-agent-docs-corrections | main | ready | |
