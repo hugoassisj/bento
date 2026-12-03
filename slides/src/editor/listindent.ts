@@ -59,7 +59,7 @@ function glyphsIn(root: HTMLElement, range: Range): Text[] {
   return out
 }
 
-function indentItem(li: HTMLLIElement): boolean {
+export function indentItem(li: HTMLLIElement): boolean {
   const prev = li.previousElementSibling
   if (!prev || prev.tagName !== 'LI') return false
   let sub = prev.lastElementChild
@@ -71,7 +71,7 @@ function indentItem(li: HTMLLIElement): boolean {
   return true
 }
 
-function outdentItem(li: HTMLLIElement): boolean {
+export function outdentItem(li: HTMLLIElement): boolean {
   const list = li.parentElement!
   const parentItem = list.parentElement
   if (!parentItem || parentItem.tagName !== 'LI') return false
@@ -99,19 +99,28 @@ export function offsetOf(root: HTMLElement, node: Node, off: number): number {
   return r.toString().length
 }
 
-export function placeAt(root: HTMLElement, at: number) {
+/** The text position `at` characters into root. Where one text node ends
+ *  and the next begins, `forward` takes the start of the next one (the start
+ *  of a selection belongs to the line it starts on), else the end of the
+ *  earlier one. */
+export function pointAt(root: HTMLElement, at: number, forward = false): { node: Text; off: number } | null {
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   let left = at
   for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) {
-    if (left <= n.data.length) {
-      const sel = document.getSelection()
-      const r = document.createRange()
-      r.setStart(n, left); r.collapse(true)
-      sel?.removeAllRanges(); sel?.addRange(r)
-      return
-    }
+    if (forward ? left < n.data.length : left <= n.data.length) return { node: n, off: left }
     left -= n.data.length
   }
+  // nothing starts there: the very end of the text
+  return forward ? pointAt(root, at) : null
+}
+
+export function placeAt(root: HTMLElement, at: number) {
+  const p = pointAt(root, at)
+  if (!p) return
+  const sel = document.getSelection()
+  const r = document.createRange()
+  r.setStart(p.node, p.off); r.collapse(true)
+  sel?.removeAllRanges(); sel?.addRange(r)
 }
 
 /** Is the selection in a bullet at all? Tab there is ALWAYS the list's — even
@@ -121,7 +130,13 @@ export function inList(root: HTMLElement, range: Range): boolean {
   return itemsIn(root, range).length > 0 || glyphsIn(root, range).length > 0
 }
 
-let last: { root: HTMLElement; before: string; after: string; caret: number } | null = null
+/** Does the selection touch a typed bullet glyph line (not yet a list)? */
+export function touchesGlyphs(root: HTMLElement, range: Range): boolean {
+  return glyphsIn(root, range).length > 0
+}
+
+/** `caret` (and `end`, for a selection) are text offsets to put back on ⌘Z. */
+let last: { root: HTMLElement; before: string; after: string; caret: number; end?: number } | null = null
 
 /**
  * Indent (+1) or outdent (−1) what `range` touches inside `root`. Returns
@@ -164,10 +179,11 @@ export function shiftList(root: HTMLElement, range: Range, dir: 1 | -1, keepCare
   return true
 }
 
-/** Let ⌘Z take back a list step made elsewhere (Tab on a plain line,
- *  typedlist.ts), on the same one-shot terms as an indent. */
-export function rememberStep(root: HTMLElement, before: string, caret: number) {
-  last = { root, before, after: root.innerHTML, caret }
+/** Let ⌘Z take back a list step made elsewhere (Tab on a plain line or on a
+ *  selection, typedlist.ts), on the same one-shot terms as an indent. With
+ *  `end`, ⌘Z selects caret…end again rather than placing a caret. */
+export function rememberStep(root: HTMLElement, before: string, caret: number, end?: number) {
+  last = { root, before, after: root.innerHTML, caret, end }
 }
 
 /** ⌘Z straight after an indent/outdent: put the box back. One-shot — it only
@@ -175,7 +191,10 @@ export function rememberStep(root: HTMLElement, before: string, caret: number) {
 export function undoIndent(root: HTMLElement): boolean {
   if (!last || last.root !== root || root.innerHTML !== last.after) return false
   root.innerHTML = last.before
-  placeAt(root, last.caret)
+  const a = last.end !== undefined ? pointAt(root, last.caret, true) : null
+  const b = last.end !== undefined ? pointAt(root, last.end) : null
+  if (a && b) document.getSelection()?.setBaseAndExtent(a.node, a.off, b.node, b.off)
+  else placeAt(root, last.caret)
   last = null
   return true
 }

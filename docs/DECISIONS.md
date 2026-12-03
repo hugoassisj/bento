@@ -18300,6 +18300,7 @@ section O of `scripts/test-draw-editor-browser.mjs`.
 
 Guarded by `scripts/test-draw-router.ts`, `scripts/test-draw-store.ts` and
 section P of `scripts/test-draw-editor-browser.mjs`.
+
 ## 2026-11-23 — slides: Tab never leaves an open text box; Shift+Tab on a top-level item makes it a line
 
 - **Decision.** While a text box (not a code block) is being edited, Tab and
@@ -18314,6 +18315,19 @@ section P of `scripts/test-draw-editor-browser.mjs`.
   panel button (FH-02). The Indent and Outdent buttons keep the old rule:
   `shiftList` still treats a top-level outdent as a no-op; only the key falls
   back to the line conversion.
+- **With text selected, every selected line moves, and the selection stays.**
+  A plain line counts as the level above a first-level bullet, so Tab moves
+  each line the selection covers one level deeper (a plain line becomes a
+  bullet, joined to a list right above or below it; a bullet nests) and
+  Shift+Tab one level back out (a top-level bullet becomes a plain line).
+  Only lines with a selected character count, so a blank line, or the line a
+  selection merely ends at the start of, stays put. The same text is still
+  selected afterwards, in the same direction, so typing replaces it exactly
+  as it would have without the Tab. This matters because select-all is how a
+  box opens from Edit text, a double-click and a fresh insert: the first
+  version bulleted only the first line and dropped the selection, so the next
+  word typed was prepended to the first line (`typedlist.ts` `shiftLines`).
+  ⌘Z straight after restores the lines and the selection.
 - **Code blocks** are left to their own Tab handling (indentation inside code).
 - **Guard.** `scripts/test-slides-tab-in-text-browser.mjs`;
   `scripts/test-slides-bullet-indent-browser.mjs` asserts the new top-level
