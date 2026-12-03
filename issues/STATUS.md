@@ -76,7 +76,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | FU-28a | fu-28a-skill-accuracy-pass | AI-01 | carried | round 3 (final) FAILED 2026-12-03 on five new findings (svg asset format wrong; role images not always removed; two scripts throw stack traces; accent change leaves chart colours; card in a copy frame spills) ([`reviews/FU-28a-round-3.md`](reviews/FU-28a-round-3.md)). Three agent runs otherwise clean. Carried by FU-63 |
 | FU-42 | fu-42-table-colour-stays | main | ready | round 2 PASSED 2026-12-03 ([`reviews/FU-42-round-2.md`](reviews/FU-42-round-2.md)). Shipped 1.3.0 bug; +80 B; upstream candidate |
 | FU-48 | fu-48-patch-frame-set-kept | AI-07 | review | round 2 findings fixed 2026-12-03 (tip `2a447ed2`): settling judged on the JSON, culprits found by halving (451-op patch 0.65 s); `mainSig` key-order independent (also FU-01), old sigs accepted; `add … from` honours `elements`, refuses `layout`. +18,730 B over main with AI-07. Round 3 (final) owed |
-| FU-57 | fu-57-replace-json-final | FU-39 | review | round 1 findings fixed 2026-12-03 (tip `b89f70f6`): focus stays in the dialog after a click on the dimmed page (Tab/Shift+Tab never leave); Spanish register fixed; register checked in all catalogs. Replace rig 357/357. +9,140 B over main for the stack. Round 2 owed |
+| FU-57 | fu-57-replace-json-final | FU-39 | review | round 2 FAILED 2026-12-03 ([`reviews/FU-57-round-2.md`](reviews/FU-57-round-2.md)): a middle- or right-click on the dimmed page of Export/Compress closes it and pastes or opens the editor's menu (also on `main`). Both round-1 findings fixed; truth test 20/20, paste matrix 70/70. +9,140 B for the stack. Fixing; round 3 (final) after |
 | FU-63 | fu-63-skill-final | FU-28a | rework | round 1 FAILED 2026-12-03 on four findings (role-picture statement wrong; `stale-colour` misses rgb/rgba; stack traces on null elements/tokens/layouts; inspect contradicts drive on compact) ([`reviews/FU-63-round-1.md`](reviews/FU-63-round-1.md)). Three new agent tasks otherwise clean |
 | FU-34 | fu-34-skill-zip-whole-folder | main | ready | |
 | FU-35 | fu-35-tidy-up-fits-and-settles | DS-10 | review | round 1 owed |
@@ -93,7 +93,7 @@ Every branch's added or changed rigs and upstream's quick check were run on the 
 
 The owner's instruction on 2026-12-03: continue the original plan, solve every planned issue ruthlessly, **no bugs allowed** (any reproducible defect in a branch's own code fails its review). Rule-skipped issues (format change, needs upstream, kernel, proposal, parked) stay skipped unless named. Batches of about five agents; this list is the order.
 
-1. **In flight:** FU-48 final review (carries AI-07); FU-57 round 2; FH-02 + FH-03 round-2 fix (then final review); FU-63 fix (carries FU-28a); FU-70 implementation (carries AI-09 + AI-09b).
+1. **In flight:** FU-48 final review (carries AI-07); FU-57 round-2 fix (then final review); FH-02 + FH-03 round-2 fix (then final review); FU-63 fix (carries FU-28a); FU-70 implementation (carries AI-09 + AI-09b).
 2. Reviews owed: MP-13 round 3, FU-35 round 1 (with DS-10), FU-36 round 1 (with AI-12). Confirmation reviews for the wave-1 "ready?" branches, grouped: FH-01 + FH-02 + FH-03; MP-03 + MP-07 + DS-08 + DS-09; DT-02 + MP-06 + FH-06.
 3. Reworks whose findings were lost (audit, fix, then review): F-01, DS-01, DS-11, MP-12, DT-03, DT-10.
 4. Revive dependents once parents pass: F-02, DS-02 (F-01); SC-04 (SC-01); DT-07 (DT-03); AI-15, AI-16, AI-18 (AI-07, FU-39, FU-36); AI-17 (AI-01, AI-04).
