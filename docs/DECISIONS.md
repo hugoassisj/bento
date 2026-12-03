@@ -18301,7 +18301,7 @@ section O of `scripts/test-draw-editor-browser.mjs`.
 Guarded by `scripts/test-draw-router.ts`, `scripts/test-draw-store.ts` and
 section P of `scripts/test-draw-editor-browser.mjs`.
 
-## 2026-11-23 — slides: Tab never leaves an open text box; Shift+Tab on a top-level item makes it a line
+## 2026-12-03 — slides: Tab never leaves an open text box; every selected line moves one level
 
 - **Decision.** While a text box (not a code block) is being edited, Tab and
   Shift+Tab never move focus out of it. Inside a list they indent and outdent
@@ -18315,19 +18315,33 @@ section P of `scripts/test-draw-editor-browser.mjs`.
   panel button (FH-02). The Indent and Outdent buttons keep the old rule:
   `shiftList` still treats a top-level outdent as a no-op; only the key falls
   back to the line conversion.
-- **With text selected, every selected line moves, and the selection stays.**
-  A plain line counts as the level above a first-level bullet, so Tab moves
-  each line the selection covers one level deeper (a plain line becomes a
-  bullet, joined to a list right above or below it; a bullet nests) and
-  Shift+Tab one level back out (a top-level bullet becomes a plain line).
-  Only lines with a selected character count, so a blank line, or the line a
-  selection merely ends at the start of, stays put. The same text is still
-  selected afterwards, in the same direction, so typing replaces it exactly
-  as it would have without the Tab. This matters because select-all is how a
-  box opens from Edit text, a double-click and a fresh insert: the first
-  version bulleted only the first line and dropped the selection, so the next
-  word typed was prepended to the first line (`typedlist.ts` `shiftLines`).
-  ⌘Z straight after restores the lines and the selection.
+- **A line is what the reader sees as one line.** A list item is one. Outside
+  lists a line is a run of text between line breaks, in the box itself or in
+  any line block (`<div>`, `<p>`, a heading): a `<br>` ends one wherever it
+  sits, even inside bold, a link or a coloured span (the wrapper is split at
+  the break and keeps its formatting on both sides), and a block starts and
+  ends one. A `<div>` or `<p>` line gives its text to the new item (a `<p>`
+  inside an item would add a paragraph's margins); a heading stays a heading
+  inside the item, so it keeps its size, and Shift+Tab gives the heading back.
+- **Every selected line moves exactly one level, and the selection stays.**
+  A plain line is the level above a first-level item: Tab makes each line the
+  selection covers one level deeper (a plain line becomes an item, joined to
+  a bulleted or numbered list right above it, or else right below it, and a
+  list of the same kind below carries on; an item nests) and Shift+Tab one
+  level back out (a top-level item becomes a plain line). A line counts when
+  one of its characters is selected, so the line a selection merely starts at
+  the end of, or ends at the start of, stays put, and a selection of only a
+  line break moves nothing. An empty item inside the selection moves with the
+  rest; an empty plain line stays plain, because Tab never makes an empty
+  bullet out of a selection (with the caret on an empty line it does start
+  one, as typing "- " would). Two rules come from the list: an item carries
+  its sub-items along, so a selected sub-item of a selected item rides with
+  it rather than moving twice; and the first item of a list has nothing to
+  nest under, so Tab leaves it. The same text is still selected afterwards,
+  in the same direction, so typing replaces it exactly as it would have
+  without the Tab; this matters because select-all is how a box opens from
+  Edit text, a double-click and a fresh insert. ⌘Z straight after restores
+  the lines and the exact selection (`typedlist.ts` `shiftLines`).
 - **Code blocks** are left to their own Tab handling (indentation inside code).
 - **Guard.** `scripts/test-slides-tab-in-text-browser.mjs`;
   `scripts/test-slides-bullet-indent-browser.mjs` asserts the new top-level
