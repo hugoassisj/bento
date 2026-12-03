@@ -17,7 +17,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseDocInputReport } from '../slides/src/compactload.ts'
-import { isCompact, provisionalHeight, layoutRoles } from '../slides/src/compact.ts'
+import { isCompact, provisionalHeight, layoutRoles, expandDocWithStats } from '../slides/src/compact.ts'
 import { slotTakes, textHasContent, type SlideElement } from '../slides/src/model.ts'
 import { roleCases, markerOf, PROTO_ROLES } from './lib/compact-role-cases.ts'
 
@@ -103,13 +103,14 @@ console.log('\nthe layouts decks are made of (AI-09)\n')
   ok(d.slides.every((s) => s.background === '#0F1720'), 'stats-timeline: every slide wears the deck background, not the layouts\' white')
 }
 
-console.log('\nrandom slides on every built-in layout, through the real loader (FU-70)\n')
+console.log('\nrandom slides on every built-in layout, expanded and through the real loader (FU-70)\n')
 {
   // the review's property test, seeded and bounded (scripts/lib/compact-role-cases.ts):
   // random slides on every built-in layout at five deck sizes, every element
   // type; slot, body, unknown and prototype-named roles, frames and no role; ids
-  // minted, the author's, a layout element's or a stack's. Through the loader an
-  // agent's deck takes (expand, gate, validate), as window.bento.loadDoc does
+  // minted, the author's, a layout element's or a stack's. Each is expanded, and
+  // every fourth also goes through the whole loader an agent's deck takes
+  // (expand, gate, validate), as window.bento.loadDoc does
   type Obj = Record<string, unknown> & Record<string, any>
   const show = (out: Obj[]) => out.map((e) => `${e.id}${e.html ? '=' + e.html : e.type !== 'text' ? ':' + e.type : ''}`).join(' ')
   const unique = (out: Obj[]) => new Set(out.map((e) => e.id)).size === out.length
@@ -118,16 +119,15 @@ console.log('\nrandom slides on every built-in layout, through the real loader (
   const N = 5000
   const fails = new Map<string, { n: number; ex: string }>()
   const fail = (k: string, ex: unknown) => { const f = fails.get(k); if (f) f.n++; else fails.set(k, { n: 1, ex: JSON.stringify(ex).slice(0, 600) }) }
-  let protoCases = 0, collideCases = 0, renamed = 0, displaced = 0
+  let protoCases = 0, collideCases = 0, renamed = 0, displaced = 0, loaded = 0
   for (let c = 0; c < N; c++) {
     const { input, layout: L, ordered, collide } = next()
     const roles = layoutRoles(L)
     const slotIds = L.elements.map((e) => e.id)
-    let res: ReturnType<typeof parseDocInputReport>
-    try { res = parseDocInputReport(JSON.stringify(input), false) } catch (err) { fail('loading throws', { input, err: String(err) }); continue }
-    if (!res) { fail('does not load', { input }); continue }
+    let res: ReturnType<typeof expandDocWithStats>
+    try { res = expandDocWithStats(JSON.parse(JSON.stringify(input))) } catch (err) { fail('expansion throws', { input, err: String(err) }); continue }
     const out = res.doc.slides[0].elements as unknown as Obj[]
-    const notes = res.report.dropped.filter((n) => /^\/slides\/0\/elements\/\d+\/role$/.test(n.path))
+    const notes = res.stats.notes.filter((n) => /^\/slides\/0\/elements\/\d+\/role$/.test(n.path))
     const ctx = { layout: L.id, els: ordered.map((e) => ({ role: e.role, id: e.id, m: e._m, t: e.type })), out: show(out) }
     if (collide) collideCases++
     // nothing lost, duplicated or invented
@@ -136,9 +136,19 @@ console.log('\nrandom slides on every built-in layout, through the real loader (
     if (out.some((e) => e.type === 'text' && textHasContent(e as unknown as SlideElement) && !markerOf(e).length)) fail('a text no author wrote has content', ctx)
     // one id, one element: always, whatever ids the author wrote
     if (!unique(out)) fail('two elements share an id', ctx)
-    if (res.report.findings.findings.some((f) => f.code === 'duplicate-id')) fail('validate() reports a duplicate id', ctx)
+    // every fourth case through the whole loader as well (gate, then validate)
+    if (c % 4 === 0) {
+      loaded++
+      let r: ReturnType<typeof parseDocInputReport> = null
+      try { r = parseDocInputReport(JSON.stringify(input), false) } catch (err) { fail('loading throws', { input, err: String(err) }) }
+      if (!r) fail('does not load', ctx)
+      else {
+        if (r.report.findings.findings.some((f) => f.code === 'duplicate-id')) fail('validate() reports a duplicate id', ctx)
+        if (want !== (r.doc.slides[0].elements as unknown as Obj[]).flatMap(markerOf).sort().join()) fail('loaded: content in != content out', ctx)
+      }
+    }
     // each rename is reported once, with ids that are on the slide
-    for (const n of res.report.dropped.filter((x) => x.path.endsWith('/id'))) {
+    for (const n of res.stats.notes.filter((x) => x.path.endsWith('/id'))) {
       renamed++
       const m = /^id `(.+?)` is already used on this slide by .+?, so this element is now `(.+?)`/.exec(n.reason)
       if (!m || !out.some((e) => e.id === m[1]) || out.filter((e) => e.id === m[2]).length !== 1) fail('an id note names ids that are not on the slide', { n, ctx })
@@ -202,8 +212,8 @@ console.log('\nrandom slides on every built-in layout, through the real loader (
       }
     }
   }
-  ok(!fails.size && protoCases > 300 && collideCases > 1500 && renamed > 300,
-    `${N} seeded random slides (${protoCases} prototype-named roles, ${collideCases} with ids that clash, ${renamed} renames, ${displaced} set aside): nothing lost or invented, one id per element and no duplicate-id from validate(), every rename and placement truthfully reported${[...fails].map(([k, v]) => `\n        FAIL ${v.n}× ${k}: ${v.ex}`).join('')}`)
+  ok(!fails.size && protoCases > 300 && collideCases > 1500 && renamed > 300 && loaded >= 1250,
+    `${N} seeded random slides (${protoCases} prototype-named roles, ${collideCases} with ids that clash, ${renamed} renames, ${displaced} set aside; ${loaded} also through the whole loader): nothing lost or invented, one id per element and no duplicate-id from validate(), every rename and placement truthfully reported${[...fails].map(([k, v]) => `\n        FAIL ${v.n}× ${k}: ${v.ex}`).join('')}`)
 }
 
 
