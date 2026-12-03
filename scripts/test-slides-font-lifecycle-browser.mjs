@@ -17,16 +17,22 @@ try {
   const fontBytes = fs.readFileSync(new URL('./gallery-fonts/SpaceMono-400-latin.woff2', import.meta.url)).toString('base64');
   custom.fonts = [{ family: 'Review516', asset: 'review-font' }];
   custom.assets = { ...custom.assets, 'review-font': 'data:font/woff2;base64,' + fontBytes };
-  async function replace(doc) {
+  // `tick`: the reply removes fonts the deck still uses, so the summary asks
+  // for the explicit confirmation before Apply changes is enabled (and only then)
+  async function replace(doc, tick = false) {
     await p.locator('.ed-logo').click(); // Replace from JSON is the document's: File ▸ Advanced
     await p.locator('.ed-file-menu [data-cmd="replace-json"]').click();
     await p.locator('.ed-about-json').fill(JSON.stringify(doc));
     // the first press reviews (the summary of the change), the second applies
     await p.locator('[role=dialog]').getByRole('button',{name:'Review changes',exact:true}).click();
     await p.waitForTimeout(700); // a press applies only once the summary has been on screen a moment
+    const confirm = p.locator('[role=dialog] .ed-replace-confirm');
+    assert.equal(await confirm.isVisible(), tick, tick ? 'removing fonts in use asks for the tick' : 'no tick is asked for');
+    if (tick) await confirm.locator('input').check();
     await p.locator('[role=dialog]').getByRole('button',{name:'Apply changes',exact:true}).click();
+    await p.locator('[role=dialog]').waitFor({ state: 'detached', timeout: 4000 });
   }
-  await replace(custom);
+  await replace(custom, true); // the deck's own faces give way to one custom face
   assert(await p.evaluate(async () => {
     await document.fonts.load('32px Review516');
     return [...document.fonts].some(f => f.family.includes('Review516') && f.status === 'loaded');

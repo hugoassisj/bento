@@ -118,9 +118,15 @@ try {
       await p.locator('.ed-logo').click() // Replace from JSON is the document's: File ▸ Advanced
       await p.locator('.ed-file-menu [data-cmd="replace-json"]').click()
       await p.locator('.ed-about-json').fill(JSON.stringify(deck(el)))
-      await p.locator('.ed-about .ed-btn-primary').click()
-      await p.waitForFunction(() => window.bento.doc.slides[0].elements[0]?.style !== undefined || !document.querySelector('.ed-about-json'), null, { timeout: 4000 }).catch(() => {})
-      await p.evaluate(() => document.querySelector('.ed-about-overlay')?.remove())
+      // the first press reviews the change; Apply changes is ready once the
+      // summary has been on screen a moment (aria-disabled until then)
+      const primary = p.locator('[role=dialog] .ed-btn-primary')
+      await primary.click()
+      await p.waitForFunction(() => { const b = document.querySelector('[role=dialog] .ed-btn-primary'); return b?.textContent === 'Apply changes' && !b.hasAttribute('aria-disabled') }, null, { timeout: 8000 }).catch(() => {})
+      await primary.click()
+      const closed = await p.waitForFunction(() => !document.querySelector('[role=dialog] .ed-about-json'), null, { timeout: 4000 }).then(() => true, () => false)
+      ok(closed, 'Replace from JSON: reviewed, then applied — the dialog closes')
+      await p.evaluate(() => document.querySelector('.bkd-overlay')?.remove())
       verdict('Replace from JSON', await selectTable(p), errors)
       await p.close()
     }
