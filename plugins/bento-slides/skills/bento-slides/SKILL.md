@@ -245,14 +245,17 @@ Each of these fails silently: nothing errors, the deck just comes out wrong.
 
 And a few more that cost a guess each time:
 
-- **Only text and pictures take a role, and they keep only their content.**
+- **Only text and pictures take a role, and text keeps only its content.**
   On a slide with `layout`, an element with a `role` and not all four of
-  `x y w h` goes into the layout's slot: a text box keeps its `html` (or
-  `md`) and `link`, and a picture with role `image` going to a picture
-  placeholder keeps its `src`, `fit`, `crop` and `link`. Its id, box,
-  colour, font, `themeRefs` and `fx` become the slot's, so your own id,
-  styles, bindings, builds (`fx.step`), entrances and unknown keys are lost,
-  and `dropped` does not list them. Any other element with a role (a
+  `x y w h` goes into the layout's slot. A text box keeps its `html` (or
+  `md`) and `link`; its id, box, colour, font, `themeRefs` and `fx` become
+  the slot's, so your own id, styles, bindings, builds (`fx.step`),
+  entrances and unknown keys are lost, and `dropped` does not list them. A
+  picture with role `image` going to a picture placeholder (a text slot
+  with role `image`, as in the built-in `image-left` and `image-right`)
+  keeps every key of its own but its id, box and rotation, builds included;
+  going to an `image` element of the deck's own layout, it keeps only its
+  `src`, `fit`, `crop` and `link`. Any other element with a role (a
   `chart`, `table`, `shape`, `code`, `media`, `svg` or `embed`, or a picture
   without a placeholder to go to) is removed when its role names one of the
   layout's slots, unlisted, or when the layout has a body slot to send it to

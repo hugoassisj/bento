@@ -682,7 +682,7 @@ const loadOpen = (j: unknown) => { const p = parseDocInputReport(JSON.stringify(
     { type: 'text', x: 96, y: 72, w: 1088, h: 84, html: 'Placed', color: '#F5F1E8', fontFamily: "'Fraunces', Georgia, serif", themeRefs: { color: '$paper', fontFamily: '$display' } }] }] })
   const pt = placed.doc.slides[0].elements[0] as unknown as Record<string, any>
   ok(pt.color === '#F5F1E8' && pt.themeRefs?.color === '$paper' && pt.themeRefs?.fontFamily === '$display', 'an element placed by x y w h without a role keeps its bound colour and font')
-  ok(/Only text and pictures take a role, and they keep only their content/.test(flatSkill) && /place by role only into the deck's own `layouts` \(full slides, `transition` included\)/.test(flatSkill) && /give the element `x y w h`, no `role`, and its bound `color` and `fontFamily`/.test(flatSkill), 'SKILL.md teaches the two patterns that keep the style')
+  ok(/Only text and pictures take a role, and text keeps only its content/.test(flatSkill) && /place by role only into the deck's own `layouts` \(full slides, `transition` included\)/.test(flatSkill) && /give the element `x y w h`, no `role`, and its bound `color` and `fontFamily`/.test(flatSkill), 'SKILL.md teaches the two patterns that keep the style')
   ok(!/on what the built-in placed/.test(flatSkill), 'SKILL.md no longer advises styling what a built-in placed')
   ok(/Only your content goes into the slot/.test(flat(ds)) && /give it a `transition`/.test(flat(ds)), 'design-system.md says the same')
 }
@@ -1240,6 +1240,19 @@ console.log('\nthe scripts name what they cannot read (FU-63 round 1, findings 3
 {
   ok(/Shapes the app tolerates and drops when it opens the deck \(a `null` element, a `null` token\) are listed under `problems`/.test(flat(ed)) && /For a compact block the fix is to copy the app the skill bundles \(`assets\/Bento_Slides\.bento\.html`\) to a new name and load the block's JSON into that copy with `drive\.cjs`/.test(flat(ed)), 'editing.md documents problems and the compact-block fix (scripts/test-skill-scripts-fuzz.mjs runs them)')
   ok(/`TIMEOUT=90` gives the app 90 s instead of 30 to open the deck/.test(flat(app)) && /an app that did not finish opening the deck in time/.test(flat(app)), 'app.md documents TIMEOUT and the boot failure')
+}
+
+console.log('\na picture placed by role keeps what applyLayout keeps (FU-63 round 1, finding 1)\n')
+{
+  ok(/return \{ \.\.\.pic, id: lel\.id, x: lel\.x, y: lel\.y, w: lel\.w, h: lel\.h, rotation: lel\.rotation, role: 'image' \}/.test(modelSrc) && /if \(copy\.type === 'image' && d\.type === 'image'\) \{\n\s+copy\.src = d\.src\n\s+if \(d\.fit\) copy\.fit = d\.fit\n\s+if \(d\.crop\) copy\.crop = d\.crop/.test(modelSrc), 'model.ts applyLayout: into a placeholder the picture keeps all but id, box and rotation; into a layout image element only src, fit and crop')
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+  const ownHolder = parseDocInputReport(JSON.stringify({ format: 'bento/slides', compact: true, layouts: [{ id: 'ph', name: 'Photo', background: '#FFFFFF', transition: 'fade', notes: '', elements: [
+    { id: 'ph-slot', type: 'text', role: 'image', placeholder: 'Add a picture', x: 0, y: 0, w: 640, h: 720, html: '', fontSize: 20, fontWeight: 400, color: '#000000', align: 'left', valign: 'top', lineHeight: 1.2, rotation: 0, opacity: 1 }] }],
+    slides: [{ id: 'a', layout: 'ph', elements: [{ id: 'pic', type: 'image', role: 'image', src: PNG, fit: 'cover', radius: 12, opacity: 0.8, fx: { step: 1, enter: 'fade-up' } }] }] }), false)!
+  const kept = ownHolder.doc.slides[0].elements[0] as unknown as Record<string, any>
+  ok(kept.id === 'ph-slot' && kept.w === 640 && kept.radius === 12 && kept.opacity === 0.8 && kept.fx?.step === 1 && kept.fx?.enter === 'fade-up', 'into a deck layout\'s text placeholder too, the picture keeps radius, opacity and its build; only id and box are the slot\'s')
+  ok(/A picture with role `image` going to a picture placeholder \(a text slot with role `image`, as in the built-in `image-left` and `image-right`\) keeps every key of its own but its id, box and rotation, builds included; going to an `image` element of the deck's own layout, it keeps only its `src`, `fit`, `crop` and `link`/.test(flatSkill), 'SKILL.md says what a placed picture keeps, as design-system.md does')
+  ok(/\| `image`, role `image`, into a picture placeholder \(a text slot with role `image`, as in the built-in `image-left` and `image-right`\) \| takes the placeholder's id, box and rotation and keeps every other key of its own/.test(ds), 'design-system.md agrees')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

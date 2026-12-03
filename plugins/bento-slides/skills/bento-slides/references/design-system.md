@@ -148,7 +148,7 @@ editor's *Save slide as layout* writes. Their text elements carry a
   | text with `html` or `md` | goes into the slot and keeps `html` and `link`; its id, box, style, `themeRefs`, `fx` and every other key (unknown ones too) are the slot's, with nothing in `dropped` |
   | several elements for one slot | the text boxes stack in the slot, each in the slot's style. Every element sent to the slot counts, in order, removed ones included: the first keeps the slot's id and the n-th becomes `<slot>-n`, so the numbers skip where a chart or picture was removed (it is reported as text "missing required html" at the built slide's element index); an empty text box in a stack is kept, empty |
   | text with empty `html`, alone for its slot | skipped; the slot stays empty |
-  | `image`, role `image`, into a built-in layout's picture placeholder | takes the placeholder's id, box and rotation and keeps its own other keys (`fit`, `radius`, `fx`) |
+  | `image`, role `image`, into a picture placeholder (a text slot with role `image`, as in the built-in `image-left` and `image-right`) | takes the placeholder's id, box and rotation and keeps every other key of its own (`fit`, `radius`, `fx` with its build step) |
   | `image` into an `image` element of the deck's own layout | keeps `src`, `fit`, `crop` and `link`; the rest is the layout element's |
   | `chart`, `table`, `shape`, `code`, `media`, `svg`, `embed`, or an `image` with no placeholder to go to, whose role names one of the layout's slots | removed, with nothing in `dropped` |
   | the same, whose role names no slot, on a layout with a body slot | sent to the body slot and removed there; the report says "placed as body" |
