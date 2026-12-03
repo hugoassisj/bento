@@ -135,7 +135,8 @@ export function fitAutoHeights(doc: BentoDoc, stats: Pick<ExpandStats, 'autoHeig
  * compact.ts; now that each has its measured height, lay them top-to-bottom
  * with STACK_GAP between. If they do not fit the slot they still stack (the
  * validator's overflow finding says so) — never scaled or clipped here.
- * Exported for the fonts-ready re-fit.
+ * A stack inside an auto-layout frame is the frame's to lay out, and is left
+ * alone. Exported for the fonts-ready re-fit.
  */
 export function restack(doc: BentoDoc, stats: Pick<ExpandStats, 'stacks'>): void {
   for (const st of stats.stacks) {
@@ -144,7 +145,8 @@ export function restack(doc: BentoDoc, stats: Pick<ExpandStats, 'stacks'>): void
     let y = st.slot.y
     for (const id of st.ids) {
       const el = slide.elements.find((e) => e.id === id)
-      if (!el) continue
+      // a frame's children are laid out by the frame (layout.ts), in order
+      if (!el || el.parentId) continue
       el.y = y
       y += el.h + STACK_GAP
     }

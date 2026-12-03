@@ -296,6 +296,37 @@ console.log('\nlayouts decks are made of: stats, big number, timeline, chart + f
   ok(!at(cf.doc.slides[0], 'lcf-item2') && !at(cf.doc.slides[0], 'lcf-item3') && near(at(cf.doc.slides[0], 'lcf-item1')!.h as number, at(cf.doc.slides[0], 'lcf-col')!.h as number), 'one figure: the figure column gives it the whole height')
   ok(cf.stats.notes.length === 0 && st.stats.notes.length === 0 && tl.elements.length > 0, 'none of these needed a note')
 
+  // the layouts' own type holds realistic content at every deck size (the
+  // browser rig measures it on the canvas; this pins the arithmetic). DejaVu
+  // Sans Bold, the widest common face, sets "1,234,567" at 5.63 em
+  // ("€482,900" at 5.25); a step label is two lines of its own size
+  const sizes = [undefined, S, { width: 1920, height: 1080 }, { width: 1024, height: 768 }, { width: 960, height: 540 }]
+  const wide: string[] = [], short: string[] = []
+  for (const size of sizes) for (const l of builtinLayouts(size)) for (const e of l.elements as unknown as X[]) {
+    const tag = `${size ? size.width + '×' + size.height : 'base'} ${e.id}`
+    if (/^(lst|lcf)-stat\d$|^lbn-figure$/.test(e.id as string) && (e.fontSize as number) * 5.63 > (e.w as number)) wide.push(`${tag} ${e.fontSize}px in ${e.w}`)
+    if (/^ltl-step\d$/.test(e.id as string) && (e.h as number) < 2 * (e.fontSize as number) * (e.lineHeight as number)) short.push(`${tag} h ${e.h}`)
+  }
+  ok(!wide.length, `a nine-character figure fits on one line in every stat and figure slot, at five deck sizes${wide.length ? ' (too narrow: ' + wide.join(', ') + ')' : ''}`)
+  ok(!short.length, `every Timeline step box holds two lines of its label at its own size${short.length ? ' (too short: ' + short.join(', ') + ')' : ''}`)
+
+  // a second figure for one slot stacks in the slot's place: under it, above its label
+  const twice = deck([{ layout: 'chart-figures', elements: [{ role: 'stat1', html: '1' }, { role: 'label1', html: 'L1' }, { role: 'stat1', html: '2' }] }])
+  const [f1, f2, lb] = ['lcf-stat1', 'lcf-stat1-2', 'lcf-label1'].map((id) => at(twice.doc.slides[0], id)!)
+  const order = twice.doc.slides[0].elements.map((e) => e.id)
+  ok(f1?.html === '1' && f2?.html === '2' && lb?.html === 'L1' && f2.parentId === 'lcf-item1' && (f2.y as number) >= (f1.y as number) + (f1.h as number) && (lb.y as number) >= (f2.y as number) + (f2.h as number)
+    && order.indexOf('lcf-stat1-2') === order.indexOf('lcf-stat1') + 1 && (f2.h as number) === (f1.h as number),
+  `a second stat1 in Chart + figures sits in the first item right under the first, above label1, each a figure's height (y ${f1.y}, ${f2.y}, ${lb.y})`)
+  ok(twice.stats.stacks.length === 1 && /restack[\s\S]*if \(!el \|\| el\.parentId\) continue/.test(read('slides/src/compactload.ts')), 'the stack is reported, and the loader\'s restack leaves a frame\'s children to the frame')
+
+  // only a WHOLE item goes when it is empty; an empty slot inside a kept item stays
+  const part = deck([{ layout: 'stats', elements: [{ role: 'stat1', html: '1' }, { role: 'stat2', html: '2' }, { role: 'label2', html: 'b' }] }]).doc.slides[0]
+  ok(!!at(part, 'lst-label1') && at(part, 'lst-label1')!.html === '' && !at(part, 'lst-item3') && near(at(part, 'lst-label1')!.y as number, at(part, 'lst-label2')!.y as number),
+    'stats with stat1 but no label1: the empty label stays (its prompt to fill, the labels still in one row); the empty third item goes')
+  const steps = deck([{ layout: 'timeline', elements: [{ role: 'step1', html: 'A' }, { role: 'stepbody2', html: 'only a body' }] }]).doc.slides[0]
+  ok(!!at(steps, 'ltl-stepbody1') && !!at(steps, 'ltl-step2') && !at(steps, 'ltl-item3') && near(at(steps, 'ltl-stepbody1')!.y as number, at(steps, 'ltl-stepbody2')!.y as number),
+    'timeline: a step without its text and a text without its step keep their empty slot, so the step texts line up')
+
   // bound to the deck's theme
   const sl = s3 as unknown as X
   ok(sl.background === '#101820' && sl.themeRefs?.background === 'bg1', 'the slide takes the deck background, bound to bg1 (not the layout\'s white)')

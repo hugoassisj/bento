@@ -517,15 +517,19 @@ function layOut(layout: Slide, els: Obj[], raw: Obj[], slideId: string, si: numb
       for (const d of rest) aside(d, `the \`${slotEl?.role ?? slot}\` slot of \`${layout.id}\` holds one ${slotEl?.type ?? 'element'}; this one is placed at the default frame`)
       continue
     }
-    // more than one body for a slot: stack them in it
+    // more than one body for a slot: stack them in it. In a frame each keeps
+    // the slot's height and the frame lays them out, in array order (equal y:
+    // the solver keeps array order on a tie), right under the slot and above
+    // whatever follows it in the item; compactload's restack leaves them be.
     const htmls = [slotEl.html, ...rest.map((d) => d.html)]
     const n = htmls.length
     const frame = { x: slotEl.x as number, y: slotEl.y as number, w: slotEl.w as number, h: slotEl.h as number }
-    const share = Math.floor((frame.h - STACK_GAP * (n - 1)) / n)
+    const inFrame = isFrameEl(out.find((e) => e.id === slotEl.parentId) ?? {})
+    const share = inFrame ? frame.h : Math.floor((frame.h - STACK_GAP * (n - 1)) / n)
     const ids: string[] = []
     htmls.forEach((html, k) => {
       const id = k === 0 ? slot : `${slot}-${k + 1}`
-      const copy: Obj = { ...slotEl, id, y: frame.y + k * (share + STACK_GAP), h: Math.max(1, share), html }
+      const copy: Obj = { ...slotEl, id, y: inFrame ? frame.y : frame.y + k * (share + STACK_GAP), h: Math.max(1, share), html }
       if (k === 0) Object.assign(slotEl, copy)
       else out.splice(out.indexOf(slotEl) + k, 0, copy)
       ids.push(id)
@@ -535,13 +539,18 @@ function layOut(layout: Slide, els: Obj[], raw: Obj[], slideId: string, si: numb
   }
   let laid = out
   if (out.some(isFrameEl)) {
-    // a frame layout: an item whose slots all stayed empty goes, and the frame reflows, leaving no hole
+    // a frame layout: an item whose slots all stayed empty goes, and the frame
+    // reflows, leaving no hole. An item is a child of the layout's OUTER frame
+    // (a Statistics column, a Timeline step; on Big number each line is one).
+    // An empty slot inside an item that stays is kept: the items' rows still
+    // line up, and its prompt is there to fill.
     const filled = new Set([...firsts.map((f) => f.id as string), ...stats.stacks.filter((st) => st.slide === slideId).flatMap((st) => st.ids)])
     const byId = new Map(out.map((e) => [e.id, e]))
     const subtree = (e: Obj): Obj[] => [e, ...out.filter((k) => k.parentId === e.id).flatMap(subtree)]
     const drop = new Set<Obj>()
     for (const e of out) {
-      if (!isFrameEl(byId.get(e.parentId) ?? {})) continue
+      const parent = byId.get(e.parentId)
+      if (!parent || !isFrameEl(parent) || parent.parentId) continue
       const t = subtree(e)
       const slots = t.filter((x) => typeof x.role === 'string')
       if (slots.length && !slots.some((x) => filled.has(x.id as string))) t.forEach((x) => drop.add(x))

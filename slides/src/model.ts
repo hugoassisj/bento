@@ -1494,8 +1494,9 @@ export function builtinLayouts(size?: { width: number; height: number }): Slide[
         flow('lst-row', { x: 120, y: 260, w: 1360, h: 440 }, { dir: 'row', gap: 64, pad: [0, 0, 0, 0], align: 'stretch' }),
         ...items(3, (i) => [
           flow(`lst-item${i}`, { x: 120 + (i - 1) * 475, y: 260, w: 411, h: 440 }, { dir: 'col', gap: 12, pad: [0, 0, 0, 0], align: 'stretch' }, { parentId: 'lst-row', sizing: { w: 'fill' } }),
-          // 88 keeps a seven-character figure ("99.97%", "100,000") on one line in its 411 px column, in wide faces too
-          tph(`lst-stat${i}`, 'Number', { x: 120 + (i - 1) * 475, y: 260, w: 411, h: 170 }, { fontSize: 88, fontWeight: 700, lineHeight: 1, valign: 'bottom', role: `stat${i}`, parentId: `lst-item${i}` }),
+          // 68 keeps a realistic figure ("€482,900", "1,234,567", "−12.5%") on one line in its
+          // 411 px column in every common face: DejaVu Sans Bold, the widest, sets "1,234,567" at 5.63 em
+          tph(`lst-stat${i}`, 'Number', { x: 120 + (i - 1) * 475, y: 260, w: 411, h: 170 }, { fontSize: 68, fontWeight: 700, lineHeight: 1, valign: 'bottom', role: `stat${i}`, parentId: `lst-item${i}` }),
           tph(`lst-label${i}`, 'What it counts', { x: 120 + (i - 1) * 475, y: 442, w: 411, h: 120 }, { fontSize: 26, lineHeight: 1.4, role: `label${i}`, parentId: `lst-item${i}` }),
         ]),
       ],
@@ -1516,8 +1517,9 @@ export function builtinLayouts(size?: { width: number; height: number }): Slide[
         ...items(4, (i) => [
           flow(`ltl-item${i}`, { x: 120 + (i - 1) * 350, y: 240, w: 310, h: 560 }, { dir: 'col', gap: 16, pad: [0, 0, 0, 0], align: 'stretch' }, { parentId: 'ltl-row', sizing: { w: 'fill' } }),
           tbar(`ltl-tick${i}`, { x: 120 + (i - 1) * 350, y: 240, w: 310, h: 6 }, { parentId: `ltl-item${i}` }),
-          tph(`ltl-step${i}`, `Step ${i}`, { x: 120 + (i - 1) * 350, y: 262, w: 310, h: 56 }, { fontSize: 30, fontWeight: 700, valign: 'middle', role: `step${i}`, parentId: `ltl-item${i}` }),
-          tph(`ltl-stepbody${i}`, 'What happens', { x: 120 + (i - 1) * 350, y: 334, w: 310, h: 360 }, { fontSize: 22, lineHeight: 1.45, role: `stepbody${i}`, parentId: `ltl-item${i}` }),
+          // two lines of the label at its own size (2 × 30 × 1.25 = 75): "Private beta in Europe" wraps in 310 px
+          tph(`ltl-step${i}`, `Step ${i}`, { x: 120 + (i - 1) * 350, y: 262, w: 310, h: 80 }, { fontSize: 30, fontWeight: 700, valign: 'top', role: `step${i}`, parentId: `ltl-item${i}` }),
+          tph(`ltl-stepbody${i}`, 'What happens', { x: 120 + (i - 1) * 350, y: 358, w: 310, h: 360 }, { fontSize: 22, lineHeight: 1.45, role: `stepbody${i}`, parentId: `ltl-item${i}` }),
         ]),
       ],
     },
