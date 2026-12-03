@@ -33,8 +33,8 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | AI-06 | ai-06-window-bento-render | AI-05 | ready | |
 | AI-07 | ai-07-outline-patch-stats | main | carried | round 3 (final) FAILED 2026-12-03 on one class: a move or resize of an element an auto-layout frame lays out replies ok but is not kept ([`reviews/AI-07-round-3.md`](reviews/AI-07-round-3.md)). All 7 criteria met; 900-patch fuzz otherwise clean. Carried by FU-48. +16,496 B |
 | AI-08 | ai-08-compact-design-system | main | ready | with FU-38 (passed 2026-12-03); propose as one branch |
-| AI-09 | ai-09-layout-role-never-drops | AI-08 | rework | round 2 FAILED 2026-12-03: a lone `right` lands left; an extra `body` before `right` takes its slot ([`reviews/AI-09-AI-09b-round-2.md`](reviews/AI-09-AI-09b-round-2.md)). 12,000-case property test otherwise clean. One round left |
-| AI-09b | ai-09b-four-new-layouts | AI-09 | rework | round 2 FAILED 2026-12-03: Big number prompt wraps in wide faces; the placeholder double-click shortcut reaches frames the person built. One round left |
+| AI-09 | ai-09-layout-role-never-drops | AI-08 | review | round 2 findings fixed 2026-12-03 (tip `5b306f98`): id matches before role fallback (also fixes FU-67); named roles keep their slots. Property test over 750 orders per layout. Round 3 (final) owed with AI-09b |
+| AI-09b | ai-09b-four-new-layouts | AI-09 | review | round 2 findings fixed 2026-12-03 (tip `9d8a8c67`): Big number prompt is "Number" and fits in wide faces; the double-click shortcut only in the layout's own frames. Browser rig 51/51. Round 3 (final) owed |
 | AI-10 | ai-10-frames-fit-text-stretch-hug | main | ready | |
 | AI-11 | ai-11-loaddoc-findings-after-layout | main | ready | |
 | AI-12 | ai-12-binding-losses-stale-token | AI-11 | carried | by FU-36 |
