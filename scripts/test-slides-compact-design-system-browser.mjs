@@ -13,7 +13,9 @@
 // copy and a `like` slide survive the real loader's derive
 // pass; names that do not resolve come back in the load report. A table
 // colour picked in the panel, and a preset, survive save and reopen with no
-// dangling or stale theme reference.
+// dangling or stale theme reference. A literal written in `use.over` is what
+// the canvas draws, after load, after the palette moves and after save and
+// reopen, while the main and an untouched copy follow the palette.
 //
 // The network is closed: http(s) aborted, WebSockets answered by a closed mock.
 //
@@ -215,6 +217,47 @@ try {
   ok(back.style.color.toLowerCase() === '#cc0000' && /0, 170, 0|#00aa00/i.test(back.style.borderColor), `after save and reopen the picked colours are still there (text ${back.style.color}, grid ${back.style.borderColor}; reverted to #1E2A3A before)`)
   const warn2 = await refWarnings(rp)
   ok(warn2.length === 0, `and the reopened deck reports no theme-reference problems (${warn2.join(', ') || 'none'})`)
+
+  console.log('\na literal in use.over stays (real loader, real input, save, reopen)\n')
+  // the deck of the review
+  const rdeck = { compact: true, theme: { background: '#101820', color: '#F5F7FA', accent: '#2F6FEB' }, slides: [{ id: 'R', elements: [
+    { id: 'card-bg', type: 'shape', shape: 'rect', x: 60, y: 60, w: 300, h: 180, groupId: 'card', groupName: 'Offer card', component: { id: 'card', key: 'bg', main: true } },
+    { id: 'card-t', name: 'title', type: 'text', x: 80, y: 80, w: 260, h: 40, html: 'Main', groupId: 'card', component: { id: 'card', key: 'title', main: true } },
+    { id: 'hot', use: 'Offer card', x: 400, y: 60, over: { bg: { fill: '#CC0000' }, title: { color: '#FFFFFF' } } },
+    { id: 'same', use: 'Offer card', x: 740, y: 60 },
+  ] }] }
+  const rp1 = await openShell(fixture)
+  const rrep = await rp1.evaluate((j) => window.bento.loadDoc(j), JSON.stringify(rdeck)); await rp1.waitForTimeout(600)
+  ok(rrep.dropped.length === 0, `nothing is reported (${rrep.dropped.map((d) => `${d.path}: ${d.reason}`).join(' | ') || 'none'})`)
+  const model = (pg) => pg.evaluate(() => Object.fromEntries(window.bento.doc.slides[0].elements.map((e) => [e.id, { fill: e.fill, color: e.color, style: e.style, shadow: e.shadow, refs: e.themeRefs ?? {}, over: e.component?.over ?? [] }])))
+  const seen = (pg) => pg.evaluate(() => {
+    const host = (id) => document.querySelector(`.ed-stage-scale [data-el-id="${id}"]`)
+    const fill = (id) => { const n = host(id)?.querySelector('svg rect, svg path, svg ellipse'); return n ? getComputedStyle(n).fill : null }
+    const ink = (id, text) => { const n = host(id) && [...host(id).querySelectorAll('*')].find((x) => x.textContent === text && !x.children.length); return n ? getComputedStyle(n).color : null }
+    return { main: fill('card-bg'), hot: fill('hot-bg'), same: fill('same-bg'), hotTitle: ink('hot-title', 'Main'), sameTitle: ink('same-title', 'Main') }
+  })
+  const m0 = await model(rp1), v0 = await seen(rp1)
+  ok(m0['hot-bg'].fill === '#CC0000' && !m0['hot-bg'].refs.fill && m0['hot-title'].color === '#FFFFFF' && !m0['hot-title'].refs.color && m0['hot-bg'].over.join() === 'fill,themeRefs' && m0['hot-title'].over.join() === 'color,themeRefs', `after the real loader's derive pass the copy holds the literals from over, unbound (${m0['hot-bg'].fill}, ${m0['hot-title'].color}; the theme's accent and text colour before)`)
+  ok(v0.hot === rgb('#CC0000') && v0.hotTitle === rgb('#FFFFFF') && v0.main === rgb('#2F6FEB') && v0.same === rgb('#2F6FEB'), `the canvas draws the copy's background red and its title white; the main and the untouched copy are the accent (${v0.hot}, ${v0.hotTitle}, ${v0.main}, ${v0.same})`)
+  const setSlot = async (pg, slot, v) => {
+    await pg.locator(`.ed-token-builtin[data-slot="${slot}"] .ed-token-value`).click()
+    const f = pg.locator(`.ed-token-builtin[data-slot="${slot}"] input.ed-edit-field`)
+    await f.fill(v); await f.press('Enter'); await pg.waitForTimeout(400)
+  }
+  await rp1.click('.ed-side-tabs [data-view="tokens"]'); await rp1.waitForTimeout(250)
+  await setSlot(rp1, 'accent1', 'AA2266')
+  await setSlot(rp1, 'tx1', 'FFE08A')
+  const m1 = await model(rp1), v1 = await seen(rp1)
+  ok(v1.main === rgb('#AA2266') && v1.same === rgb('#AA2266') && v1.sameTitle === rgb('#FFE08A'), `editing Accent 1 and Text in the Tokens view repaints the main and the untouched copy (${v1.main}, ${v1.same}, ${v1.sameTitle})`)
+  ok(v1.hot === rgb('#CC0000') && v1.hotTitle === rgb('#FFFFFF') && m1['hot-bg'].fill === '#CC0000' && m1['hot-title'].color === '#FFFFFF', `and the overriding copy is still red with a white title (${v1.hot}, ${v1.hotTitle})`)
+  const rsaved = join(scratch, 'review.bento.html')
+  writeFileSync(rsaved, await rp1.evaluate(() => window.bento.serialize()))
+  const rp2 = await openShell(rsaved)
+  const m2 = await model(rp2), v2 = await seen(rp2)
+  ok(v2.hot === rgb('#CC0000') && v2.hotTitle === rgb('#FFFFFF') && m2['hot-bg'].fill === '#CC0000' && !m2['hot-bg'].refs.fill && m2['hot-title'].color === '#FFFFFF' && m2['hot-bg'].over.join() === 'fill,themeRefs', `after save and reopen the copy is still red with a white title (${v2.hot}, ${v2.hotTitle})`)
+  ok(v2.main === rgb('#AA2266') && v2.same === rgb('#AA2266') && v2.sameTitle === rgb('#FFE08A'), `while the main and the untouched copy came back in the edited theme (${v2.main}, ${v2.sameTitle})`)
+  const warn3 = await refWarnings(rp2)
+  ok(warn3.length === 0, `with no theme-reference problem reported (${warn3.join(', ') || 'none'})`)
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } finally {
   await browser.close()

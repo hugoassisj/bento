@@ -74,7 +74,9 @@
  *   - `{ "use": "<component id or name>", x, y, over }` is a copy of a
  *     component's main: its members with `component.key`, `off` and the
  *     main's current `sig`, so it follows later edits to the main, and only
- *     the keys `over` lists overridden.
+ *     the keys `over` lists overridden. A value written in `over` takes the
+ *     main's binding on that key off the copy (a literal stays the literal
+ *     through every palette pass); a name there binds the copy instead.
  *   - `"like": "<slide id>"` starts a slide from an EARLIER one: its
  *     background, slide-level `themeRefs`, transition and recurring furniture
  *     (elements whose ids recur on other slides, role'd slots excepted).
@@ -492,6 +494,20 @@ const SLOT_LIKE = /^\s*(?:accent|bg|tx|hlink|folhlink)[A-Za-z0-9 ]*(?:[+-]\s*\d{
 const SHIFTED = /^\s*[A-Za-z][A-Za-z0-9]*\s*[+-]\s*\d{1,3}\s*%\s*$/
 const nameList = (names: readonly string[]): string =>
   names.length ? names.slice(0, 12).map((n) => `\`${n}\``).join(', ') + (names.length > 12 ? ` … (${names.length} in all)` : '') : 'none'
+const clone = <T>(v: T): T => (v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v)
+type Note = (reason: string) => false
+
+/** A palette slot written as a colour: its literal and its ref. false = it
+ *  reads as a name and is none (reported); null = a plain colour, the gate's. */
+function slotName(v: string, doc: BentoDoc, note: Note): [string, string] | false | null {
+  const ref = parseThemeRef(v)
+  if (!ref) return SLOT_LIKE.test(v) || SHIFTED.test(v) ? note(`unknown palette slot \`${v.trim()}\`; slots: ${nameList(PALETTE_SLOTS)}, optionally with a shift like \`accent1 -20%\``) : null
+  const token = formatThemeRef({ slot: ref.slot, shift: ref.shift })
+  const literal = resolveRef(token, paletteOf(doc))
+  return literal === null ? note(`palette slot \`${ref.slot}\` is not set in this deck`) : [literal, token]
+}
+const unknownToken = (v: string, doc: BentoDoc): string =>
+  `unknown token \`${v}\`; tokens in this deck: ${nameList(Object.keys(doc.theme.tokens?.set ?? {}).map((k) => `$${k}`))}`
 
 /**
  * A name written as `holder[key]`, resolved in place: the literal goes in,
@@ -503,49 +519,52 @@ function bindName(holder: Obj, key: string, doc: BentoDoc, path: string, stats: 
   const v = holder[key]
   if (typeof v !== 'string') return null
   const slide = Array.isArray(holder.elements)
-  const note = (reason: string) => { stats.notes.push({ path, reason }); return false }
+  const note: Note = (reason) => { stats.notes.push({ path, reason }); return false }
   if (v.trim().startsWith('$')) {
     if (!(slide ? SLIDE_TOKEN_KEYS : TOKEN_KEYS).has(key)) return null
     const name = tokenName(v.trim())
-    const set = doc.theme.tokens?.set ?? {}
-    if (!name || tokenValue(doc, name) === undefined) return note(`unknown token \`${v.trim()}\`; tokens in this deck: ${nameList(Object.keys(set).map((k) => `$${k}`))}`)
-    if (!bindToken(doc, holder as never, key, name)) return note(`token \`$${name}\` (${set[name].type ?? 'color'}) cannot set \`${key}\``)
+    if (!name || tokenValue(doc, name) === undefined) return note(unknownToken(v.trim(), doc))
+    if (!bindToken(doc, holder as never, key, name)) return note(`token \`$${name}\` (${doc.theme.tokens!.set[name].type ?? 'color'}) cannot set \`${key}\``)
     return true
   }
   if (!(slide ? key === 'background' : SLOT_KEYS.has(key))) return null
-  const ref = parseThemeRef(v)
-  if (!ref) return SLOT_LIKE.test(v) || SHIFTED.test(v) ? note(`unknown palette slot \`${v.trim()}\`; slots: ${nameList(PALETTE_SLOTS)}, optionally with a shift like \`accent1 -20%\``) : null
-  const token = formatThemeRef({ slot: ref.slot, shift: ref.shift })
-  const literal = resolveRef(token, paletteOf(doc))
-  if (literal === null) return note(`palette slot \`${ref.slot}\` is not set in this deck`)
-  holder[key] = literal
-  ;(holder.themeRefs as Obj)[key] = token
+  const r = slotName(v, doc, note)
+  if (!r) return r
+  holder[key] = r[0]
+  ;(holder.themeRefs as Obj)[key] = r[1]
   return true
 }
 
 /**
  * Resolve every name on one expanded holder (an element or a slide) and fill
  * its bound defaults. `given` is what the author wrote; `out` the expanded
- * holder; `plain` its unbound defaults. Mutates `out`.
+ * holder; `plain` its unbound defaults; `kept` the refs it already carries (a
+ * component copy's, from its main): a key the author wrote replaces the value
+ * there AND the binding on it, since a ref left beside a new literal would
+ * write the old colour back on the next palette pass. Mutates `out`; returns
+ * the keys the author's value now holds (a name that did not resolve does not).
  */
-function bindNames(given: Obj, out: Obj, plain: Obj, bound: Bound, doc: BentoDoc, base: string, stats: ExpandStats): void {
-  out.themeRefs = { ...(isObj(given.themeRefs) ? given.themeRefs : {}) }
+function bindNames(given: Obj, out: Obj, plain: Obj, bound: Bound, doc: BentoDoc, base: string, stats: ExpandStats, kept: Obj = {}): Set<string> {
+  const mine = isObj(given.themeRefs) ? given.themeRefs : {}
+  out.themeRefs = { ...kept, ...mine }
   const refs = out.themeRefs as Obj
-  // a ref on a property the author left out names that property's value
+  const under = (k: string, from: Obj) => Object.keys(from).filter((p) => p === k || p.startsWith(`${k}.`))
   const named = Object.keys(given).filter((k) => k !== 'themeRefs')
-  for (const [k, r] of Object.entries(refs)) if (!k.includes('.') && !(k in given) && typeof r === 'string') { out[k] = r; named.push(k) }
-  const bindings = new Set<string>()
+  for (const k of named) for (const p of under(k, kept)) if (!(p in mine)) delete refs[p]
+  // a ref on a property the author left out names that property's value
+  for (const [k, r] of Object.entries(mine)) if (!k.includes('.') && !(k in given) && typeof r === 'string') { out[k] = r; named.push(k) }
+  const held = new Set(named)
   for (const k of named) {
-    const r = bindName(out, k, doc, `${base}/${k}`, stats)
-    if (r === true) { bindings.add(k); continue }
-    if (r === null) continue
-    delete out[k]
-    delete refs[k]
-    if (k in plain) out[k] = plain[k]
+    if (bindName(out, k, doc, `${base}/${k}`, stats) !== false) continue
+    // back to the default (for a copy: its main's value, and the main's binding)
+    held.delete(k)
+    for (const p of under(k, refs)) delete refs[p]
+    if (k in plain) out[k] = clone(plain[k]); else delete out[k]
+    for (const p of under(k, kept)) refs[p] = kept[p]
   }
   // the author's own ref on a nested key of a parent they left out (a table's
   // style.color) is theirs: its literal is resolved now, and no default binds over it
-  for (const [k, r] of Object.entries(refs)) {
+  for (const [k, r] of Object.entries(mine)) {
     const [top, sub] = k.split('.')
     if (!sub || top in given || !isObj(out[top]) || typeof r !== 'string') continue
     const name = tokenName(r)
@@ -567,13 +586,14 @@ function bindNames(given: Obj, out: Obj, plain: Obj, bound: Bound, doc: BentoDoc
   }
   // a $token ref beside a literal it disagrees with is dropped on open
   // (tokens.ts syncTokenRefs): say so now, while the author can fix it
-  for (const [k, r] of Object.entries(refs)) {
-    const name = typeof r === 'string' ? tokenName(r) : null
-    if (name && !bindings.has(k) && !tokenAgrees(doc, out as never, k, name)) {
+  for (const [k, r] of Object.entries(mine)) {
+    const name = typeof r === 'string' && refs[k] === r ? tokenName(r) : null
+    if (name && !tokenAgrees(doc, out as never, k, name)) {
       stats.notes.push({ path: `${base}/themeRefs/${k}`, reason: `\`${k}\` differs from token \`${r}\`, so this binding is dropped on load; write \`"${k}": "${r}"\` to bind it` })
     }
   }
   if (!Object.keys(refs).length) delete out.themeRefs
+  return held
 }
 
 /** Keys a `use` override cannot set: they are the copy's identity. */
@@ -609,21 +629,18 @@ function useCopies(comp: ComponentInfo, raw: Obj, slideId: string, i: number, pa
       continue
     }
     const el = copies[j]
-    const over = new Set<string>()
-    el.themeRefs = { ...(isObj(el.themeRefs) ? el.themeRefs : {}) }
+    const given: Obj = {}
     for (const [p, v] of Object.entries(props)) {
-      if (p === 'md' && el.type === 'text' && typeof v === 'string') {
-        if (typeof props.html !== 'string') { el.html = markdownToHtml(v); over.add('html') }
-        continue
-      }
-      if (USE_OWN.has(p)) { stats.notes.push({ path: `${path}/over/${k}/${p}`, reason: `\`${p}\` belongs to the copy itself and cannot be overridden` }); continue }
-      el[p] = v
-      const r = bindName(el, p, doc, `${path}/over/${k}/${p}`, stats)
-      if (r === false) { el[p] = JSON.parse(JSON.stringify(main[j][p] ?? null)); if (main[j][p] === undefined) delete el[p]; continue }
-      over.add(p)
-      if (r === true) over.add('themeRefs')
+      if (p === 'md' && el.type === 'text' && typeof v === 'string') { if (typeof props.html !== 'string') given.html = markdownToHtml(v) }
+      else if (USE_OWN.has(p)) stats.notes.push({ path: `${path}/over/${k}/${p}`, reason: `\`${p}\` belongs to the copy itself and cannot be overridden` })
+      else given[p] = v
     }
-    if (!Object.keys(el.themeRefs as Obj).length) delete el.themeRefs
+    const kept = isObj(el.themeRefs) ? el.themeRefs : {}
+    for (const p of Object.keys(given)) if (p !== 'themeRefs') el[p] = clone(given[p])
+    const over = bindNames(given, el, main[j], {}, doc, `${path}/over/${k}`, stats, kept)
+    // the copy's bindings are its own once they differ from the main's: a
+    // literal took one away, or a name put another in its place
+    if (!deepEqual(el.themeRefs ?? {}, main[j].themeRefs ?? {})) over.add('themeRefs')
     if (over.size) (el.component as Obj).over = [...over].sort()
   }
   return copies
@@ -667,10 +684,10 @@ export function expandDocWithStats(input: unknown): { doc: BentoDoc; stats: Expa
   // a theme that gives only a background gets a text colour that reads on it,
   // not the editor's dark ink (which a dark background would swallow)
   if (!(isObj(src.theme) && typeof src.theme.color === 'string')) (doc.theme as Obj).color = inkOn((doc.theme as Obj).background as string)
+  const bdoc = doc as unknown as BentoDoc
   const slidesIn = Array.isArray(src.slides) ? (src.slides as unknown[]) : []
   const built: Obj[] = [] // slides expanded so far: what `like` may name
   const uses: Array<{ marker: Obj; raw: Obj; slide: Obj; si: number; i: number }> = []
-  const bdoc = doc as unknown as BentoDoc
   doc.slides = slidesIn.map((raw, si) => {
     const s0 = isObj(raw) ? raw : {}
     const sd = slideDefaults()

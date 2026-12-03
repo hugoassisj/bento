@@ -481,6 +481,61 @@ console.log('\nbindings never ship unreadable text or overwrite the author (FU-3
   ok(tz.themeRefs?.['style.color'] === 'tx1', 'a translucent theme zebra is a tint over the slide, so the text still binds')
 }
 
+console.log('\na value written in `use.over` is never undone by the main\'s binding (FU-38 review, finding 1)\n')
+{
+  type R = Obj & { themeRefs?: Record<string, string>; component?: { over?: string[]; sig?: string } }
+  const src = { compact: true, theme: { background: '#FFFFFF', color: '#1E2A3A', accent: '#2F6FEB', palette: { accent2: '#0E9F6E' } }, slides: [
+    { id: 'm', elements: [
+      { id: 'card-bg', type: 'shape', shape: 'rect', x: 100, y: 100, w: 300, h: 200, stroke: 'accent2', strokeWidth: 2, groupId: 'card', groupName: 'Offer card', component: { id: 'card', key: 'bg', main: true } },
+      { id: 'card-t', name: 'title', type: 'text', x: 120, y: 120, w: 260, h: 40, html: 'Main', groupId: 'card', component: { id: 'card', key: 'title', main: true } },
+    ] },
+    { id: 'u', elements: [
+      { id: 'lit', use: 'Offer card', x: 500, y: 300, over: { bg: { fill: '#CC0000' }, title: { color: '#FFFFFF' } } },
+      { id: 'same', use: 'Offer card', x: 500, y: 20 },
+      { id: 'named', use: 'Offer card', x: 900, y: 20, over: { bg: { fill: 'accent2' } } },
+      { id: 'bad', use: 'Offer card', x: 900, y: 300, over: { bg: { fill: 'accent9' }, title: { color: 'tx9' } } },
+      { id: 'pair', use: 'Offer card', x: 100, y: 400, over: { bg: { themeRefs: { fill: 'accent2' } } } },
+    ] },
+  ] }
+  const before = JSON.stringify(src)
+  const { doc: d, stats } = expandDocWithStats(src)
+  ok(JSON.stringify(src) === before, 'expansion does not write into the author\'s own objects')
+  const at = (doc: BentoDoc, id: string) => doc.slides.flatMap((s) => s.elements).find((e) => e.id === id) as unknown as R
+  const state = (doc: BentoDoc) => `${at(doc, 'lit-bg').fill} ${JSON.stringify(at(doc, 'lit-bg').themeRefs)} ${at(doc, 'lit-title').color} ${JSON.stringify(at(doc, 'lit-title').themeRefs ?? null)}`
+  const want = '#CC0000 {"stroke":"accent2"} #FFFFFF null'
+  ok(state(d) === want, `a literal fill and a literal text colour in over: the copy holds them and no longer carries the main's accent1 / tx1 binding on them (${state(d)})`)
+  ok(JSON.stringify(at(d, 'lit-bg').component!.over) === '["fill","themeRefs"]' && JSON.stringify(at(d, 'lit-title').component!.over) === '["color","themeRefs"]', 'over lists the key and themeRefs, so neither follows the main')
+  ok(at(d, 'card-bg').fill === '#2F6FEB' && at(d, 'card-bg').themeRefs?.fill === 'accent1' && at(d, 'card-t').themeRefs?.color === 'tx1', 'the main keeps its own default bindings (accent1 fill, tx1 text)')
+  ok(!at(d, 'same-bg').component!.over && !at(d, 'same-title').component!.over && canon(at(d, 'same-bg').themeRefs) === canon(at(d, 'card-bg').themeRefs) && canon(at(d, 'same-title').themeRefs) === canon(at(d, 'card-t').themeRefs), 'a copy that overrides nothing has no over and the main\'s bindings, untouched')
+  const nb = at(d, 'named-bg')
+  ok(nb.fill === '#0E9F6E' && nb.themeRefs?.fill === 'accent2' && nb.themeRefs?.stroke === 'accent2' && JSON.stringify(nb.component!.over) === '["fill","themeRefs"]', `a name in over binds the copy instead (${JSON.stringify(nb.themeRefs)})`)
+  ok(at(d, 'bad-bg').fill === '#2F6FEB' && at(d, 'bad-bg').themeRefs?.fill === 'accent1' && at(d, 'bad-title').themeRefs?.color === 'tx1' && !at(d, 'bad-bg').component!.over && !at(d, 'bad-title').component!.over
+    && /unknown palette slot `accent9`/.test(stats.notes.find((n) => n.path === '/slides/1/elements/3/over/bg/fill')?.reason ?? '') && /unknown palette slot `tx9`/.test(stats.notes.find((n) => n.path === '/slides/1/elements/3/over/title/color')?.reason ?? ''), 'a name in over that does not resolve is reported; the copy keeps the main\'s value AND its binding, and overrides nothing')
+  ok(at(d, 'pair-bg').fill === '#0E9F6E' && at(d, 'pair-bg').themeRefs?.fill === 'accent2' && JSON.stringify(at(d, 'pair-bg').component!.over) === '["fill","themeRefs"]', 'a themeRefs entry in over whose property is left out is read as that name, as at the top level')
+  ok(stats.notes.length === 2, `nothing else is reported (${stats.notes.length} notes)`)
+  const sig = mainSig(components(d)[0].main)
+  ok(d.slides[1].elements.every((e) => (e as unknown as R).component!.sig === sig), 'every copy member carries the main\'s current sig')
+  // what opening does: one derive pass with nothing remembered
+  const open = (doc: BentoDoc) => { const o = JSON.parse(JSON.stringify(doc)) as BentoDoc; const mem = deriveMemory(o); derive(o, mem); return { o, mem } }
+  const { o: live, mem } = open(d)
+  ok(state(live) === want, `after the open-time derive pass the literals are still there (${state(live)}; #2F6FEB and #1E2A3A before the fix)`)
+  ok(canon(live) === canon(d) && !derive(live, mem), 'the derive pass changes nothing in the expanded deck (overrides, sigs and bindings were already right) and is a fixed point')
+  const { o: again } = open(live)
+  ok(state(again) === want && canon(again) === canon(live), 'and after a save and reopen (serialize, parse, derive) they are still there')
+  // the design system and the main move: the copy follows on what it does not override
+  live.theme.accent = '#AA00FF'; live.theme.color = '#102030'; live.theme.palette!.accent2 = '#775500'
+  derive(live, mem)
+  ok(at(live, 'card-bg').fill === '#AA00FF' && at(live, 'same-bg').fill === '#AA00FF' && at(live, 'same-title').color === '#102030', 'a new accent and text colour reach the main and the copy that overrides nothing')
+  ok(state(live) === '#CC0000 {"stroke":"accent2"} #FFFFFF null' && at(live, 'lit-bg').stroke === '#775500', `…and the overriding copy keeps its literals while its other binding (stroke → accent2) still follows the palette (${at(live, 'lit-bg').stroke})`)
+  ok(at(live, 'named-bg').fill === '#775500', 'the copy bound by name follows its own slot')
+  const mainBg = at(live, 'card-bg'), mainT = at(live, 'card-t')
+  mainBg.radius = 40; mainT.fontSize = 50; mainT.html = 'Edited main'
+  derive(live, mem)
+  ok(at(live, 'lit-bg').radius === 40 && at(live, 'lit-title').fontSize === 50 && at(live, 'lit-title').html === 'Edited main' && at(live, 'named-bg').radius === 40, 'a later edit to the main reaches every property the copy does not override')
+  ok(state(live) === '#CC0000 {"stroke":"accent2"} #FFFFFF null' && live.slides[1].elements.every((e) => (e as unknown as R).component!.sig === mainSig(components(live)[0].main)), 'the literals survive that too, and every copy carries the moved main\'s sig')
+  ok(!derive(live, mem), 'and the pass settles')
+}
+
 console.log('\nthe numbers\n')
 // one deck, both ways: two starterDoc() calls differ in their random ids, and that noise alone moved the ratio ±0.7%
 const sd = starterDoc(), sj = JSON.stringify(sd), sc = compactJson(sd)
