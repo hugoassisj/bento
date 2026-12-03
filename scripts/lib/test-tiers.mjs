@@ -129,6 +129,9 @@ export const ENTRIES = [
   // measured in #1007's quick check on the runner (2026-11-28)
   { rig: 'test-identity.ts', tier: 'full', why: '7.3 s in a kernel change\'s quick check on the runner (4 s alone): the identity agent contract over every host shape' },
   { rig: 'test-sync-vouch.ts', tier: 'full', alone: true, why: '5.0 s in the quick check, and its row "a q-stamped op batch is applied" failed once under parallel load (7 of 7 alone): full, and alone in the release check' },
+  // fast, deeper in the sweep (2026-12-03): 8.4 s in a local quick check (3.3 s alone)
+  // while it cut the starter deck at 3000 even places; it now cuts it at a seeded sample
+  { rig: 'test-slides-pastejson.ts', tier: 'fast', why: 'Replace from JSON\'s repairs and reasons; the starter deck cut at about 440 places around each character in context plus 250 seeded ones (1.1 to 1.7 s alone here), 3000 seeded ones in the sweep', sweepEnv: { CUTS: '3000' } },
   // A released-surface invariant the quick check could not keep (2026-11-28): its hidden-tab
   // timing row ("the splash is gone within 50 ms of the mount") measured 5 to 12 ms in every
   // sequential CI run and when run first on the runner, but 51 to 164 ms inside the quick
