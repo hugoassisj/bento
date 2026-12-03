@@ -4287,6 +4287,25 @@ export class Editor {
 
 
   private wireKeyboard() {
+    // A kernel dialog keeps the keyboard inside its card. Its own trap wraps
+    // Tab only from within the card, so two ways out are closed here: a press
+    // on the dimmed page (which Replace from JSON does not close on) would
+    // move focus to the page, from where Tab and Shift+Tab walk into the
+    // panels behind — the press keeps focus where it was; and any focus that
+    // still lands outside the dialog goes back to what last had it inside
+    // (or to the card), so no field or button behind it can take a key.
+    let lastInDialog: HTMLElement | null = null
+    document.addEventListener('mousedown', (ev) => {
+      if (ev.target instanceof Element && ev.target.matches(KERNEL_DIALOG)) ev.preventDefault()
+    }, true)
+    document.addEventListener('focusin', (ev) => {
+      const open = document.querySelector<HTMLElement>(KERNEL_DIALOG)
+      if (!open) { lastInDialog = null; return }
+      const to = ev.target as Node
+      if (open.contains(to)) { lastInDialog = to as HTMLElement; return }
+      lastInDialog?.focus()
+      if (!open.contains(document.activeElement)) open.querySelector<HTMLElement>('[role=dialog]')?.focus()
+    })
     document.addEventListener('keydown', (ev) => {
       if (this.presenting) return
       const mod = ev.metaKey || ev.ctrlKey

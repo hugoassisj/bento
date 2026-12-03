@@ -92,16 +92,25 @@
 //  17. Nothing pasted or dropped reaches the deck behind a kernel dialog.
 //      Real Ctrl+V with real text on the clipboard, in Replace from JSON,
 //      Export slides as images and Compress pictures (a deck with a noisy
-//      800×600 picture): focus on Cancel, after a click on the dialog's text, and on
-//      the page (a click on the dimmed page beside Replace from JSON, which
-//      stays open; focus let go in the other two, whose dimmed page closes
-//      them) — the deck is unchanged, and Replace's summary still stands. A
+//      800×600 picture): focus on Cancel, after a click on the dialog's
+//      text, on the page (focus let go) and, in Replace from JSON, which
+//      stays open, after a click on the dimmed page — the deck is unchanged,
+//      and Replace's summary still stands. A
 //      .bento.html dropped on the dimmed page is not opened. Ctrl+V in the
 //      text box pastes there; with no dialog open the same Ctrl+V adds a text
 //      box to the slide.
 //  18. A long title: 96 characters show as the first 79 and an ellipsis; an
 //      emoji at the cut stays whole; 80 characters with no space are shown
 //      whole and wrap inside the dialog (measured: no sideways scroll).
+//  19. After a click on the dimmed page the keyboard stays in the dialog.
+//      A text box selected behind (its Format panel fields there); in Replace
+//      from JSON with a summary on show, a click on the dimmed page keeps it
+//      open with focus in the card; Tab ×14 and Shift+Tab ×14 never leave
+//      the card; Shift+Tab ×11 ends in the card, and 321, Enter and Space
+//      typed there change nothing behind it. Focus let go to the page comes back to the card on the next Tab
+//      or Shift+Tab. Export slides as images and Compress pictures: Tab and
+//      Shift+Tab ×10 stay in the card; a click on the dimmed page still
+//      closes them.
 // Also: a fresh summary shows Apply as not ready (aria-disabled) for half a
 // second; "Reviewing…" is on show for a painted frame before a slow parse;
 // applying uses the reviewed document instead of parsing the reply again.
@@ -1128,14 +1137,20 @@ try {
       const f2 = await focusName()
       await paste()
       ok(await deck() === before, `${name}: Ctrl+V after a click on its text (focus: ${f2}) pastes nothing into the deck`)
-      // 3. focus on the page: a click on the dimmed page beside the card (this
-      // dialog stays open), or — where that click closes the dialog — focus let go
-      if (cmd === 'replace-json') await x.mouse.click(5, 450)
-      else await x.evaluate(() => document.activeElement?.blur())
+      // 3. focus on the page (let go: a click on the dimmed page keeps it in
+      // the card, section 19)
+      await x.evaluate(() => document.activeElement?.blur())
       const f3 = await focusName()
       const still = await x.evaluate(() => !!document.querySelector('.bkd-overlay'))
       await paste()
-      ok(still && f3 === 'the page' && await deck() === before, `${name}: Ctrl+V with focus on the page${cmd === 'replace-json' ? ', after a click on the dimmed page,' : ''} pastes nothing into the deck (dialog open: ${still})`)
+      ok(still && f3 === 'the page' && await deck() === before, `${name}: Ctrl+V with focus on the page pastes nothing into the deck (dialog open: ${still})`)
+      if (cmd === 'replace-json') {
+        // …and after a click on the dimmed page beside the card (this dialog stays open)
+        await x.mouse.click(5, 450)
+        const f4 = await focusName()
+        await paste()
+        ok(await x.evaluate(() => !!document.querySelector('.bkd-overlay')) && await deck() === before, `${name}: Ctrl+V after a click on the dimmed page (focus: ${f4}) pastes nothing into the deck`)
+      }
       if (cmd === 'replace-json') {
         ok(!/The deck changed/.test(await status()) && await x.$eval('[role=dialog] .ed-btn-primary', (b) => b.textContent) === 'Apply changes', `${name}: and its summary still stands ("${(await status()).slice(0, 40)}…")`)
         // a file dropped on the dimmed page is not opened either
@@ -1197,6 +1212,93 @@ try {
     ok(r.shown === 'A short new title', 'a short title is shown as it is')
     ok(zerrors.length === 0, `no page errors${zerrors.length ? ': ' + zerrors.join(' | ') : ''}`)
     await tc.close()
+  })
+  console.log('\n19. After a click on the dimmed page the keyboard stays in the dialog\n')
+  await run(async () => {
+    const fc = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    await fc.addInitScript(() => { try { localStorage.setItem('bento-slideshow-started', '1'); localStorage.setItem('bento-offline', 'on') } catch {} })
+    await fc.route(/^https?:/, (r) => r.abort())
+    if (fc.routeWebSocket) await fc.routeWebSocket(/.*/, (ws) => ws.close())
+    const y = await fc.newPage()
+    const yerrors = []
+    y.on('pageerror', (e) => yerrors.push(e.message))
+    await y.goto('file://' + SHELL)
+    await y.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-topbar'))
+    await y.waitForTimeout(400)
+    const deck = () => y.evaluate(() => JSON.stringify(window.bento.doc))
+    const inCard = () => y.evaluate(() => { const a = document.activeElement; return { inside: !!a?.closest('.bkd-card'), what: a === document.body ? 'the page' : (a?.getAttribute('aria-label') || a?.textContent || a?.className || a?.tagName || '').slice(0, 24) } })
+    // a text box selected behind: the Format panel shows its fields (Opacity, Add shadow…)
+    const box = await y.evaluate(() => { const e = window.bento.doc.slides[0].elements.find((x) => x.type === 'text' && !x.component); const n = document.querySelector(`.ed-stage-scale [data-el-id="${e.id}"]`).getBoundingClientRect(); return { id: e.id, x: n.left + n.width / 2, y: n.top + n.height / 2 } })
+    await y.mouse.click(box.x, box.y); await y.waitForTimeout(200)
+    ok(await y.evaluate((id) => window.bento.selection.includes(id) && document.querySelectorAll('.ed-props input').length > 3, box.id), 'a text box is selected, its Format panel fields are behind')
+    const walk = async (key, n) => {
+      const out = []
+      for (let i = 0; i < n; i++) { await y.keyboard.press(key); out.push(await inCard()) }
+      return out
+    }
+    const dialogs = [['Replace from JSON', 'replace-json'], ['Export slides as images', 'export-images'], ['Compress pictures in this deck', 'compress-images']]
+    for (const [name, cmd] of dialogs) {
+      if (cmd === 'compress-images') {
+        await y.evaluate(() => {
+          const c = document.createElement('canvas'); c.width = 800; c.height = 600
+          const g = c.getContext('2d'); const img = g.createImageData(800, 600)
+          for (let i = 0; i < img.data.length; i += 4) { img.data[i] = Math.random() * 256; img.data[i + 1] = Math.random() * 256; img.data[i + 2] = Math.random() * 256; img.data[i + 3] = 255 }
+          g.putImageData(img, 0, 0)
+          const d = JSON.parse(JSON.stringify(window.bento.doc))
+          d.assets = { ...d.assets, 'rig-big': c.toDataURL('image/png') }
+          d.slides[0].elements.push({ id: 'rig-big-pic', type: 'image', src: 'asset:rig-big', x: 40, y: 40, w: 300, h: 200, rotation: 0, opacity: 1 })
+          window.bento.loadDoc(JSON.stringify(d))
+        })
+        await y.waitForTimeout(400)
+      }
+      await y.click('.ed-logo'); await y.waitForTimeout(100)
+      await y.click(`.ed-file-menu [data-cmd="${cmd}"]`)
+      await y.waitForFunction((n) => document.querySelector('.bkd-title')?.textContent === n, name, { timeout: 20000 })
+      if (cmd === 'replace-json') {
+        const d = JSON.parse(await deck()); d.title = 'Reviewed reply'
+        await y.evaluate((v) => { const ta = document.querySelector('[role=dialog] textarea'); ta.focus(); ta.value = v; ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })) }, fenced(d))
+        await y.waitForFunction(() => document.querySelector('[role=dialog] .ed-btn-primary')?.textContent === 'Apply changes', null, { timeout: 15000 })
+        const before = await deck()
+        await y.mouse.click(5, 450); await y.waitForTimeout(100)
+        const after = await inCard()
+        ok(await y.evaluate(() => !!document.querySelector('.bkd-overlay')) && after.inside, `${name}: a click on the dimmed page leaves it open and focus in the card (${after.what})`)
+        const fwd = await walk('Tab', 14)
+        ok(fwd.every((f) => f.inside), `${name}: Tab ×14 never leaves the card (${[...new Set(fwd.map((f) => f.what))].join(' → ')})`)
+        await y.mouse.click(5, 450); await y.waitForTimeout(100)
+        const back = await walk('Shift+Tab', 14)
+        ok(back.every((f) => f.inside), `${name}: after another click there, Shift+Tab ×14 never leaves the card (${back.filter((f) => !f.inside).map((f) => f.what).join(', ') || 'all inside'})`)
+        // the review's steps: Shift+Tab ×11 from the page reached Opacity %,
+        // then 321 and Enter set it. Now the eleventh stop is in the card;
+        // keys typed on its report (where they activate nothing in the
+        // dialog) reach nothing behind it
+        await y.mouse.click(5, 450); await y.waitForTimeout(100)
+        const eleven = await walk('Shift+Tab', 11)
+        for (let i = 0; i < 6 && !(await y.evaluate(() => document.activeElement?.classList.contains('ed-replace-scroll'))); i++) await y.keyboard.press('Tab')
+        await y.keyboard.type('321'); await y.keyboard.press('Enter'); await y.keyboard.press(' ')
+        await y.waitForTimeout(250)
+        const st = await y.evaluate(() => document.querySelector('[role=dialog] [role=status]')?.textContent ?? '')
+        ok(eleven[10].inside && await deck() === before && !/The deck changed/.test(st), `${name}: Shift+Tab ×11 after a click on the dimmed page ends in the card (${eleven[10].what}); 321, Enter and Space there change nothing behind it; the summary still stands`)
+        // focus let go some other way still comes back to the dialog on the next Tab
+        await y.evaluate(() => document.activeElement?.blur())
+        await y.keyboard.press('Tab')
+        ok((await inCard()).inside, `${name}: from the page, the next Tab lands in the card`)
+        await y.keyboard.press('Shift+Tab'); await y.keyboard.press('Shift+Tab')
+        ok((await inCard()).inside, `${name}: and Shift+Tab stays in it`)
+        await y.keyboard.press('Escape'); await y.waitForTimeout(150)
+        ok(!(await y.$('.bkd-overlay')) && /ed-logo/.test(await y.evaluate(() => document.activeElement?.className ?? '')), `${name}: Escape still closes it and focus returns to the File button`)
+      } else {
+        const before = await deck()
+        const fwd = await walk('Tab', 10), back = await walk('Shift+Tab', 10)
+        ok(fwd.every((f) => f.inside) && back.every((f) => f.inside) && await deck() === before, `${name}: Tab ×10 and Shift+Tab ×10 stay in the card (${[...new Set(fwd.map((f) => f.what))].join(' → ')})`)
+        await y.evaluate(() => document.activeElement?.blur())
+        await y.keyboard.press('Shift+Tab')
+        ok((await inCard()).inside, `${name}: from the page, Shift+Tab lands in the card`)
+        await y.mouse.click(5, 450); await y.waitForTimeout(150)
+        ok(!(await y.$('.bkd-overlay')) && await deck() === before, `${name}: a click on the dimmed page still closes it, changing nothing`)
+      }
+    }
+    ok(yerrors.length === 0, `no page errors${yerrors.length ? ': ' + yerrors.join(' | ') : ''}`)
+    await fc.close()
   })
 } finally {
   await browser.close()
