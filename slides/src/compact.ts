@@ -275,10 +275,11 @@ function elementBound(el: Obj, slide: Obj, doc: Obj): Bound {
   // is not bound either.
   const light = isLightBg(typeof slide.background === 'string' ? slide.background : '#FFFFFF')
   const tint = (a: number) => keepAlpha(`rgba(0,0,0,${a})`, ink)
-  const own = (doc.theme as { table?: Record<string, unknown> }).table ?? {}
+  const table = (doc.theme as Obj).table
+  const own: Obj = isObj(table) ? table : {}
   const out: Bound = {}
   const want: Bound = { 'style.color': [ink, tx], 'style.zebra': [tint(light ? 0.05 : 0.06), `${tx} /a`], 'style.borderColor': [tint(light ? 0.14 : 0.16), `${tx} /a`] }
-  for (const [k, pair] of Object.entries(want)) if (!(k.slice(6) in own)) out[k] = pair
+  for (const [k, pair] of Object.entries(want)) if (!Object.hasOwn(own, k.slice(6))) out[k] = pair
   if (opaque(own.zebra)) delete out['style.color']
   return out
 }
@@ -325,7 +326,7 @@ export function compactDoc(full: BentoDoc): Obj {
   const dd = docDefaults()
   for (const [k, v] of Object.entries(doc)) {
     if (k === 'slides' || k === COMPACT_FLAG) continue
-    if (k in dd && deepEqual(v, dd[k])) continue
+    if (Object.hasOwn(dd, k) && deepEqual(v, dd[k])) continue
     out[k] = v
   }
   // theme: strip the slots that equal newDoc's theme, keep the rest
@@ -335,7 +336,7 @@ export function compactDoc(full: BentoDoc): Obj {
     // an omitted text colour expands to the ink that reads on the background
     const bg = (doc.theme as Obj).background
     const want = (k: string) => (k === 'color' && typeof bg === 'string' ? inkOn(bg) : base[k])
-    for (const [k, v] of Object.entries(doc.theme)) if (!(k in base && deepEqual(v, want(k)))) th[k] = v
+    for (const [k, v] of Object.entries(doc.theme)) if (!(Object.hasOwn(base, k) && deepEqual(v, want(k)))) th[k] = v
     if (Object.keys(th).length) out.theme = th; else delete out.theme
   }
   out.slides = ((doc.slides ?? []) as Obj[]).map((slide) => {
@@ -343,7 +344,7 @@ export function compactDoc(full: BentoDoc): Obj {
     const s: Obj = {}
     for (const [k, v] of Object.entries(slide)) {
       if (k === 'elements') continue
-      if (k in sd && deepEqual(v, sd[k])) continue
+      if (Object.hasOwn(sd, k) && deepEqual(v, sd[k])) continue
       s[k] = v
     }
     stripBound(slide, s, slideBound(doc))
@@ -353,7 +354,7 @@ export function compactDoc(full: BentoDoc): Obj {
       const minted = el.id === mintId(slide, el, i)
       for (const [k, v] of Object.entries(el)) {
         if (k === 'id' && minted) continue
-        if (KEEP.has(k) || !defaults || !(k in defaults)) { e[k] = v; continue }
+        if (KEEP.has(k) || !defaults || !Object.hasOwn(defaults, k)) { e[k] = v; continue }
         if (deepEqual(v, defaults[k])) continue
         e[k] = v
       }
@@ -405,13 +406,16 @@ export interface ExpandStats {
 export const STACK_GAP = 16
 
 /** A layout's role → slot map (first slot per role wins; `left`/`right` are
- *  the first and second `body` slot). Exported for AGENTS.md's table rig. */
+ *  the first and second `body` slot). Exported for AGENTS.md's table rig.
+ *  The map has no prototype: a role is whatever string the author (or a
+ *  deck's own layout) wrote, and `constructor` or `__proto__` must not read
+ *  as a slot that nothing ever fills. */
 export function layoutRoles(layout: Slide): Record<string, string> {
-  const roles: Record<string, string> = {}
+  const roles: Record<string, string> = Object.create(null)
   const bodies: string[] = []
   for (const el of layout.elements) {
     if (!el.role) continue
-    if (!(el.role in roles)) roles[el.role] = el.id
+    if (!Object.hasOwn(roles, el.role)) roles[el.role] = el.id
     if (el.role === 'body') bodies.push(el.id)
   }
   if (bodies.length >= 2) { roles.left = bodies[0]; roles.right = bodies[1] }
@@ -424,7 +428,7 @@ export function findLayout(name: string, doc: Obj): Slide | undefined {
   const size = doc.size as { width: number; height: number } | undefined
   const own = Array.isArray(doc.layouts) ? (doc.layouts as Slide[]) : []
   const all = [...builtinLayouts(size), ...own]
-  const key = LAYOUT_ALIASES[name] ?? name
+  const key = Object.hasOwn(LAYOUT_ALIASES, name) ? LAYOUT_ALIASES[name] : name
   return all.find((l) => l.id === key) ?? all.find((l) => l.id === `layout-${key}`) ?? all.find((l) => l.name?.toLowerCase() === name.toLowerCase())
 }
 
@@ -732,27 +736,27 @@ function bindNames(given: Obj, out: Obj, plain: Obj, bound: Bound, doc: BentoDoc
   const refs = out.themeRefs as Obj
   const under = (k: string, from: Obj) => Object.keys(from).filter((p) => p === k || p.startsWith(`${k}.`))
   const named = Object.keys(given).filter((k) => k !== 'themeRefs')
-  for (const k of named) for (const p of under(k, kept)) if (!(p in mine)) delete refs[p]
+  for (const k of named) for (const p of under(k, kept)) if (!Object.hasOwn(mine, p)) delete refs[p]
   // a ref on a property the author left out names that property's value
-  for (const [k, r] of Object.entries(mine)) if (!k.includes('.') && !(k in given) && typeof r === 'string') { out[k] = r; named.push(k) }
+  for (const [k, r] of Object.entries(mine)) if (!k.includes('.') && !Object.hasOwn(given, k) && typeof r === 'string') { out[k] = r; named.push(k) }
   const held = new Set(named)
   const slide = Array.isArray(out.elements)
   for (const k of named) {
     const v = out[k]
-    const r = v && typeof v === 'object' ? slide || bindNested(out, k, plain, doc, base, stats) || (stats.notes.push({ path: `${base}/${k}`, reason: `\`${k}\` is ${k in plain ? 'left at its default' : 'left out'}: a name inside it does not resolve` }), false)
+    const r = v && typeof v === 'object' ? slide || bindNested(out, k, plain, doc, base, stats) || (stats.notes.push({ path: `${base}/${k}`, reason: `\`${k}\` is ${Object.hasOwn(plain, k) ? 'left at its default' : 'left out'}: a name inside it does not resolve` }), false)
       : bindName(out, k, doc, `${base}/${k}`, stats)
     if (r !== false) continue
     // back to the default (for a copy: its main's value, and the main's binding)
     held.delete(k)
     for (const p of under(k, refs)) delete refs[p]
-    if (k in plain) out[k] = clone(plain[k]); else delete out[k]
+    if (Object.hasOwn(plain, k)) out[k] = clone(plain[k]); else delete out[k]
     for (const p of under(k, kept)) refs[p] = kept[p]
   }
   // the author's own ref on a nested key of a parent they left out (a table's
   // style.color) is theirs: its literal is resolved now, and no default binds over it
   for (const [k, r] of Object.entries(mine)) {
     const [top, sub] = k.split('.')
-    if (!sub || top in given || !isObj(out[top]) || typeof r !== 'string') continue
+    if (!sub || Object.hasOwn(given, top) || !isObj(out[top]) || typeof r !== 'string') continue
     const name = tokenName(r)
     if (name) { if (tokenValue(doc, name) !== undefined) bindToken(doc, out as never, k, name); continue }
     const lit = resolveRef(r, paletteOf(doc))
@@ -763,7 +767,7 @@ function bindNames(given: Obj, out: Obj, plain: Obj, bound: Bound, doc: BentoDoc
     if (refs[k] !== undefined) continue
     if (sub) {
       // a nested default binds only when the author left its parent out
-      if (top in given || !isObj(out[top])) continue
+      if (Object.hasOwn(given, top) || !isObj(out[top])) continue
       out[top] = { ...out[top], [sub]: v }
     } else if (k in out) continue
     else out[k] = v
