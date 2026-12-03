@@ -307,6 +307,8 @@ export interface OpsOutcome {
   loads: string[]
   /** frames an op put something in or reordered: [slide id, frame id] */
   placed: Array<[string, string]>
+  /** every key an op wrote: [slide id, element id ('' = the slide), key, op index] */
+  keys: Array<[string, string, string, number]>
 }
 
 /**
@@ -623,6 +625,8 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       if (o.align === 'left' || o.align === 'center' || o.align === 'right') { asked++; h.el.align = o.align }
       if (!asked) { refuse('nothing to change: size bigger|smaller, weight bold|normal, align left|center|right'); return }
       if (JSON.stringify(h.el) === before && replies[i].ok) replies[i].unchanged = true
+      const was = JSON.parse(before) as Obj
+      for (const k of ['fontSize', 'fontWeight', 'align']) if (h.el[k] !== was[k]) wroteKey(h.el, k)
       wrote(h.el)
     },
     set(e) {
@@ -948,7 +952,9 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
     const res = ns as unknown as Slide
     return o && JSON.stringify(o) === JSON.stringify(res) ? o : res
   })
-  return { slides: next, replies, notes, autoHeight, stacks, loads: [...loads], placed }
+  const keys: OpsOutcome['keys'] = []
+  for (const s of work) for (const h of [s, ...s.elements]) for (const [k, at] of keyBy.get(h) ?? []) keys.push([s.id, h === s ? '' : h.id, k, at])
+  return { slides: next, replies, notes, autoHeight, stacks, loads: [...loads], placed, keys }
 }
 
 /** The elements and attributes of markup, its text aside. A sanitizer that
@@ -1068,6 +1074,44 @@ export interface PatchEnv {
   validate?: (doc: BentoDoc) => ValidateResult
 }
 
+/**
+ * Every key an op wrote, read back from the deck as the derive pass leaves
+ * it (frames laid out, copies after their mains, stacks mirrored). A write
+ * the deck does not keep is refused with what keeps it and what to write
+ * instead; on an element an insert created it is said in `notes` (the
+ * element is there, where the layout put it). So `ok` never covers a value
+ * the deck does not hold.
+ */
+function kept(doc: BentoDoc, next: BentoDoc, cand: BentoDoc, list: Op[], r: OpsOutcome) {
+  const find = (d: BentoDoc, sid: string, eid: string) => { const s = d.slides.find((x) => x.id === sid); return (eid ? s?.elements.find((e) => e.id === eid) : s) as El | undefined }
+  const mine = new Set<number>()
+  for (const [sid, eid, k, i] of r.keys) {
+    const x = r.replies[i], a = find(next, sid, eid), b = find(cand, sid, eid), arg = list[i].arg as Obj
+    // an insert into a frame is laid out as it is placed: its x and y are what it was sent
+    const sent = list[i].verb === 'insert' && typeof arg[k] === 'number' ? arg[k] : a?.[k]
+    if ((!x.ok && !mine.has(i)) || !a || !b || !differ(sent, b[k])) continue
+    const n = doc.slides.findIndex((s) => s.id === sid)
+    const f = b.parentId ? cand.slides.find((y) => y.id === sid)!.elements.find((e) => e.id === b.parentId) : undefined
+    const was = `${n < 0 ? sid : n + 1}/${eid} ${k}: `
+    const by = `${short(b[k])}, not ${short(sent)}`
+    const pos = k === 'x' || k === 'y', fill = b.sizing?.[k as 'w'] === 'fill'
+    const grid = isFrame(f) && f.layout.dir === 'grid'
+    const main = grid || (isFrame(f) && (f.layout.dir === 'row') === (k === 'x' || k === 'w'))
+    let why = `the deck keeps ${by}`, how = ''
+    if (isFrame(f) && /^[xywh]$/.test(k) && (pos || fill || ((!main || grid) && f.layout.align === 'stretch'))) {
+      why = `frame ${f.id} lays it out at ${by}`
+      how = `; ${pos ? (main ? '"at" picks its slot' : `the frame's align places it`) : fill ? `it fills: "sizing": {"${k}": "fixed"} keeps a size` : `the frame's align stretches it`}, "parentId": null frees it`
+    } else if (isFrame(b) && b.layout.hug && (k === 'w' || k === 'h')) { why = `it hugs its children at ${by}`; how = '; "layout": {"hug": false} keeps a size' }
+    // a new element is there, where the layout put it: said, not refused
+    if (list[i].verb === 'insert') { if (!r.notes.includes(was + why)) r.notes.push(was + why); continue }
+    why += how
+    mine.add(i)
+    x.ok = false
+    delete x.unchanged
+    x.reason = cut(x.reason ? `${x.reason}; ${was}${why}` : was + why, REASON_MAX)
+  }
+}
+
 const findingKey = (f: Finding) => [f.code, f.slide ?? '', f.element ?? '', f.path ?? ''].join('\u001f')
 
 /**
@@ -1086,37 +1130,49 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
     if (opts.base !== undefined && opts.base !== now) {
       return { next: null, report: { ok: false, err: 'stale', detail: `the deck changed since the outline this patch was written against (base ${String(opts.base)}, now ${now}); read outline() again and rebuild the patch`, hash: now } }
     }
-    let r = applyOps(doc, list, env.san)
-    if (opts.partial) {
-      // a refused op must leave nothing behind, not even the fields it wrote
-      // before it was refused: run again from the document with the refused
-      // ops held back, until no op is newly refused (each round drops one at
-      // least, so this ends). Every round starts from `doc`, so a relative
-      // op (style bigger) applies once.
-      const held = new Map<number, Reply>()
-      for (let round = 0; round < list.length + 1; round++) {
-        const fresh = r.replies.map((x, k) => ({ x, k })).filter(({ x, k }) => !x.ok && !held.has(k))
-        if (!fresh.length) break
-        for (const { x, k } of fresh) held.set(k, x)
-        r = applyOps(doc, list.map((o, k) => held.has(k) ? { ...o, bad: 'held back' } : o), env.san)
-      }
+    // Run, settle, read back. A refused op must leave nothing behind, not
+    // even the fields it wrote before it was refused: with `partial` the
+    // patch runs again from `doc` with the refused ops held back, until no op
+    // is newly refused (each round holds one more, so this ends; a relative
+    // op such as style bigger still applies once).
+    const held = new Map<number, Reply>()
+    let r!: OpsOutcome
+    let next = doc, cand = doc, changed = false
+    for (let round = 0; round <= list.length; round++) {
+      r = applyOps(doc, held.size ? list.map((o, k) => held.has(k) ? { ...o, bad: 'held back' } : o) : list, env.san)
       for (const [k, x] of held) r.replies[k] = x
+      changed = r.slides.length !== doc.slides.length || r.slides.some((x, k) => x !== doc.slides[k])
+      next = { ...doc, slides: r.slides } as BentoDoc
+      cand = doc
+      if (changed) {
+        if (env.fit && (r.autoHeight.length || r.stacks.length)) env.fit(next, r)
+        // the deck as it stands once the editor's derive pass has followed
+        // the commit (copies after their mains, frames laid out): what the
+        // report describes. The palette and the tokens are the document's own.
+        cand = clone(next)
+        derive(cand, { palette: paletteSignature(doc), tokens: tokenSignature(doc) })
+        kept(doc, next, cand, list, r)
+      }
+      const fresh = r.replies.flatMap((x, k) => (!x.ok && !held.has(k) ? [k] : []))
+      if (!opts.partial || !fresh.length) break
+      for (const k of fresh) held.set(k, r.replies[k])
     }
-    const refused = r.replies.filter((x) => !x.ok).length
+    let refused = r.replies.filter((x) => !x.ok).length
     // taken: every op passed, or with `partial` at least one did
-    const taken = !refused || (!!opts.partial && refused < list.length)
-    const changed = r.slides.length !== doc.slides.length || r.slides.some((s, k) => s !== doc.slides[k])
+    let taken = !refused || (!!opts.partial && refused < list.length)
+    // no undo step that changes nothing: a patch whose every write the
+    // derive pass undid is refused, op by op
+    if (changed && taken && cand.slides.length === doc.slides.length && cand.slides.every((x, k) => JSON.stringify(x) === JSON.stringify(doc.slides[k]))) {
+      for (const x of r.replies) if (x.ok && !x.unchanged) { x.ok = false; x.reason = 'the deck as laid out reads the same: nothing would change' }
+      refused = r.replies.filter((x) => !x.ok).length
+      taken = !!opts.partial && refused < list.length
+      changed = false
+    }
     const usable = changed && taken
-    const next = { ...doc, slides: r.slides } as BentoDoc
-    if (usable && env.fit && (r.autoHeight.length || r.stacks.length)) env.fit(next, r)
+    if (!usable) cand = doc
     let findings: Finding[] = []
     let fixed = 0
     let more = 0
-    // the deck as it stands once the editor's derive pass has followed the
-    // commit (copies after their mains, frames laid out): what the report
-    // describes. The palette and the tokens are the document's own, unmoved.
-    const cand = usable ? clone(next) : doc
-    if (usable) derive(cand, { palette: paletteSignature(doc), tokens: tokenSignature(doc) })
     // an order an op asked for that the layout pass did not keep is said
     if (usable) for (const [sid, fid] of r.placed) {
       const order = (d: BentoDoc) => { const s = d.slides.find((x) => x.id === sid), f = s?.elements.find((e) => e.id === fid); return s && isFrame(f) ? frameChildren(s, f).map((e) => e.id).join(', ') : '' }
