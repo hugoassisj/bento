@@ -60,20 +60,23 @@ pre-1.0.
   characters, never adds any. A reply that was cut off is refused with that
   reason instead of being guessed at, and a syntax error names its line and
   column. Pasting a reply (up to 2,000,000 characters; a longer one on Review
-  changes) lists the slides added, removed and changed, the fields that were
-  dropped and any warnings, with Copy report to paste back to the chatbot;
-  nothing changes until you press Apply changes with that summary in front of
-  you, and a reply that would remove slides says how many and asks you to
-  confirm. ⌘Z still undoes the whole replacement in one step, and the deck
-  keeps its own identity and live session.
-- **Replace from JSON never applies a reply you have not seen against the
-  deck as it is.** If someone working on the deck with you adds a slide or
-  edits a text while the summary is on screen (or you undo something), the
-  dialog says the deck changed and Apply reviews again first, so their slide
-  is counted and needs your confirmation before it could be removed. A
-  finger or a mouse button put down before the summary appeared no longer
-  applies it when lifted. Reviewing a reply of several megabytes is also much
-  faster.
+  changes) summarises the whole change: slides added, removed, changed and
+  moved, and whatever else differs in the deck (title, slide size, theme,
+  pictures and other assets, fonts, other settings), with the fields that
+  were dropped and any warnings listed underneath and Copy report to paste
+  them back to the chatbot. "Nothing in the deck would change" appears only
+  when that is true. Nothing changes until you press Apply changes with that
+  summary in front of you. A reply that would remove slides, or pictures,
+  assets or fonts the remaining slides still use, says how many and asks you
+  to tick a confirmation first; the tick and the buttons stay on screen on a
+  small laptop or a phone while the report scrolls. If someone working on the
+  deck with you adds a slide or edits a text while the summary is on screen
+  (or you undo something), the dialog says the deck changed and Apply reviews
+  again first, so their slide is counted and needs your confirmation before
+  it could be removed. A finger or a mouse button put down before the summary
+  appeared does not apply it when lifted. ⌘Z still undoes the whole
+  replacement in one step, and the deck keeps its own identity and live
+  collaboration.
 
 ## [1.3.0] — 2026-11-22
 
