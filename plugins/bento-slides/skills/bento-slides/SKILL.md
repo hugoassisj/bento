@@ -59,9 +59,14 @@ These rules protect the user's file. They are absolute.
   recognise (a newer shell's): they are the user's data.
 
 **Getting a file to write into.** Work in the user's `.bento.html`. With none,
-ask for one, or, with network access and the user's agreement, download the
-empty app (its block is empty; write a whole document into it). That is the
-only step that touches the network:
+copy the empty app this skill bundles, `assets/Bento_Slides.bento.html` in
+this skill's folder, to a new name (`Topic.bento.html`) and write a whole
+document into its block, which is empty (opened as it is, the app shows its
+starter deck). The published skill zip carries that file; a folder without
+it (a plugin installed from the repository, or `SKILL.md` alone) has no app:
+ask the user for a deck or the app file, or, with network access and the
+user's agreement, download it. That download is the only step that touches
+the network:
 `curl -fsSL https://bento.page/releases/slides/Bento_Slides.bento.html -o Topic.bento.html`.
 
 **In a chat, with no file access**, the user moves the JSON by hand: the File

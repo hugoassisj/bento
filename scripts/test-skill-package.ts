@@ -57,6 +57,8 @@ import { join, dirname, basename } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
+// @ts-ignore: a plain module, no types
+import { buildSkillZip } from './skill-package.mjs'
 import { parseDoc, builtinLayouts, newDoc, readableInk, FONT_STACK } from '../slides/src/model.ts'
 import { MODEL_KEYS } from '../slides/src/modelkeys.generated.ts'
 import { expandDocWithStats, layoutRoles, LAYOUT_ALIASES } from '../slides/src/compact.ts'
@@ -146,8 +148,7 @@ const APP_FETCH = '`curl -fsSL https://bento.page/releases/slides/Bento_Slides.b
 const net = /\bcurl\b|\bwget\b|\biwr\b|Invoke-WebRequest|\bfetch\s*\(|bento\.page\/agents\.md|https?:\/\//
 const withoutApp = skillRaw.replace(APP_FETCH, '')
 ok(!net.test(withoutApp), `SKILL.md carries no fetch instruction or URL but the app download${net.exec(withoutApp) ? ` (found "${net.exec(withoutApp)![0]}")` : ''}`)
-ok((skillRaw.split(APP_FETCH).length - 1) === 1 && /with network access and the user's agreement, download the\s+empty app[\s\S]{0,120}only step that touches the network:\s+`curl/.test(skillRaw), 'the app download is in SKILL.md once, behind network access and the user\'s agreement')
-ok(/only step that touches\s+the network/.test(s1), 'SKILL.md says fetching the app is the only step that touches the network')
+ok((skillRaw.split(APP_FETCH).length - 1) === 1 && /a folder without\s+it \(a plugin installed from the repository, or `SKILL\.md` alone\) has no app:\s+ask the user for a deck or the app file, or, with network access and the\s+user's agreement, download it\. That download is the only step that touches\s+the network:\s+`curl/.test(s1), 'the app download is in SKILL.md once, only for a folder without the bundled app, behind network access and the user\'s agreement')
 const ESC = '\\u003c' // the six characters backslash, u, 0, 0, 3, c
 ok(/'\\\\u003c'/.test(read('kernel/src/save.ts')) || read('kernel/src/save.ts').includes("replace(/</g, '\\\\u003c')"), 'kernel save.ts writes every < as \\u003c')
 ok(s1.includes('Escape every `<` in the JSON as `' + ESC + '`'), 'SKILL.md\'s escape rule names the exact sequence \\u003c')
@@ -160,7 +161,7 @@ ok(same(indexed.map((i) => i.file), Object.keys(refs)), `the index lists exactly
 for (const i of indexed) ok(/\bread (only )?when\b/i.test(i.line), `references/${i.file} has a "read when" line`)
 const paths = [...body.matchAll(/`((?:references|scripts|assets)\/[^`\s]+)`/g)].map((m) => m[1])
 // scripts/bento.mjs is named only as "when this skill's folder has" it (the routing rule, checked below)
-for (const p of new Set(paths)) if (p !== 'scripts/bento.mjs') ok(existsSync(join(root, DIR, p)), `SKILL.md's path ${p} resolves`)
+for (const p of new Set(paths)) if (p !== 'scripts/bento.mjs' && p !== 'assets/Bento_Slides.bento.html') ok(existsSync(join(root, DIR, p)), `SKILL.md's path ${p} resolves`)
 const mdLinks = [...skillRaw.matchAll(/\]\(([^)]+)\)/g), ...Object.values(refs).flatMap((t) => [...t.matchAll(/\]\(([^)]+)\)/g)])].map((m) => m[1])
 ok(mdLinks.every((l) => /^https?:/.test(l) || existsSync(join(root, DIR, l))), 'every relative markdown link resolves')
 const tableRefs = [...section(body, /^## 4\. Material to feature$/m).matchAll(/`([a-z-]+\.md)`/g)].map((m) => m[1])
@@ -169,6 +170,27 @@ for (const [f, t] of Object.entries(refs)) {
   const others = Object.keys(refs).filter((o) => o !== f && t.includes(o))
   ok(!others.length && !/references\//.test(t), `references/${f} points at no other reference${others.length ? ` (names ${others.join(', ')})` : ''}`)
   ok(/Read this (only )?when/.test(t.split('\n').slice(0, 8).join('\n')), `references/${f} opens with when to read it`)
+}
+
+console.log('\nthe app the skill zip bundles (round 2, acceptance)\n')
+{
+  // SKILL.md tells an agent with no deck to copy assets/Bento_Slides.bento.html.
+  // The repository's folder does not hold it: the release zip bundles it. Build
+  // that zip as release.mjs does (a stand-in shell; only its path matters here)
+  // and read the listing back.
+  const BUNDLED = 'assets/Bento_Slides.bento.html'
+  ok(s1.includes(`copy the empty app this skill bundles, \`${BUNDLED}\` in\nthis skill's folder`) || flat(s1).includes(`copy the empty app this skill bundles, \`${BUNDLED}\` in this skill's folder`), `SKILL.md points an agent with no deck at the bundled ${BUNDLED}`)
+  ok(!existsSync(join(root, DIR, BUNDLED)), 'the repository folder does not carry the shell (the release bundles it)')
+  const z = mkdtempSync(join(tmpdir(), 'skill-zip-'))
+  try {
+    const shell = join(z, 'Bento_Slides.bento.html')
+    writeFileSync(shell, '<!doctype html><title>stand-in</title>')
+    const entries = buildSkillZip({ skillDir: join(root, DIR), shell, schema: join(root, 'schema/slides.json'), zipPath: join(z, 'skill.zip') })
+    const listed = spawnSync('unzip', ['-Z1', join(z, 'skill.zip')], { encoding: 'utf8' }).stdout.trim().split('\n')
+    const want = [...all.filter((f) => !/\/(evals|\.[^/]*)(\/|$)/.test(f.slice(DIR.length))).map((f) => `bento-slides/${f.slice(DIR.length + 1)}`), `bento-slides/${BUNDLED}`, 'bento-slides/assets/slides.json']
+    ok(same(listed, want) && same(entries, want), `the skill zip holds every file of the folder plus the app and the schema (${listed.length} files)`)
+    ok(listed.includes(`bento-slides/${BUNDLED}`), `…the app at the path SKILL.md names, ${BUNDLED}`)
+  } finally { rmSync(z, { recursive: true, force: true }) }
 }
 
 console.log('\nthe five gotchas live in SKILL.md\n')
