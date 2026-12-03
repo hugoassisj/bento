@@ -43,8 +43,8 @@ These rules protect the user's file. They are absolute.
   editor's defaults (a 1280×720 canvas, a white slide, the system font stack),
   so write `size` and `theme` because you are choosing them.
 - **Handle `collab` by name only.** It holds the keys to the deck's live
-  room (minted when a deck is created, so present before any sharing),
-  and any key in it is access to the live room. List its field names without
+  room (minted when a deck is created, so present before any sharing), and
+  each of them gives access to that room. List its field names without
   their values, read the document without it, and write it back exactly as it
   was; a file without it drops out of its room. Tell the user the deck carries
   live-room keys; if they leaked, *Share → Reset access…* revokes them.
@@ -115,12 +115,11 @@ When a system exists:
 
 ## 3. Workflow
 
-**Inspect → plan → author → check → look → apply.** Tools: this skill's
-`scripts/` folder (the paths here are inside the skill's folder; run
-`node <the skill's folder>/scripts/… ` from the folder you work in).
-`scripts/inspect.mjs` reads a deck,
-`scripts/splice.mjs` writes a full document into it, and with a headless
-browser `scripts/drive.cjs` loads, checks, photographs and saves in one call
+**Inspect → plan → author → check → look → apply.** Tools: the scripts in
+this skill's folder, run as `node <skill folder>/scripts/<name>` from the
+folder you work in. `scripts/inspect.mjs` reads a deck, `scripts/splice.mjs`
+writes a full document into it, and with a headless browser
+`scripts/drive.cjs` loads, checks, photographs and saves in one call
 (`--help` on each). When the folder also has `scripts/bento.mjs`, it is the
 default (`node scripts/bento.mjs --help` lists its verbs).
 
