@@ -271,8 +271,10 @@ jobs:
       - name: Table colours you pick stay picked in Chromium
         # On the starter deck's table, each colour typed in the Table panel
         # (header fill, header text, text, grid lines) and each preset survive
-        # ⌘S and a reopen; an untouched colour, and one whose opacity alone
-        # changed, still follow a theme colour changed afterwards.
+        # ⌘S and a reopen; the link is dropped as in every colour field (a
+        # colour commit, the popover's included; one undo step restores it);
+        # an untouched colour, and one changed only in the % field, still
+        # follow a theme colour changed afterwards.
         run: node scripts/test-slides-table-colour-browser.mjs
       - name: Paste position in Chromium
         # ⌘C then ⌘V onto another slide keeps the element's position; onto the

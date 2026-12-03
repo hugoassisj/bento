@@ -15,8 +15,12 @@
 //      changed afterwards in the Tokens view; the picked ones do not.
 //   3. Each preset keeps its look: Minimal's see-through header does not come
 //      back filled, and a removed stripe leaves no reference to nothing.
-//   4. An opacity change alone keeps the colour following the theme, as every
-//      colour field does (a reference names the hue; the field keeps its alpha).
+//   4. The link follows the same rule as every other colour field (checked
+//      against the slide title's text colour, bound to the theme too): a
+//      commit of the colour itself drops it — the popover's opacity slider
+//      then Enter, or the colour already shown typed again then Enter — and
+//      only the % field keeps it (a reference names the hue; the field keeps
+//      its alpha). One undo step brings back both the colour and the link.
 // The network is closed: http(s) aborted, WebSockets closed, Offline mode on.
 import { readFileSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -189,7 +193,59 @@ try {
   ok((await refFindings(p)).length === 0, 'with no theme-reference findings')
   await p.close()
 
-  console.log('\nan opacity change alone\n')
+  console.log('\nthe colour popover, as in every colour field\n')
+  p = await open(SHELL)
+  const TITLE = 'sd-title' // the same slide's title: its text colour follows tx1
+  const titleRef = () => p.evaluate(([id, tb]) => window.bento.doc.slides.find((s) => s.elements.some((e) => e.id === tb)).elements.find((e) => e.id === id).themeRefs?.color, [TITLE, TABLE])
+  // open a swatch's popover, do `act` in it, then Enter (the popover's own commit)
+  const inPopover = async (swatch, act) => {
+    await swatch.click(); await p.waitForTimeout(300)
+    await act(p.locator('.ed-cpop')); await p.keyboard.press('Enter'); await p.waitForTimeout(400)
+  }
+  const sliderDown = async (pop) => { await pop.locator('.ed-cpop-alpha').focus(); for (let i = 0; i < 10; i++) await p.keyboard.press('ArrowLeft') }
+  const retype = async (pop) => { const f = pop.locator('.ed-cpop-text'); const v = await f.inputValue(); await f.fill(''); await f.type(v) }
+  const selectTitle = async () => {
+    await showTable(p)
+    const b = await p.locator(`.ed-stage-scale [data-el-id="${TITLE}"]`).boundingBox()
+    await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await p.waitForTimeout(400)
+    return p.evaluate((id) => JSON.stringify(window.bento.selection) === JSON.stringify([id]), TITLE)
+  }
+  const titleSwatch = () => p.locator('.ed-props .ed-colorref input[type=color]').first()
+  ok(!!(await titleRef()) && await selectTitle(), `control: the title is selected, its text colour linked (${await titleRef()})`)
+  await inPopover(titleSwatch(), sliderDown)
+  ok(!(await titleRef()), 'control: on the title, the popover\'s opacity slider then Enter drops the link')
+  await selectTable(p)
+  const t0 = await table(p)
+  await inPopover(rowOf(p, 'Text').locator('input[type=color]'), sliderDown)
+  const t1 = await table(p)
+  ok(hexOf(t1.style.color) === hexOf(t0.style.color) && alphaOf(t1.style.color) < 0.95, `the table's Text: the slider changed only the opacity (${t0.style.color} → ${t1.style.color})`)
+  ok(!t1.refs['style.color'], `and, as on the title, the link is dropped (ref: ${t1.refs['style.color'] ?? 'none'})`)
+  await p.mouse.click(700, 120); await p.waitForTimeout(200) // the grey surround above the slide: the keyboard goes back to the canvas
+  await p.keyboard.press('ControlOrMeta+z'); await p.waitForTimeout(400)
+  const t2 = await table(p)
+  ok(t2.style.color === t0.style.color && t2.refs['style.color'] === t0.refs['style.color'], `one undo step brings back the colour and the link (${t2.style.color}, ${t2.refs['style.color']})`)
+  await p.keyboard.press('ControlOrMeta+Shift+z'); await p.waitForTimeout(400)
+  const t3 = await table(p)
+  ok(t3.style.color === t1.style.color && !t3.refs['style.color'], `and one redo step takes both away again (${t3.style.color}, ref: ${t3.refs['style.color'] ?? 'none'})`)
+  await p.keyboard.press('ControlOrMeta+z'); await p.waitForTimeout(400)
+  ok(await selectTitle(), 'control: the title selected again')
+  await p.keyboard.press('ControlOrMeta+z'); await p.waitForTimeout(400) // the title's link back too
+  ok(!!(await titleRef()) && await selectTitle(), `control: undo relinked the title (${await titleRef()})`)
+  await inPopover(titleSwatch(), retype)
+  ok(!(await titleRef()), 'control: on the title, typing the colour already shown then Enter drops the link')
+  await selectTable(p)
+  const h0 = await table(p)
+  await inPopover(rowOf(p, 'Header fill').locator('input[type=color]'), retype)
+  const h1 = await table(p)
+  ok(h1.style.headerBg.toLowerCase() === h0.style.headerBg.toLowerCase(), `the table's Header fill: the same colour typed again (${h1.style.headerBg})`)
+  ok(!h1.refs['style.headerBg'], `and, as on the title, the link is dropped — the colour is pinned (ref: ${h1.refs['style.headerBg'] ?? 'none'})`)
+  p = await saveAndReopen(p)
+  await setSlot(p, 'tx1', '#3b0a45')
+  const h2 = await table(p)
+  ok(h2.style.headerBg.toLowerCase() === h0.style.headerBg.toLowerCase(), `after save, reopen and a theme change the pinned header fill stays (${h2.style.headerBg})`)
+  await p.close()
+
+  console.log('\nthe % field alone\n')
   p = await open(SHELL)
   await selectTable(p)
   await typeInto(p, rowOf(p, 'Grid lines').locator('.ed-color-alpha input'), '40')
