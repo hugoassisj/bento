@@ -74,6 +74,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | FH-06 | fh-06-drop-image-on-canvas | main | ready? | |
 | FH-10 | fh-10-toasts-announced | main | ready | |
 | FU-28a | fu-28a-skill-accuracy-pass | AI-01 | rework | round 2 FAILED 2026-12-03 with five blocking findings ([`reviews/FU-28a-round-2.md`](reviews/FU-28a-round-2.md)); merge FU-34 in for the full zip; then round 3 (final) |
+| FU-42 | fu-42-table-colour-stays | main | review | shipped 1.3.0 bug fixed 2026-12-03 (tip `7b457598`): rig 46/46, 30/46 on main; +68 B; issue file `7-data/FU-42-…`. Review owed. Upstream candidate. Conflicts with FU-38's copy of the same fix: this version wins (keeps a binding on an opacity-only change) |
 | FU-34 | fu-34-skill-zip-whole-folder | main | ready | |
 | FU-35 | fu-35-tidy-up-fits-and-settles | DS-10 | review | round 1 owed |
 | FU-36 | fu-36-load-report-advice-true | AI-12 | review | round 1 owed |
