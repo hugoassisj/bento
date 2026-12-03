@@ -19,7 +19,7 @@ import { maybeShowReturnGate } from './editor/returngate'
 import { buildSlidePreview } from './preview'
 import { APP_VERSION, checkForUpdates, buildUpdatedFile, applyUpdate, sandboxed } from './update'
 import { i18nApi, t, applyDirection } from './i18n'
-import { parseDoc, parseDocReport, type BentoDoc, type DocParse, type TextElement } from './model'
+import { parseDocReport, type BentoDoc, type DocParse, type TextElement } from './model'
 import { compactDoc, compactJson } from './compact'
 import { agentCopy } from './envelope'
 import { parseDocInputReport, fitAutoHeights, restack, type LoadReport } from './compactload'
@@ -103,10 +103,11 @@ if (envelope) {
 } else open(document.getElementById('bento-doc')?.textContent ?? '')
 
 /**
- * Open the file's document, given the text its block holds. THE ONLY path
- * to the starter is an empty block: the bare shell. Anything else that does
- * not load is somebody's work, and the app refuses to open it (the load
- * contract; draw, form, mail and talk hold to the same one).
+ * Open the file's document, given the text its block holds (or the decrypted
+ * text of an encrypted one). THE ONLY path to the starter is an empty block:
+ * the bare shell. Anything else that does not load is somebody's work, and
+ * the app refuses to open it (the load contract; draw, form, mail and talk
+ * hold to the same one).
  */
 function open(text: string) {
   const parsed = parseDocReport(text.trim()) // readEmbeddedDoc trims too
@@ -264,15 +265,12 @@ async function passwordGate() {
       input.select()
       return
     }
-    const doc = parseDoc(json)
-    if (!doc) {
-      err.textContent = t('Wrong password — try again')
-      return
-    }
-    reportGuard(guardOpenedDoc(doc)) // the password proves who can read it, not what it holds
+    // The password was right. What it opened is the file's document, read
+    // as a plain one is: a block that does not load gets the same card, not
+    // "wrong password" (the password proves who can read it, not what it holds)
     setEncryptionPassword(pass) // saves + updates keep writing encrypted
     gate.remove()
-    bootWith(doc)
+    open(json)
   }
   button.addEventListener('click', () => void tryUnlock())
   input.addEventListener('keydown', (e) => {

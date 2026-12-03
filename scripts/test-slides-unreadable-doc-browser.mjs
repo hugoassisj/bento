@@ -36,10 +36,14 @@
 //   5. Copy puts the exact block text on the clipboard, Download saves exactly
 //      that text, and the file on disk is unchanged;
 //   6. the compact case offers Open it, which loads the one-slide deck;
-//   7. an empty block (and one holding only whitespace) still boots the
+//   7. an encrypted file whose decrypted document does not load gets the same
+//      card after the right password, not "Wrong password"; a wrong password
+//      still says so; an encrypted valid deck opens;
+//   8. an empty block (and one holding only whitespace) still boots the
 //      starter with no card, and a valid document boots as before.
 // Mutation: boot `parsed || starterDoc()` again in main.ts and 1–6 go red.
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
+import { webcrypto } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -79,6 +83,22 @@ function fileWith(name, json) {
   const path = join(dir, `${name}.bento.html`)
   writeFileSync(path, shell.replace(EMPTY, `id="bento-doc">${json.replace(/</g, '\\u003c')}</script>`))
   return path
+}
+
+// A password envelope as kernel/src/save.ts encryptBody writes one (PBKDF2,
+// AES-GCM); decryptEnvelope derives with the envelope's own `it`, so a low
+// count keeps the rig quick without a different code path.
+const PASS = 'correct horse 42'
+async function envelope(json) {
+  const { subtle } = webcrypto
+  const salt = webcrypto.getRandomValues(new Uint8Array(16))
+  const iv = webcrypto.getRandomValues(new Uint8Array(12))
+  const it = 1000
+  const material = await subtle.importKey('raw', new TextEncoder().encode(PASS), 'PBKDF2', false, ['deriveKey'])
+  const key = await subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: it }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt'])
+  const ct = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(json)))
+  const b64 = (b) => Buffer.from(b).toString('base64')
+  return JSON.stringify({ format: 'bento/enc', v: 1, it, salt: b64(salt), iv: b64(iv), data: b64(ct) })
 }
 
 // Every way a document leaves the page, counted: a save picker (its options
@@ -194,14 +214,15 @@ async function useTheCard(p) {
   return { clip, downloaded, name }
 }
 
-/** The card's checks. */
+/** The card's checks, shared by a plain file and an unlocked encrypted one. */
 async function checkCard(p, path, before, json, expect) {
   let s = await state(p)
   ok(s.cards === 1 && !s.editor, `the card, not the editor (${s.cards} card(s); ${s.editor ? `editor mounted on "${s.title}", ${s.slides} slides` : 'no editor'})`)
   ok(s.refused && s.unreadable && !s.hasDoc && s.reason?.ok === false && s.reason?.err === expect.err && (expect.detail === undefined || s.reason?.detail === expect.detail),
     `window.bento is the refused stub with err "${expect.err}" (refused: ${s.refused}, unreadable: ${s.unreadable}, reason: ${JSON.stringify(s.reason)})`)
   ok(s.compact === !!expect.compact, `the stub says whether Open it can expand it (compact: ${s.compact})`)
-  ok(s.loader && !s.failCard && !s.splash, `the loader counted it mounted (path ${s.loader}; failure card: ${s.failCard}; splash left: ${s.splash})`)
+  // (behind a password the loader decided at the gate, on the locked stub)
+  ok((s.loader || expect.unlocked) && !s.failCard && !s.splash, `the loader counted it mounted (path ${s.loader}; failure card: ${s.failCard}; splash left: ${s.splash})`)
   ok(s.text.startsWith(HEADING) && expect.reason.test(s.text), `the card names the reason (${JSON.stringify(s.text.split('\n').filter(Boolean).slice(0, 2).join(' / ').slice(0, 160))})`)
   ok(expect.compact ? /Nothing has been changed\./.test(s.text) : /Nothing has been changed\. Close this tab rather than saving over it\./.test(s.text),
     'the card says nothing has been changed' + (expect.compact ? '' : ', and to close the tab rather than save over it'))
@@ -257,6 +278,41 @@ try {
       const s = await state(p)
       ok(up && s.title === 'My real deck' && s.slides === 1 && s.cards === 0, `Open it loads the deck ("${s.title}", ${s.slides} slide(s), ${s.cards} card(s))`)
     }
+    ok(errors.length === 0, `no page error${errors.length ? ' — ' + errors[0].slice(0, 120) : ''}`)
+    await ctx.close()
+  }
+
+  // An encrypted file: the password opens the envelope; what is inside is the
+  // file's document, read as a plain one is.
+  const unlock = async (p, pass) => {
+    await p.locator('.ed-pwcard input').fill(pass)
+    await p.locator('.ed-pwcard button').click()
+    await p.waitForTimeout(1200)
+  }
+  {
+    console.log('\nan encrypted file whose document does not load\n')
+    const path = fileWith('encrypted-trailing', await envelope(TRAILING))
+    const before = readFileSync(path, 'utf8')
+    const { ctx, p, errors } = await open(path)
+    let s = await state(p)
+    ok(s.gates === 1 && s.cards === 0 && s.loader && !s.failCard, `the password gate first, counted mounted (${s.gates} gate(s), ${s.cards} card(s), loader path ${s.loader})`)
+    await unlock(p, 'not the password')
+    s = await state(p)
+    ok(/Wrong password/.test(s.pwerr) && s.gates === 1 && s.cards === 0, `a wrong password still says so (${JSON.stringify(s.pwerr)})`)
+    await unlock(p, PASS)
+    s = await state(p)
+    ok(s.gates === 0 && !/Wrong password/.test(s.pwerr), `the right password is not called wrong (${s.gates} gate(s) left, ${JSON.stringify(s.pwerr)})`)
+    await checkCard(p, path, before, TRAILING, { reason: /not valid JSON \(line 1, column 97\)/, err: 'json', line: 1, column: 97, unlocked: true })
+    ok(errors.length === 0, `no page error${errors.length ? ' — ' + errors[0].slice(0, 120) : ''}`)
+    await ctx.close()
+  }
+  {
+    console.log('\nan encrypted valid deck\n')
+    const { ctx, p, errors } = await open(fileWith('encrypted-valid', await envelope(VALID)))
+    await unlock(p, PASS)
+    const up = await booted(p)
+    const s = await state(p)
+    ok(up && s.cards === 0 && s.title === 'My real deck' && s.slides === 1, `it opens ("${s.title}", ${s.slides} slide(s), ${s.cards} card(s))`)
     ok(errors.length === 0, `no page error${errors.length ? ' — ' + errors[0].slice(0, 120) : ''}`)
     await ctx.close()
   }
