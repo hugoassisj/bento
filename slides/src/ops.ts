@@ -137,12 +137,12 @@ type RefValue = { literal: unknown; ref: string } | { err: string } | null
 
 /** `"$name"` or a palette slot on a key that takes it; null = a plain literal. */
 function refValue(doc: BentoDoc, key: string, v: unknown, slideLevel: boolean): RefValue {
-  if (!str(v)) return null
-  const keys = slideLevel ? SLIDE_TOKEN_KEYS : TOKEN_KEYS
+  // only a key that can be bound reads a name: "$9 a month" in a text, a
+  // note or an alt is words
+  if (!str(v) || !(slideLevel ? SLIDE_TOKEN_KEYS : TOKEN_KEYS).has(key)) return null
   if (v.trim().startsWith('$')) {
     const name = tokenName(v.trim())
     if (!name) return { err: `${key}: ${JSON.stringify(v)} is not a token name` }
-    if (!keys.has(key)) return { err: `${key} cannot be bound to a token` }
     const tok = doc.theme.tokens?.set?.[name]
     const val = tok && Object.hasOwn(doc.theme.tokens!.set, name) ? tokenValue(doc, name) : undefined
     if (val === undefined) return { err: `${key}: no token named $${name}` }
@@ -150,7 +150,7 @@ function refValue(doc: BentoDoc, key: string, v: unknown, slideLevel: boolean): 
     if (!(TOKEN_FITS[type] ?? []).includes(key)) return { err: `${key}: $${name} is a ${type} token` }
     return { literal: clone(val), ref: `$${name}` }
   }
-  if (!COLOR_KEYS.has(key) || !keys.has(key)) return null
+  if (!COLOR_KEYS.has(key)) return null
   const ref = parseThemeRef(v)
   if (!ref) return null
   if (ref.ownAlpha) return { err: `${key}: write the slot without " /a"` }

@@ -393,6 +393,29 @@ console.log('\npatch: stale edits, stats')
   ok(st.slides === 19 && st.shown === 15 && st.tokens === 18 && st.components === 3 && st.bound > 0 && st.literal > 0 && st.outlineBytes < st.bytes / 5, `stats(): ${st.slides} slides, ${st.shown} shown, ${st.bound} bound / ${st.literal} literal, outline ${st.outlineBytes} B of ${st.bytes} B`)
 }
 
+console.log('\npatch: words that start with $ are words (only a bindable key reads $name)')
+{
+  const d = starterDoc()
+  const r = run(d, [
+    { op: 'insert', slide: 2, type: 'text', id: 'price', md: '$9 a month', x: 96, y: 500, w: 300 },
+    { op: 'insert', slide: 2, type: 'code', id: 'sh', text: '$ npm install', x: 96, y: 560, w: 300, h: 60 },
+    { op: 'insert', slide: 2, type: 'image', id: 'bill', src: 'asset:grain', alt: '$5 bill', x: 0, y: 0, w: 10, h: 10 },
+    { op: 'set', id: '2/sd-title', html: '$$E = mc^2$$' },
+    { op: 'edits', id: '1/sd-title', text: '$ npm install' },
+    { op: 'slide', slide: 1, name: '$9 plan', notes: '$ npm i' },
+    { op: 'add', after: 1, id: 'cash', layout: 'title', title: '$1M ARR', name: '$x', notes: '$ notes', elements: [{ type: 'text', id: 'five', md: '$5', x: 0, y: 0, w: 100 }] },
+  ])
+  const R = rep(r)
+  ok(R.committed && R.skipped.length === 0, `seven ops whose text starts with $ all apply (refused: ${R.skipped.map((x) => x.reason).join(' | ') || 'none'})`)
+  const el = (n: number, id: string) => (r.next?.slides.find((s) => s.id === d.slides[n].id)?.elements.find((e) => e.id === id) ?? {}) as Obj
+  ok(el(1, 'price').html === '$9 a month' && el(1, 'sh').content === '$ npm install' && el(1, 'bill').alt === '$5 bill', 'insert keeps "$9 a month", "$ npm install" and an alt of "$5 bill" as written')
+  ok(el(1, 'sd-title').html === '$$E = mc^2$$' && r.next?.slides[0].name === '$9 plan' && r.next?.slides[0].notes === '$ npm i', 'set html, a slide name and notes keep their $')
+  const cash = r.next?.slides.find((s) => s.id === 'cash')
+  ok(cash?.name === '$x' && cash?.notes === '$ notes' && (cash?.elements.find((e) => e.id === 'five') as Obj)?.html === '$5' && cash?.elements.some((e: Obj) => e.html === '$1M ARR'), 'add keeps a $ in its name, notes, role texts and elements')
+  const b = rep(run(d, [{ op: 'set', id: '2/sd-title', color: '$9' }, { op: 'set', id: '2/sd-title', color: '$nope' }, { op: 'insert', slide: 2, type: 'shape', shape: 'rect', x: 0, y: 0, w: 1, h: 1, fill: '$ npm' }]))
+  ok(b.skipped.length === 3 && /color: "\$9" is not a token name/.test(b.skipped[0].reason) && /no token named \$nope/.test(b.skipped[1].reason) && /fill: "\$ npm" is not a token name/.test(b.skipped[2].reason), 'on a key that can be bound, a $ that names no token is still refused by name')
+}
+
 console.log('\nwhat it costs an agent (bytes / 4 ≈ tokens)')
 {
   const d = starterDoc()
