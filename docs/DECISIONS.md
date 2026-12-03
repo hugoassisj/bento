@@ -18352,3 +18352,23 @@ Guarded by `scripts/test-slides-compact.ts`,
 `scripts/test-slides-agent-decks.ts` (which also loads every compact example
 in `AGENTS.md` as written) and
 `scripts/test-slides-compact-design-system-browser.mjs`.
+
+## 2026-12-03 — slides: compact layout placement, the name decides the slot and nothing is dropped
+
+In `slides/src/compact.ts` (`layOut`).
+
+- **The role's name picks the slot, never the position.** Each slot's first
+  element is given the slot's id before `applyLayout`, so `right` written
+  before `left` stays right, and an element the layout cannot take keeps its
+  own (default) frame with a `layout: ` note. Every element that carried
+  content comes out exactly once.
+- **Each `body` element fills the next body slot no other role claimed**:
+  on Two columns two `body` elements are the two columns; `left`/`right`
+  claim theirs first. More bodies than body slots stack into the LAST body
+  slot, in the order written, so the reading order holds.
+- **A role the layout lacks stacks after the FIRST body slot's content**,
+  when that slot can hold the element; an image or chart that it cannot hold
+  keeps its own frame with one note that says so.
+
+Guarded by `scripts/test-slides-compact-layouts.ts` (property tests over
+every built-in layout) and `scripts/test-slides-compact-layout-roles-browser.mjs`.
