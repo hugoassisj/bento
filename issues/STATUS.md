@@ -33,8 +33,8 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | AI-06 | ai-06-window-bento-render | AI-05 | ready | |
 | AI-07 | ai-07-outline-patch-stats | main | carried | round 3 (final) FAILED 2026-12-03 on one class: a move or resize of an element an auto-layout frame lays out replies ok but is not kept ([`reviews/AI-07-round-3.md`](reviews/AI-07-round-3.md)). All 7 criteria met; 900-patch fuzz otherwise clean. Carried by FU-48. +16,496 B |
 | AI-08 | ai-08-compact-design-system | main | ready | with FU-38 (passed 2026-12-03); propose as one branch |
-| AI-09 | ai-09-layout-role-never-drops | AI-08 | review | round 2 findings fixed 2026-12-03 (tip `5b306f98`): id matches before role fallback (also fixes FU-67); named roles keep their slots. Property test over 750 orders per layout. Round 3 (final) owed with AI-09b |
-| AI-09b | ai-09b-four-new-layouts | AI-09 | review | round 2 findings fixed 2026-12-03 (tip `9d8a8c67`): Big number prompt is "Number" and fits in wide faces; the double-click shortcut only in the layout's own frames. Browser rig 51/51. Round 3 (final) owed |
+| AI-09 | ai-09-layout-role-never-drops | AI-08 | carried | round 3 (final) FAILED 2026-12-03 ([`reviews/AI-09-AI-09b-round-3.md`](reviews/AI-09-AI-09b-round-3.md)): roles named after `Object.prototype` members silently lose text; kept elements can share an id with a slot (Delete removes both). Everything else passed, incl. 20,000-case property test and FU-67 fixed. Carried by FU-70. +480 B |
+| AI-09b | ai-09b-four-new-layouts | AI-09 | carried | round 3 (final) FAILED with AI-09 (inherits both findings; its own additions passed: 78 applies/undos/redos exact, new layouts clean, 1.3.0 opens them). Carried by FU-70. +1,637 B |
 | AI-10 | ai-10-frames-fit-text-stretch-hug | main | ready | |
 | AI-11 | ai-11-loaddoc-findings-after-layout | main | ready | |
 | AI-12 | ai-12-binding-losses-stale-token | AI-11 | carried | by FU-36 |
@@ -82,6 +82,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | FU-35 | fu-35-tidy-up-fits-and-settles | DS-10 | review | round 1 owed |
 | FU-36 | fu-36-load-report-advice-true | AI-12 | review | round 1 owed |
 | FU-38 | fu-38-compact-bindings-safe | AI-08 | ready | round 2 PASSED 2026-12-03 (AI-08 + FU-38 together, tip `2e3f551f`): [`reviews/FU-38-round-2.md`](reviews/FU-38-round-2.md). Seven small notes to settle before upstream; the table-colour fix must move to FU-42. Unblocks AI-09 and AI-09b (merge this tip into them). +4,743 B |
+| FU-70 | fu-70-compact-roles-own-keys-unique-ids | AI-09b | implementing | carries AI-09 + AI-09b: own-key role lookups, unique ids in the output, two wording slips ([issue](2-ai-authoring/FU-70-compact-roles-own-keys-unique-ids.md)) |
 | FU-39 | fu-39-replace-json-nothing-unseen | AI-14 | carried | round 3 (final) FAILED 2026-12-03 on three new findings (Ctrl+V reaches the deck behind kernel dialogs; gender agreement in pt/es/it; long titles cut without ellipsis); truth test 43/43 exact ([`reviews/FU-39-round-3.md`](reviews/FU-39-round-3.md)). Carried by FU-57 |
 
 ## Verification on the new base (2026-12-02)
@@ -92,7 +93,7 @@ Every branch's added or changed rigs and upstream's quick check were run on the 
 
 The owner's instruction on 2026-12-03: continue the original plan, solve every planned issue ruthlessly, **no bugs allowed** (any reproducible defect in a branch's own code fails its review). Rule-skipped issues (format change, needs upstream, kernel, proposal, parked) stay skipped unless named. Batches of about five agents; this list is the order.
 
-1. **In flight:** final reviews of AI-07 + FU-48 and FU-39; FU-28a fix (then final review); AI-09 + AI-09b fix; FU-42 round 2 review.
+1. **In flight:** FU-48 final review (carries AI-07); FU-57 round 2; FH-02 + FH-03 round 2; FU-63 fix (carries FU-28a); FU-70 implementation (carries AI-09 + AI-09b).
 2. Reviews owed: MP-13 round 3, FU-35 round 1 (with DS-10), FU-36 round 1 (with AI-12). Confirmation reviews for the wave-1 "ready?" branches, grouped: FH-01 + FH-02 + FH-03; MP-03 + MP-07 + DS-08 + DS-09; DT-02 + MP-06 + FH-06.
 3. Reworks whose findings were lost (audit, fix, then review): F-01, DS-01, DS-11, MP-12, DT-03, DT-10.
 4. Revive dependents once parents pass: F-02, DS-02 (F-01); SC-04 (SC-01); DT-07 (DT-03); AI-15, AI-16, AI-18 (AI-07, FU-39, FU-36); AI-17 (AI-01, AI-04).
