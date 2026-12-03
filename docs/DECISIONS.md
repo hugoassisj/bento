@@ -18312,12 +18312,12 @@ changing an existing deck; `loadDoc` stays for whole documents.
   delete, slide, add, remove, move), the vocabulary its extension already
   teaches, not a second one modelled on another product; the object form it
   writes is accepted beside an ordered list.
-- **All or nothing by default**, as Google Slides' batchUpdate: every op is
-  checked through the element and slide gate on a copy, replies are
-  index-aligned, one refusal commits nothing (`partial: true` opts out).
+- **All or nothing by default**, the batch-update contract: every op is
+  checked through the element and slide gate on a copy, every op is answered
+  by its index, one refusal commits nothing (`partial: true` opts out).
 - **A computed content hash** (`base`) guards stale edits; no format key.
-- **Commit, not replaceDoc**: only touched slides are new objects, so a live
-  session's diff carries only them and the derive memory survives.
+- **Commit, not replaceDoc**: only touched slides are new objects, so a shared
+  deck's diff carries only them and the derive memory survives.
 - **A bound value is never silently replaced by a literal** (`detach: true`
   says so); slot and token names write literal and binding together.
 - **The outline prints a text as the markdown `edits` takes**, and only when
@@ -18328,3 +18328,38 @@ changing an existing deck; `loadDoc` stays for whole documents.
 - The format-side modules live in `slides/src/ops.ts` and `outline.ts` for the
   Assistant (AS-01), the CLI and a tool server to import; the browser half is
   `patchstore.ts`. Rigs: `test-slides-ops.ts`, `test-slides-patch-api-browser.mjs`.
+
+## 2026-12-03 — slides: a patch reply says exactly what the deck holds
+
+The rule for `window.bento.patch()` and anything built on `ops.ts`: the reply
+describes the committed document, and nothing is cut, coerced or unbound
+behind an ok. What follows from it:
+- **`ok` means taken.** Every op passed (with `partial`, at least one did).
+  `ok: false` always means nothing changed: `err: 'refused'` when an op was
+  refused, beside `bad-patch`, `stale`, `readonly`, `failed`. A dry run that
+  would apply is `ok` with `dryRun` and `committed: false`.
+- **`applied` and `skipped`**, the issue's names: every op is in one of them
+  with its index `i`. A refused patch lists nothing as applied.
+- **Refuse, do not cut.** A text over 20,000 characters, 45 elements in an
+  add, chart data that are not numbers, a pie given the wrong count: refused
+  whole with the numbers. The gate's result is compared with what the op
+  wrote, so a value it would hold differently is refused by its path.
+- **`$name` is a name only on a key that can be bound**; elsewhere it is text.
+- **Own opacity round-trips.** The outline prints a binding as stored,
+  ` /a` included; a patch takes ` /a` to mean "keep the field's opacity".
+  Without it the colour is the slot's own, and a note says an opacity went.
+- **Bindings inside an object** are written by key (`{layout: {gap:
+  "$space.gap"}}`) or by dotted key; a literal beside a bound key never
+  touches that binding.
+- **`slide {layout}` needs `detach: true` to drop a binding**, and then says
+  which it dropped, what it removed and where each text went. It stays the
+  editor's "Apply layout"; it does not try to keep the slide's style.
+- **A component copy's `texts` are declared overrides** (`component.over`),
+  and every copy on a slide a patch laid out remembers its offset as laid
+  out, so the derive pass keeps what the op placed. The reply's outline is
+  printed from the deck after that pass.
+- **A reply is bounded**: over 500 ops is `bad-patch` in one line; refused
+  ops, notes and loads list 40 and count the rest; a reason is 600
+  characters at most.
+Left to their own issues: on-system defaults for `add` and `insert` (AI-08,
+F-01), a note on editing a component main (AI-16), command-line verbs.

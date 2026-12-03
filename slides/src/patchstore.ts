@@ -12,7 +12,7 @@
 // object, untouched. So the commit is an edit like any other: the editor
 // keeps its slide and selection, the derive pass keeps its memory (a token
 // edited elsewhere still reads as moved, a hand edit as a hand edit), and a
-// live session's diff carries only what changed, so a collaborator's edits
+// shared deck's diff carries only what changed, so a collaborator's edits
 // to other slides, made while the agent was thinking, survive. One undo
 // restores the document as it was, byte for byte (store.ts checkpoint).
 

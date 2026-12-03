@@ -303,10 +303,11 @@ window.bento.stats()                      // counts, bytes, largest assets, boun
 The outline's header names the deck's palette slots, tokens, fonts,
 components and layouts, the bindings most elements carry, and a `hash`.
 Each line is one element: its address, role, words, and what an edit must
-respect — `(frame row gap 16)`, `(copy of "Button")`, `(step 2)`,
+respect — `frame (row gap 16)`, `copy of "Button"`, `(step 2)`,
 `(→ slide-id)`, and the bindings that differ from the usual ones,
-`{color=accent1}`; a chart that follows a table says `(← table <id>)` (edit
-the table's cells, not the chart). Decoration (textures, plain shapes) is
+`{color=accent1}`, exactly as stored: `{color=tx2 +4% /a}` is a slot whose
+field keeps an opacity of its own (see below); a chart that follows a table
+says `(← table <id>)` (edit the table's cells, not the chart). Decoration (textures, plain shapes) is
 counted per slide, not listed. A table reads row by row, `r2: "Q1" | "1,204"`.
 
 **Texts are printed the way you write them back.** A text is the markdown
@@ -321,7 +322,8 @@ refused (it would lose the rest); read `outline({ slide: n })`, which carries
 everything whole. Sharing keys, embedded documents and asset bytes never
 appear; in the slide view a picture's `src` reads `@@elided image/png 34 KB@@`
 (writing that placeholder back is refused), and a field bound to a slot or
-token shows only its binding in `themeRefs`, not the literal it resolves to.
+token shows only its binding in `themeRefs`, not the literal it resolves to
+(a field marked ` /a` shows both: the literal is where its opacity lives).
 
 **Addresses and numbering.** An element is `<slide>/<element id>`. The slide is
 its position in `doc.slides`, counting from 1, **interactive states and
@@ -334,16 +336,24 @@ slide's states with it, `add` after a slide lands after its last state, and
 moving a state away from its parent is refused (move the parent).
 
 ```js
+const { hash } = window.bento.stats()      // or the hash in the outline's first line
 const r = window.bento.patch([
   { op: 'edits', id: '3/sd-title', text: 'Software you never install.' },
   { op: 'notes', slide: 3, text: 'Pause here.' },
   { op: 'add', after: 3, from: 3, id: 'pricing', title: 'Pricing' },   // duplicate slide 3, retitled
   { op: 'insert', slide: 'pricing', type: 'text', id: 'price', md: '**€9** a month',
     x: 96, y: 520, w: 600, color: 'tx1', fontFamily: '$font.body' },
-], { base: hash })                         // the hash from outline()/stats()/the last patch
-// r → { ok: true, committed: true, replies: [{ op: 'edit 3/sd-title', ok: true }, …,
-//       { op: 'add pricing after 3', ok: true, ids: ['pricing'] }, …],
+], { base: hash })
+// r → { ok: true, committed: true,
+//       applied: [{ i: 0, op: 'edit 3/sd-title' }, { i: 1, op: 'notes 3' },
+//                 { i: 2, op: 'add pricing after 3', ids: ['pricing'] },
+//                 { i: 3, op: 'insert pricing/price', ids: ['pricing/price'] }],
 //       skipped: [], findings: [ …only what this patch introduced ], fixed: 0, slides: 20, hash }
+
+window.bento.patch([{ op: 'edits', id: '3/nope', text: 'x' }])
+// → { ok: false, err: 'refused', detail: 'nothing was changed: 1 of 1 ops were refused (see skipped). …',
+//     committed: false, applied: [],
+//     skipped: [{ i: 0, op: 'edit 3/nope', reason: 'no element "nope" on slide 3 (with words there: …)' }], … }
 ```
 
 A patch is a list of ops run in order (later ops may name what earlier ones
@@ -357,11 +367,11 @@ runs content verbs first, then `add`, `remove`, `move`). The verbs:
 | `cells` | `{id, row, col, text}` or `{…, html}` | one table cell, from 1 |
 | `chart` | `{id, series: [{name, data}], categories?}` | a chart's numbers (not one linked to a table: edit the table) |
 | `style` | `{id, size?, weight?, align?}` | `bigger`/`smaller`, `bold`/`normal`, `left`/`center`/`right` |
-| `set` | `{id, …fields, detach?, at?}` | merge fields onto an element; objects merge one level, `null` deletes; `parentId` moves it into a frame, `at` reorders it there |
+| `set` | `{id, …fields, detach?, at?}` | merge fields onto an element; objects merge one level, key by key; `null` deletes; a dotted key (`"layout.gap"`) binds a value inside an object; `parentId` moves it into a frame, `at` reorders it there |
 | `insert` | `{slide, type, …fields, id?, parentId?}` | a new element in compact form (defaults filled; text without `h` is measured) |
-| `insert` | `{slide, use: "<component>", x?, y?, texts?}` | a copy of a component; `texts` keys are the main's text ids |
+| `insert` | `{slide, use: "<component>", x?, y?, texts?, parentId?, at?}` | a copy of a component; `texts` keys are the main's text ids, and the copy keeps those words as its own |
 | `delete` | `{id}` or `"n/id"` | an element and everything inside it |
-| `slide` | `{slide, background?, transition?, hidden?, unnumbered?, name?, notes?, layout?}` | slide fields; `layout` re-arranges the slide onto a layout |
+| `slide` | `{slide, background?, transition?, hidden?, unnumbered?, name?, notes?, layout?, detach?}` | slide fields; `layout` re-arranges and restyles the slide onto a layout (the editor's "Apply layout") |
 | `add` | `{after, from?, layout?, id?, title?, subtitle?, body?, left?, right?, kicker?, quote?, attribution?, card1–3?, notes?, elements?}` | a new slide: a duplicate of `from` (ids kept, so it morphs with it) or a layout filled by role |
 | `remove` | `{slide}` or a number | a slide, with its states |
 | `move` | `{slide, to}` | put slide N, with its states, where slide M is |
@@ -369,20 +379,57 @@ runs content verbs first, then `add`, `remove`, `move`). The verbs:
 **Use the deck's design system.** A colour may be a palette slot (`"accent1"`,
 `"accent2 -20%"`) and any paint or type value a token (`"$color.card"`,
 `"$font.body"`, `"$radius.md"`): the literal and the binding are written
-together, so the value follows the deck from then on. A field that is already
-bound is never silently overwritten with a literal; the op is refused and
-says so. Name a slot or token to rebind, or add `"detach": true` when the user
-asked for a one-off colour. Prefer `add … from` (a slide of this deck) over a
-built-in layout, and `insert … use` over drawing a look-alike.
+together, so the value follows the deck from then on. Only a field that can
+be bound reads a name this way: `"$9 a month"` in a text, a note or an alt is
+words. A field that is already bound is never silently overwritten with a
+literal; the op is refused and says so. Name a slot or token to rebind, or
+add `"detach": true` when the user asked for a one-off colour. Prefer
+`add … from` (a slide of this deck) over a built-in layout, and
+`insert … use` over drawing a look-alike.
+
+```js
+window.bento.patch([
+  { op: 'set', id: '17/sd-cards', layout: { pad: [8, 8, 8, 8] } },   // the frame's bound gap is not touched
+  { op: 'set', id: '17/sd-cards', 'layout.gap': '$space.gap' },      // rebind the gap, by its path
+  { op: 'insert', slide: 17, use: 'Feature card', parentId: '17/sd-cards',
+    texts: { 'sd-card-head': 'Fourth' } },                           // a fourth card, last in the row
+])
+```
+
+A binding inside an object is written through the object
+(`{ layout: { gap: '$space.gap' } }`) or by a dotted key at any depth
+(`'fillGradient.stops.0.color': 'accent2 /a'`); a literal written beside a
+bound key leaves that binding alone. **` /a` after a slot or a colour token
+keeps the opacity the field has.** The outline prints it where a field is
+see-through (`{color=tx2 +4% /a}`), and written back as printed nothing
+changes. Without it the colour becomes the slot's own, opaque, and `notes`
+says an opacity went. `slide {layout}` restyles a slide to the layout: when
+that would drop bindings (a bound background, a title's font token) it is
+refused and names them; with `"detach": true` it applies, and `notes` lists
+what it dropped, what it removed and the new address of each text it moved.
 
 **All or nothing, one undo step.** Every op is checked, through the same gate
-pasted JSON meets, before anything changes. If any op is refused, nothing is
-committed, every op still gets its reply (index-aligned, with the address it
-resolved to or the reason and what to do instead), `skipped` lists the
-refused ones by index, and `hint` says what to do. Fix and send the whole
-patch again, or pass `{ partial: true }` to apply the rest; a refused op
-leaves nothing behind, not even the fields it wrote before it was refused. A
-field a verb does not take is refused with the list of the ones it does. A committed patch
+pasted JSON meets, before anything changes. `ok: true` means the patch was
+taken, and every op is in `applied` (`{ i, op, ids?, unchanged? }`: its index
+in the patch, the address it resolved to, the addresses it created). If any
+op is refused, nothing is committed: `ok: false`, `err: 'refused'`, `applied`
+is empty, `skipped` lists each refused op (`{ i, op, reason }`, the reason
+saying what to do instead) and `detail` sums it up. Fix and send the whole
+patch again, or pass `{ partial: true }` to apply the rest (`ok` is then true
+when at least one op passed, and the ops are split between `applied` and
+`skipped`); a refused op leaves nothing behind, not even the fields it wrote
+before it was refused. A field a verb does not take is refused with the list
+of the ones it does.
+
+**The reply says what the deck holds.** Nothing is cut or coerced behind an
+ok: a text, code block or note over 20,000 characters, more than 40 elements
+in one `add` (or 40 inserts, 20 adds, 200 sets), chart data that are not
+numbers, and a value the format would hold differently (`x: "12"` for `12`)
+are refused with the reason. What a patch does beyond its ops as written is
+in `notes`: markup the sanitizer removed, bindings a layout dropped, an
+opacity lost. `loads` names the remote addresses it introduced (a picture the
+deck will fetch, a link). A patch carries 500 ops at most; over that it is
+refused in one line (`bad-patch`), so send it in parts. A committed patch
 is one undo step; ⌘Z restores the deck byte for byte. It is applied to the
 live deck as an edit, so the editor keeps its slide and a collaborator's
 changes to other slides survive — which is why it is the right tool even for
@@ -393,13 +440,16 @@ as `stale` ("read outline() again"), and the same patch retried with its base
 after it applied is answered `alreadyApplied` (the page remembers only its
 last patch, in memory). Pass the hash a report returns as the next patch's
 `base` to chain edits without reading the outline again. `dryRun: true`: the same report,
-nothing changed (no undo step). `outline: true`: the touched slides' outline
-after the change. An op that is already true replies `unchanged`; adding an
+nothing changed (no undo step; `ok: true`, `dryRun: true`, `committed:
+false`). `outline: true`: the outline of every slide that reads differently
+after the change, as the deck stands once copies have followed their mains
+and frames are laid out. An op that is already true replies `unchanged`; adding an
 id that exists is refused by name, so a retry never duplicates.
 
-**Errors.** `{ ok: false, err, detail }`: `bad-patch` (not a list or an object
-of verbs), `stale`, `readonly` (a read-only copy; a dry run still answers), or
-`failed`. `patch()` never throws, and never changes `docId`, `collab`,
+**Errors.** `ok: false` always means nothing changed, with `err` and
+`detail`: `refused` (an op was refused; see `skipped`), `bad-patch` (not a
+list or an object of verbs, or over 500 ops), `stale`, `readonly` (a
+read-only copy; a dry run still answers), or `failed`. `patch()` never throws, and never changes `docId`, `collab`,
 `readonly`, the theme, the tokens, the layouts, the assets or the fonts:
 fields like those are refused by name.
 
