@@ -4,6 +4,9 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Document replaced: {dropped} fields dropped, {warnings} warnings — ⌘Z undoes": "文件已取代：捨棄 {dropped} 個欄位，{warnings} 則警告 — ⌘Z 可還原",
+  "Warning": "警告",
+  "Error": "錯誤",
   "pictures or other assets still in use: {n}": "仍在使用的圖片或其他素材：{n}",
   "fonts still in use: {n}": "仍在使用的字型：{n}",
   "Slides moved to another place ({n}): {ids}": "移到其他位置的投影片（{n}）：{ids}",
@@ -793,7 +796,6 @@ export const zhHant: Catalog = {
   "Copy compact JSON (for agents)": "複製精簡 JSON（供代理程式使用）",
   "The same deck with every default left out — the shape an AI agent should write. Replace from JSON takes it back; the saved file is always full.": "同一份文稿，省去所有預設值——AI 代理程式應當書寫的形式。「從 JSON 取代」可讀回它；儲存的檔案始終是完整的。",
   "Compact JSON copied": "已複製精簡 JSON",
-  "Loaded: {dropped} fields dropped, {warnings} warnings — see console": "已載入：捨棄 {dropped} 個欄位，{warnings} 則警告 — 見主控台",
   "Updates are not checked inside an embedded view — open the file in a browser tab to check.": "在嵌入檢視中不檢查更新 — 請在瀏覽器分頁中開啟檔案以檢查。",
   "Compress pictures in this deck…": "壓縮此文稿中的圖片…",
   "Re-encodes every photo already in the deck at up to 2560 px; screenshots and logos stay sharp. Undo restores them until you save.": "以最高 2560 px 重新編碼文稿中的每張照片；截圖和標誌保持清晰。儲存前可還原。",

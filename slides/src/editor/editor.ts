@@ -19,6 +19,7 @@ import { cssColor, renderSlide, renderThumbnail } from '../render'
 import { openExportImagesDialog } from './exportimages'
 import { adoptComponents, components, detach, mainsLost, makeComponent, promoteCopy, resetOverrides } from '../components'
 import { goToMain, selectedComponent } from './inspector/component'
+import { slideLabelIn } from './inspector/animate'
 import { activeMode, bindToken, modesOf } from '../tokens'
 import { derive, deriveMemory, type DeriveMemory } from '../derive'
 import { TokensPane } from './tokenspane'
@@ -1621,7 +1622,7 @@ export class Editor {
     const runReview = () => {
       status.replaceChildren()
       delete status.dataset.busy
-      // `ids`: slide ids, set apart so a right-to-left line cannot reorder them
+      // `ids`: names (slides, keys, families), set apart so a right-to-left line cannot reorder them
       const say = (text: string, err = false, ids?: string) => {
         const d = div(err ? 'ed-replace-err' : '')
         const [a, b = ''] = text.split('\u0001')
@@ -1636,10 +1637,17 @@ export class Editor {
         list.append(li)
         report.push('- ' + text)
       }
-      const ids = (xs: string[]) => xs.slice(0, 8).join(', ') + (xs.length > 8 ? ', …' : '')
-      // a line that ends in a list of names (slide ids, theme keys, families)
-      const slidesLine = (line: (v: Record<string, string>) => string, xs: string[], err = false, more: Record<string, string> = {}) => {
-        if (xs.length) say(line({ n: String(xs.length), ids: '\u0001', ...more }), err, ids(xs))
+      // a line that ends in a list of names (theme keys, families, slides)
+      const slidesLine = (line: (v: Record<string, string>) => string, xs: string[], err = false, name = (x: string) => x, more: Record<string, string> = {}) => {
+        if (xs.length) say(line({ n: String(xs.length), ids: '\u0001', ...more }), err, xs.slice(0, 8).map(name).join(', ') + (xs.length > 8 ? ', …' : ''))
+      }
+      // A slide is named the way the slide list and the pickers name it
+      // ("Slide 4", with its name where it has one), never by its id: in
+      // the deck as it is for a slide that goes, changes or moves, in the
+      // reply for one that arrives or carries a finding.
+      const named = (doc: import('../model').BentoDoc) => (id: string) => {
+        const i = doc.slides.findIndex((s) => s.id === id)
+        return i < 0 ? id : slideLabelIn(doc, doc.slides[i], i)
       }
       const c = cleanPastedJson(ta.value)
       for (const r of c.repaired) {
@@ -1664,11 +1672,13 @@ export class Editor {
       const r = parsed.report
       const sum = summarizeReplace(this.store.doc, parsed.doc)
       say(t('Slides: {before} → {after}', { before: String(sum.before), after: String(sum.after) }))
-      slidesLine((v) => t('Slides added ({n}): {ids}', v), sum.added)
-      slidesLine((v) => t('Slides removed ({n}): {ids}', v), sum.removed, true)
-      slidesLine((v) => t('Slides changed ({n}): {ids}', v), sum.changed)
+      const now = named(this.store.doc)
+      const inReply = named(parsed.doc)
+      slidesLine((v) => t('Slides added ({n}): {ids}', v), sum.added, false, inReply)
+      slidesLine((v) => t('Slides removed ({n}): {ids}', v), sum.removed, true, now)
+      slidesLine((v) => t('Slides changed ({n}): {ids}', v), sum.changed, false, now)
       if (sum.elements) say(t('Elements changed: {n}', { n: String(sum.elements) }))
-      slidesLine((v) => t('Slides moved to another place ({n}): {ids}', v), sum.moved)
+      slidesLine((v) => t('Slides moved to another place ({n}): {ids}', v), sum.moved, false, now)
       // the rest of the document: whatever differs is said, so "nothing
       // would change" below is only ever shown when that is the whole truth
       if (sum.title !== null) say(t('Deck title changed to: {ids}', { ids: '\u0001' }), false, sum.title.slice(0, 80))
@@ -1680,13 +1690,17 @@ export class Editor {
       if (assets.removed) say(t('Pictures and other assets removed: {n} ({used} still in use)', { n: String(assets.removed), used: String(assets.used) }), assets.used > 0)
       slidesLine((v) => t('Fonts added ({n}): {ids}', v), fonts.added)
       slidesLine((v) => t('Fonts changed ({n}): {ids}', v), fonts.changed)
-      slidesLine((v) => t('Fonts removed ({n}, {used} still in use): {ids}', v), fonts.removed, fonts.used > 0, { used: String(fonts.used) })
+      slidesLine((v) => t('Fonts removed ({n}, {used} still in use): {ids}', v), fonts.removed, fonts.used > 0, undefined, { used: String(fonts.used) })
       slidesLine((v) => t('Other deck settings changed ({n}): {ids}', v), sum.other)
       if (sum.none) say(t('Nothing in the deck would change'))
       say(t('Fields dropped: {n}', { n: String(r.dropped.length) }))
       say(t('Warnings: {n}', { n: String(r.findings.counts.warning + r.findings.counts.error) }))
       for (const d of r.dropped) item(d.path + ' — ' + d.reason)
-      for (const f of r.findings.findings) if (f.severity !== 'info') item(f.severity + ': ' + f.message + (f.slide ? ' (' + f.slide + (f.element ? '/' + f.element : '') + ')' : ''))
+      // the finding's own sentence is the validator's (validate.ts, written for
+      // tools too); what kind it is and where it is are said in the person's language
+      for (const f of r.findings.findings) {
+        if (f.severity !== 'info') item((f.severity === 'error' ? t('Error') : t('Warning')) + (f.slide ? ' · ' + inReply(f.slide) : '') + ': ' + f.message + (f.element ? ' (' + f.element + ')' : ''))
+      }
       // what goes and cannot be seen going: slides, and pictures, assets or
       // fonts the deck that is left still uses — each needs the explicit tick
       const gone = [
@@ -1777,13 +1791,14 @@ export class Editor {
       if (parsed) {
         offDoc() // our own replace is not a change under the summary
         this.store.replaceDoc(parsed.doc)
-        // the load report, summarised; the whole thing goes to the console
-        // where an agent driving the page (or a person) can read the paths
+        // the load report, summarised: the person has just read it in the
+        // dialog, so the toast points at undo, not at the console (the whole
+        // report still goes there, for an agent driving the page)
         const r = parsed.report
         const warnings = r.findings.counts.warning + r.findings.counts.error
         if (r.dropped.length || warnings) {
           console.info('[bento] load report', r)
-          this.toast(t('Loaded: {dropped} fields dropped, {warnings} warnings — see console', { dropped: String(r.dropped.length), warnings: String(warnings) }))
+          this.toast(t('Document replaced: {dropped} fields dropped, {warnings} warnings — ⌘Z undoes', { dropped: String(r.dropped.length), warnings: String(warnings) }))
         } else this.toast(t('Document replaced — ⌘Z undoes'))
         dlg.close()
       } else review()

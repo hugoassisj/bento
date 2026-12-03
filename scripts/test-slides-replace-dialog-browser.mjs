@@ -58,6 +58,13 @@
 //      its reason right above it and as its description. All measured with
 //      getBoundingClientRect; then the wheel scrolls the report without moving
 //      the tick, and a real click on the tick and on Apply applies the reply.
+//  14. In the person's own words. Slides are named as the slide list numbers
+//      them ("Slide 9", a variant by its parent, a name where there is one),
+//      never by id — checked against the numbers on the thumbnails. In each of
+//      the eight languages every line of a reply that does everything, the
+//      tick, the kind and place of each finding and the toast after applying
+//      come from that language's catalog, and the toast points at undo, not
+//      at the console. (The finding's own sentence stays the validator's.)
 // Also: a fresh summary shows Apply as not ready (aria-disabled) for half a
 // second; "Reviewing…" is on show for a painted frame before a slow parse;
 // applying uses the reviewed document instead of parsing the reply again.
@@ -80,6 +87,16 @@ function ok(cond, msg) {
 }
 const run = async (fn) => { try { await fn() } catch (e) { ok(false, `threw: ${String(e.message).split('\n')[0]}`) } }
 const UNDO = process.platform === 'darwin' ? 'Meta+z' : 'Control+z'
+// What the slide list and the pickers call a slide (inspector/animate.ts
+// slideLabel): its page number — variants, hidden and unnumbered slides are
+// not counted — and its name. `say` is the catalog (English: the key itself).
+const slideName = (doc, i, say = (k) => k) => {
+  const page = (k) => doc.slides.slice(0, k + 1).filter((x) => !x.stateOf && !x.unnumbered && !x.hidden).length
+  const s = doc.slides[i]
+  const tail = s.name ? ` — ${s.name}` : ''
+  if (s.stateOf) return say('Variant of slide {n}').replace('{n}', page(doc.slides.findIndex((x) => x.id === s.stateOf))) + tail
+  return say('Slide {n}').replace('{n}', page(i)) + (s.hidden ? ` (${say('hidden')})` : s.unnumbered ? ` (${say('unnumbered')})` : '') + tail
+}
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 try {
@@ -205,7 +222,7 @@ try {
     await openDialog()
     await paste('```json\n' + JSON.stringify(edited) + '\n```')
     let s = await state()
-    ok(s.button === 'Apply changes' && new RegExp(`Slides changed \\(1\\): ${s2.id}`).test(s.status) && /Elements changed: 1/.test(s.status), `the summary names the slide and counts the element ("${s.lines.slice(1).join(' | ')}")`)
+    ok(s.button === 'Apply changes' && s.lines.includes('Slides changed (1): ' + slideName(deck, 1)) && !s.status.includes(s2.id) && /Elements changed: 1/.test(s.status), `the summary names the slide and counts the element ("${s.lines.slice(1).join(' | ')}")`)
     ok(await docJson() === original, 'still nothing applied after the review')
     // edit after the review: the summary on show no longer describes the text
     await typeAndReview('```json\n' + full + '\n```')
@@ -251,7 +268,8 @@ try {
     await openDialog()
     await paste('Here is the tidied deck:\n```json\n' + JSON.stringify(half, null, 2) + '\n```')
     let s = await state()
-    ok(new RegExp(`Slides: ${n} → ${half.slides.length}`).test(s.status) && new RegExp(`Slides removed \\(${gone}\\): ${deck.slides[half.slides.length].id}`).test(s.status), `the summary says ${gone} slides go, by id`)
+    const goneNames = deck.slides.map((_, i) => slideName(deck, i)).slice(half.slides.length)
+    ok(new RegExp(`Slides: ${n} → ${half.slides.length}`).test(s.status) && s.lines.includes(`Slides removed (${gone}): ` + goneNames.slice(0, 8).join(', ') + (gone > 8 ? ', …' : '')), `the summary says ${gone} slides go, each named as the slide list names it (${goneNames.slice(0, 3).join(', ')}, …)`)
     ok(s.tick && new RegExp(`this removes: ${gone} of ${n} slides$`).test(s.tickText), `an explicit confirmation line: "${s.tickText}"`)
     ok(s.disabled, 'Apply changes is disabled until it is ticked')
     await p.click(primary, { force: true }).catch(() => {})
@@ -522,7 +540,8 @@ try {
       await me.click('[role=dialog] .ed-btn-primary'); await settled()
       const freshDwell = await flip
       s = await st()
-      ok(/Slides removed \(1\): collab-slide/.test(s.status) && s.tick && s.disabled, `Apply reviewed again: the collaborator's slide is counted as removed and needs the tick ("${s.status.slice(0, 120)}")`)
+      const theirs = await mine(() => window.bento.doc.slides.filter((x) => !x.stateOf && !x.hidden && !x.unnumbered).length)
+      ok(s.status.includes(`Slides removed (1): Slide ${theirs}`) && !s.status.includes('collab-slide') && s.tick && s.disabled, `Apply reviewed again: the collaborator's slide is counted as removed and needs the tick ("${s.status.slice(0, 120)}")`)
       ok(freshDwell, 'the fresh summary has its own half second (not ready as it appears)')
       await me.click('[role=dialog] .ed-btn-primary', { force: true }).catch(() => {})
       await me.waitForTimeout(700)
@@ -536,7 +555,7 @@ try {
       ok(s.button === 'Review changes' && /The deck changed/.test(s.status) && !s.tick, 'their edit makes the summary stale again (the tick is gone)')
       await me.click('[role=dialog] .ed-btn-primary'); await settled()
       s = await st()
-      ok(/Slides changed \(2\)/.test(s.status) && s.status.includes(base.slides[2].id), `the reply would overwrite their edit, and the summary says so (${s.status.slice(0, 160)})`)
+      ok(/Slides changed \(2\)/.test(s.status) && s.status.includes(slideName(base, 1) + ', ' + slideName(base, 2)), `the reply would overwrite their edit, and the summary says so (${s.status.slice(0, 160)})`)
       // an undo here, while the summary is on show
       await me.waitForTimeout(700)
       await me.evaluate(() => window.bento.undo()); await me.waitForTimeout(200)
@@ -731,6 +750,89 @@ try {
       ok(!end.open && end.slides === total - 10, `${at}: a click where Apply is measured applies it (${end.slides} slides)`)
       await gc.close()
     })
+  }
+  console.log('\n14. In the person’s own words\n')
+  {
+    // a reply that does everything the summary has a line for
+    const everything = (d0) => {
+      const d = JSON.parse(JSON.stringify(d0))
+      const text = (sl) => sl.elements.find((e) => e.type === 'text')
+      const extra = JSON.parse(JSON.stringify(d.slides[0]))
+      extra.id = 'rig-new-slide'; extra.name = 'Brand new'; extra.elements = extra.elements.map((e, i) => ({ ...e, id: 'rn' + i }))
+      d.slides = [d.slides[3], ...d.slides.slice(0, 3), ...d.slides.slice(4, -2), extra] // slide 4 first, the last two gone, one new
+      d.slides[1].name = 'Opening'
+      text(d.slides[2]).html = 'Edited by the reply'
+      text(d.slides[2]).fontSze = 12 // a misspelt field: dropped
+      d.title = 'Everything'; d.size = { width: 1024, height: 768 }; d.theme.accent = '#123456'; d.meta = { author: 'Someone' }
+      const keys = Object.keys(d.assets)
+      delete d.assets[keys[0]]; d.assets[keys[1]] = d.assets[keys[1]].replace('<svg', '<svg data-rig="1"'); d.assets['rig-extra'] = '<svg xmlns="http://www.w3.org/2000/svg"/>'
+      d.fonts = [{ ...d.fonts[0], weight: '700' }, { family: 'Rig Face', asset: 'builtin:instrument-sans' }] // one changed, one removed, one added
+      return d
+    }
+    const KEYS = ['Repaired: took the JSON out of a Markdown code fence', 'Slides: {before} → {after}', 'Slides added ({n}): {ids}', 'Slides removed ({n}): {ids}', 'Slides changed ({n}): {ids}', 'Elements changed: {n}',
+      'Slides moved to another place ({n}): {ids}', 'Deck title changed to: {ids}', 'Slide size changed: {ids}', 'Theme settings changed ({n}): {ids}', 'Pictures and other assets added: {n}', 'Pictures and other assets replaced: {n}',
+      'Pictures and other assets removed: {n} ({used} still in use)', 'Fonts added ({n}): {ids}', 'Fonts changed ({n}): {ids}', 'Fonts removed ({n}, {used} still in use): {ids}', 'Other deck settings changed ({n}): {ids}', 'Fields dropped: {n}', 'Warnings: {n}']
+    const shape = (tpl) => new RegExp('^' + tpl.split(/\{\w+\}/).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\S]*') + '$')
+    const fill = (tpl, v) => tpl.replace(/\{(\w+)\}/g, (_, k) => v[k])
+    for (const lang of ['en', 'de', 'es', 'fr', 'it', 'ja', 'pt', 'zh-Hans', 'zh-Hant']) {
+      await run(async () => {
+        const cat = lang === 'en' ? {} : Object.values(await import(new URL(`../slides/src/i18n/${lang}.ts`, import.meta.url).href))[0]
+        const say = (k) => { if (lang !== 'en' && !(k in cat)) throw new Error(`no "${k}" in ${lang}`); return cat[k] ?? k }
+        const lc = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+        await lc.addInitScript((lang) => { try { localStorage.setItem('bento-slideshow-started', '1'); localStorage.setItem('bento-offline', 'on'); localStorage.setItem('bento-lang', lang) } catch {} }, lang)
+        await lc.route(/^https?:/, (r) => r.abort())
+        if (lc.routeWebSocket) await lc.routeWebSocket(/.*/, (ws) => ws.close())
+        const q = await lc.newPage()
+        await q.goto('file://' + SHELL)
+        await q.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-topbar'))
+        await q.waitForTimeout(400)
+        const d0 = await q.evaluate(() => JSON.parse(JSON.stringify(window.bento.doc)))
+        const reply = everything(d0)
+        await q.click('.ed-logo'); await q.waitForTimeout(100)
+        await q.click('.ed-file-menu [data-cmd="replace-json"]')
+        await q.waitForSelector('[role=dialog] textarea')
+        await q.evaluate((v) => { const ta = document.querySelector('[role=dialog] textarea'); ta.focus(); ta.value = v; ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })) }, fenced(reply))
+        await q.waitForFunction((label) => { const b = document.querySelector('[role=dialog] .ed-btn-primary'); return b?.textContent === label && !b.hasAttribute('aria-disabled') }, say('Apply changes'), { timeout: 20000 })
+        const s = await q.evaluate(() => {
+          const d = document.querySelector('[role=dialog]')
+          return { lines: [...d.querySelectorAll('[role=status] > div')].map((x) => x.textContent), items: [...d.querySelectorAll('.ed-replace-report li')].map((x) => x.textContent), tick: d.querySelector('.ed-replace-confirm').textContent, thumbs: [...document.querySelectorAll('.ed-thumb-num')].map((x) => x.textContent) }
+        })
+        const missing = KEYS.filter((k) => !s.lines.some((x) => shape(say(k)).test(x)))
+        const foreign = s.lines.filter((x) => !KEYS.some((k) => shape(say(k)).test(x)))
+        ok(!missing.length && !foreign.length && s.lines.length === KEYS.length, `${lang}: all ${KEYS.length} lines of the summary are the catalog's${missing.length ? ' — missing: ' + missing.join(' | ') : ''}${foreign.length ? ' — not from it: ' + foreign.join(' | ') : ''}`)
+        // slides by the number on their thumbnail, never by id
+        const ids = [...d0.slides, ...reply.slides].map((x) => x.id)
+        const all = [...s.lines, ...s.items.filter((x) => !x.startsWith('/')), s.tick].join('\n')
+        ok(!ids.some((id) => all.includes(id)), `${lang}: no slide is named by its id`)
+        const line = (k) => s.lines.find((x) => shape(say(k)).test(x)) ?? ''
+        const total = d0.slides.length
+        ok(line('Slides removed ({n}): {ids}') === fill(say('Slides removed ({n}): {ids}'), { n: 2, ids: [total - 2, total - 1].map((i) => slideName(d0, i, say)).join(', ') })
+          && line('Slides moved to another place ({n}): {ids}') === fill(say('Slides moved to another place ({n}): {ids}'), { n: 1, ids: slideName(d0, 3, say) })
+          && line('Slides added ({n}): {ids}') === fill(say('Slides added ({n}): {ids}'), { n: 1, ids: slideName(reply, reply.slides.length - 1, say) })
+          && line('Slides changed ({n}): {ids}') === fill(say('Slides changed ({n}): {ids}'), { n: 2, ids: [0, 1].map((i) => slideName(d0, i, say)).join(', ') }),
+        `${lang}: removed, moved and changed slides are named as the deck numbers them, the new one as the reply does ("${line('Slides removed ({n}): {ids}')}" · "${line('Slides added ({n}): {ids}')}")`)
+        if (lang === 'en') {
+          ok(s.thumbs.length === total && s.thumbs[3] === '4' && line('Slides moved to another place ({n}): {ids}').endsWith(': Slide ' + s.thumbs[3]) && line('Slides removed ({n}): {ids}').endsWith('Slide ' + s.thumbs[total - 1]), `the numbers are the ones on the thumbnails (moved: ${s.thumbs[3]}, last removed: ${s.thumbs[total - 1]} of ${total} slides)`)
+          ok(line('Slides changed ({n}): {ids}').includes('Slide 1, Slide 2') && line('Slides added ({n}): {ids}').endsWith(' — Brand new'), 'a slide with a name carries it; a rename shows under the number the deck has now')
+        }
+        const found = s.items.filter((x) => !x.startsWith('/'))
+        const kinds = [say('Warning'), say('Error')]
+        ok(found.length > 0 && found.every((x) => kinds.some((k) => x.startsWith(k + ': ') || x.startsWith(k + ' · '))) && !found.some((x) => /^(warning|error):/.test(x)), `${lang}: each of ${found.length} findings says what it is in this language ("${(found[0] ?? '').slice(0, 60)}…")`)
+        const placed = found.filter((x) => kinds.some((k) => x.startsWith(k + ' · ')))
+        const names = reply.slides.map((_, i) => slideName(reply, i, say))
+        ok(placed.length > 0 && placed.every((x) => names.some((nm) => x.includes(' · ' + nm + ': '))), `${lang}: and where it is, by the slide’s number in the reply`)
+        const list = [fill(say('{n} of {total} slides'), { n: 2, total }), fill(say('pictures or other assets still in use: {n}'), { n: 1 }), fill(say('fonts still in use: {n}'), { n: 1 })].join('; ')
+        ok(s.tick === fill(say('I understand, this removes: {list}'), { list }), `${lang}: the tick names all that goes ("${s.tick}")`)
+        await q.click('[role=dialog] .ed-replace-confirm input')
+        await q.waitForTimeout(150)
+        await q.click('[role=dialog] .ed-btn-primary'); await q.waitForTimeout(300)
+        const toast = await q.evaluate(() => ({ open: !!document.querySelector('[role=dialog]'), text: document.querySelector('.ed-toast')?.textContent ?? '', title: window.bento.doc.title }))
+        const dropped = s.items.filter((x) => x.startsWith('/')).length
+        ok(!toast.open && toast.title === 'Everything' && toast.text === fill(say('Document replaced: {dropped} fields dropped, {warnings} warnings — ⌘Z undoes'), { dropped, warnings: found.length }), `${lang}: applied; the toast is this language’s and counts what the dialog listed ("${toast.text}")`)
+        ok(toast.text.includes('⌘Z') && !/consol|konsol|コンソール|控制台|主控台/i.test(toast.text), `${lang}: it points at undo, not at the console`)
+        await lc.close()
+      })
+    }
   }
 } finally {
   await browser.close()

@@ -4,6 +4,9 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Document replaced: {dropped} fields dropped, {warnings} warnings — ⌘Z undoes": "ドキュメントを置き換えました: {dropped} 個のフィールドを破棄、警告 {warnings} 件 — ⌘Z で元に戻せます",
+  "Warning": "警告",
+  "Error": "エラー",
   "pictures or other assets still in use: {n}": "使用中の画像などのアセット: {n}",
   "fonts still in use: {n}": "使用中のフォント: {n}",
   "Slides moved to another place ({n}): {ids}": "別の位置に移動されたスライド ({n}): {ids}",
@@ -793,7 +796,6 @@ export const ja: Catalog = {
   "Copy compact JSON (for agents)": "コンパクトな JSON をコピー（エージェント向け）",
   "The same deck with every default left out — the shape an AI agent should write. Replace from JSON takes it back; the saved file is always full.": "既定値をすべて省いた同じデッキ。AI エージェントが書くべき形です。「JSON から置き換え」で戻せます。保存されるファイルは常に完全な形です。",
   "Compact JSON copied": "コンパクトな JSON をコピーしました",
-  "Loaded: {dropped} fields dropped, {warnings} warnings — see console": "読み込み完了: {dropped} 個のフィールドを破棄、警告 {warnings} 件 — コンソールを確認",
   "Updates are not checked inside an embedded view — open the file in a browser tab to check.": "埋め込み表示ではアップデートを確認しません — 確認するにはファイルをブラウザーのタブで開いてください。",
   "Compress pictures in this deck…": "このデッキの画像を圧縮…",
   "Re-encodes every photo already in the deck at up to 2560 px; screenshots and logos stay sharp. Undo restores them until you save.": "デッキ内のすべての写真を最大 2560 px で再エンコードします。スクリーンショットやロゴはシャープなままです。保存するまで元に戻せます。",

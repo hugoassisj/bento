@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The Bento authors
 // Animate and Interact: entrances, steps, morph pairing, links, states.
 import type { PropsPanel } from '../panels'
-import { type Slide, type SlideElement, morphKey, isWebUrl, uid, paginates } from '../../model'
+import { type BentoDoc, type Slide, type SlideElement, morphKey, isWebUrl, uid, paginates } from '../../model'
 import { section, row, number, toggle, segmented } from './fields'
 import { ICONS } from '../../icons'
 import { t } from '../../i18n'
@@ -643,7 +643,12 @@ export function createLinkedState(p: PropsPanel, el: SlideElement) {
  * being confused for each other.
  */
 export function slideLabel(p: PropsPanel, s: { id: string; name?: string; stateOf?: string; hidden?: boolean; unnumbered?: boolean }, i: number): string {
-  const doc = p.store.doc
+  return slideLabelIn(p.store.doc, s, i)
+}
+
+/** slideLabel for a slide of any document: the open deck, or one not yet
+ *  applied (the Replace from JSON summary names slides of both). */
+export function slideLabelIn(doc: BentoDoc, s: { id: string; name?: string; stateOf?: string; hidden?: boolean; unnumbered?: boolean }, i: number): string {
   const pageAt = (idx: number) => doc.slides.slice(0, idx + 1).filter((x) => paginates(x, doc)).length
   if (s.stateOf) {
     const p = doc.slides.findIndex((x) => x.id === s.stateOf)

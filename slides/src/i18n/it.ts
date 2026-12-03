@@ -4,6 +4,9 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Document replaced: {dropped} fields dropped, {warnings} warnings — ⌘Z undoes": "Documento sostituito: {dropped} campi scartati, {warnings} avvisi — ⌘Z annulla",
+  "Warning": "Avviso",
+  "Error": "Errore",
   "pictures or other assets still in use: {n}": "immagini o altre risorse ancora in uso: {n}",
   "fonts still in use: {n}": "caratteri ancora in uso: {n}",
   "Slides moved to another place ({n}): {ids}": "Diapositive spostate in un altro punto ({n}): {ids}",
@@ -793,7 +796,6 @@ export const it: Catalog = {
   "Copy compact JSON (for agents)": "Copia JSON compatto (per gli agenti)",
   "The same deck with every default left out — the shape an AI agent should write. Replace from JSON takes it back; the saved file is always full.": "La stessa presentazione senza alcun valore predefinito: la forma che un agente IA dovrebbe scrivere. «Sostituisci da JSON» la riprende; il file salvato è sempre completo.",
   "Compact JSON copied": "JSON compatto copiato",
-  "Loaded: {dropped} fields dropped, {warnings} warnings — see console": "Caricato: {dropped} campi scartati, {warnings} avvisi — vedi la console",
   "Updates are not checked inside an embedded view — open the file in a browser tab to check.": "In una vista incorporata gli aggiornamenti non vengono controllati — apri il file in una scheda del browser per controllare.",
   "Compress pictures in this deck…": "Comprimi le immagini di questa presentazione…",
   "Re-encodes every photo already in the deck at up to 2560 px; screenshots and logos stay sharp. Undo restores them until you save.": "Ricodifica ogni foto già nella presentazione a un massimo di 2560 px; screenshot e loghi restano nitidi. Annulla le ripristina finché non salvi.",
