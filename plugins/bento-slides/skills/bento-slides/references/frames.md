@@ -10,6 +10,10 @@ being a frame. The app writes the children's boxes (and the frame's own size
 when it hugs) every time the file opens and after every edit, so the file
 stays ordinary positioned elements for any reader.
 
+A frame that only lays things out needs `"fill": "transparent"` (and
+`"radius": 0`): in the compact form a rect without them gets the editor's
+default, a `#F7A600` fill with radius 12, whatever the theme says.
+
 | `layout` key | Values |
 |---|---|
 | `dir` | `row`, `col` or `grid` |

@@ -98,6 +98,13 @@ Look for the deck's system in this order before you write anything:
 `component`, `layouts` or `fonts` is non-empty.** Even without one, the
 theme's colours and fonts are the deck's choices, not a blank to fill.
 
+A deck you create binds to the theme you give it, the same way: each colour
+as its literal plus a slot ref (`tx1` for text, `bg1` for a slide
+`background`, `accent1` for the accent), and each face through a
+`fontFamily` token if you define one (`"$display"`). Then a later accent or
+palette change recolours the deck instead of leaving copies behind
+(gotcha 1).
+
 When a system exists:
 
 - Bind what you add. Write the literal **and** a `themeRefs` entry together,

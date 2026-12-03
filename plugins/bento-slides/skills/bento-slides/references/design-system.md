@@ -50,6 +50,17 @@ literal keeps its own opacity, and the app may append ` /a` to such a ref;
 leave it. A deck that binds to slots has chosen its colours by slot: bind new
 colours to a slot (shifted for a tint) rather than writing new hex values.
 
+**Swapping light and dark** (exchanging `theme.background` and
+`theme.color`) recolours every use of `bg1` and `tx1` at once. A slide that
+was dark on purpose, its `background` bound to `tx1`, turns light, while its
+text keeps colours bound to other slots (`tx2`, `accent1`) or written as
+literals (`#FFFFFF`), and becomes hard to read. Before the swap, find those
+slides (`inspect.mjs --slide` gives each slide's `backgroundBound` and each
+element's `bound` keys) and decide for each: to keep it dark, rebind its
+`background` to `bg1`, which holds the dark colour after the swap; to invert
+it, rebind its text from `tx2` and white literals to `tx1`. Swap
+`palette.bg2` and `palette.tx2` too where the deck sets them.
+
 ## Design tokens
 
 `theme.tokens` holds named values of six types and, optionally, modes:

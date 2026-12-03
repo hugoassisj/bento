@@ -57,7 +57,7 @@ if (wanted !== undefined) {
   const s = doc.slides[n]
   if (!s) fail(`no slide ${wanted}: the deck has ${doc.slides.length} slides`, 'Pass a 1-based slide number or a slide id from the outline (node inspect.mjs deck.bento.html).')
   const plain = (h) => String(h ?? '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
-  console.log(JSON.stringify({ ...(problems.length ? { problems } : {}), n: n + 1, id: s.id, layout: s.layout, transition: s.transition, background: s.background, ...(s.stateOf ? { stateOf: s.stateOf } : {}), ...(s.hidden ? { hidden: true } : {}),
+  console.log(JSON.stringify({ ...(problems.length ? { problems } : {}), n: n + 1, id: s.id, layout: s.layout, transition: s.transition, background: s.background, ...(s.themeRefs?.background ? { backgroundBound: s.themeRefs.background } : {}), ...(s.stateOf ? { stateOf: s.stateOf } : {}), ...(s.hidden ? { hidden: true } : {}),
     elements: s.elements.map((e) => ({ id: e.id, type: e.type, box: [e.x, e.y, e.w, e.h],
       ...(e.type === 'text' ? { text: plain(e.html) } : {}), ...(e.type === 'code' ? { text: plain(e.content) } : {}),
       ...(e.layout ? { frame: e.layout.dir } : {}), ...(e.parentId ? { parent: e.parentId } : {}), ...(e.sizing ? { sizing: e.sizing } : {}),

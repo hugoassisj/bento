@@ -27,7 +27,9 @@ command sets `validate()`'s side margin (in 1280-wide units), and
   - `load.dropped`: `{ path, reason, fix }` for each key or element the
     document gate discarded. On a slide with `layout`, `path` counts the
     built slide's elements, the layout's own first.
-  - `findings`: `{ severity, code, slide, element, path, message, fix }`,
+  - `findings`: `{ severity, code, message, fix }`, plus `slide`, `element`
+    and `path` where the finding has one (a key that does not apply is left
+    out, not written as null):
     `window.bento.validate()`'s findings (the sharing-key notice left out)
     plus the script's own, read from the built slides:
     `role-element-removed` (an element placed by `role` is not on the slide),

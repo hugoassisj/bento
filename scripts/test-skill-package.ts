@@ -1255,5 +1255,45 @@ console.log('\na picture placed by role keeps what applyLayout keeps (FU-63 roun
   ok(/\| `image`, role `image`, into a picture placeholder \(a text slot with role `image`, as in the built-in `image-left` and `image-right`\) \| takes the placeholder's id, box and rotation and keeps every other key of its own/.test(ds), 'design-system.md agrees')
 }
 
+console.log('\nthe review notes: fresh decks bind, layout-only frames, light and dark, one asset, path (FU-63 round 1)\n')
+{
+  ok(/A deck you create binds to the theme you give it, the same way: each colour as its literal plus a slot ref \(`tx1` for text, `bg1` for a slide `background`, `accent1` for the accent\)/.test(flat(s2)), 'SKILL.md says a fresh deck binds to its own theme, and how')
+  const bare = expandDocWithStats({ compact: true, theme: { background: '#000000', color: '#FFFFFF', accent: '#2A9D8F', fontFamily: 'x' }, slides: [{ elements: [{ type: 'shape', shape: 'rect', x: 0, y: 0, w: 100, h: 100, layout: { dir: 'row', gap: 0, pad: [0, 0, 0, 0] } }] }] }).doc.slides[0].elements[0] as unknown as Record<string, any>
+  ok(bare.fill === '#F7A600' && bare.radius === 12 && /A frame that only lays things out needs `"fill": "transparent"` \(and `"radius": 0`\): in the compact form a rect without them gets the editor's default, a `#F7A600` fill with radius 12, whatever the theme says/.test(flat(fr)), `a compact frame rect without fill is ${bare.fill}, radius ${bare.radius}, whatever the accent; frames.md says to write transparent`)
+  // light and dark: the starter swapped, a dark slide bound to tx1 turns light under white text; rebound to bg1 it stays dark
+  const st = starterDoc() as unknown as Record<string, any>
+  const dark = st.slides.find((sl: any) => sl.themeRefs?.background === 'tx1')
+  const swap = (rebind: boolean) => {
+    const d = JSON.parse(JSON.stringify(st)); const { background, color } = d.theme; d.theme.background = color; d.theme.color = background
+    const sl = d.slides.find((x: any) => x.id === dark.id)
+    if (rebind) { sl.themeRefs.background = 'bg1'; sl.background = color }
+    const o = parseDoc(JSON.stringify(d))!; derive(o, deriveMemory(o)); return o.slides.find((x) => x.id === dark.id) as unknown as Record<string, any>
+  }
+  const swapped = swap(false), kept = swap(true)
+  const whiteText = dark.elements.some((e: any) => e.type === 'text' && e.color === '#FFFFFF' && !e.themeRefs?.color)
+  ok(!!dark && whiteText && swapped.background.toLowerCase() === st.theme.background.toLowerCase() && kept.background.toLowerCase() === st.theme.color.toLowerCase(), `swapping the starter's background and color turns a tx1-bound dark slide light (${swapped.background}) under its white literal text; rebound to bg1 it stays dark (${kept.background})`)
+  ok(/\*\*Swapping light and dark\*\* \(exchanging `theme\.background` and `theme\.color`\) recolours every use of `bg1` and `tx1` at once/.test(flat(ds)) && /to keep it dark, rebind its `background` to `bg1`, which holds the dark colour after the swap/.test(flat(ds)), 'design-system.md says what to rebind for a light and dark swap')
+  // splice.mjs --asset: one asset replaced, everything else as it was
+  const dir = mkdtempSync(join(tmpdir(), 'skill-asset-'))
+  try {
+    const doc = { format: 'bento/slides', docId: 'keep', collab: { room: 'r', key: 'FIXTURE' }, slides: [{ id: 's', background: '#FFFFFF', transition: 'none', notes: '', elements: [
+      { id: 'logo', type: 'svg', x: 0, y: 0, w: 10, h: 10, rotation: 0, opacity: 1, asset: 'mark' }, { id: 'pic', type: 'image', x: 0, y: 0, w: 10, h: 10, rotation: 0, opacity: 1, src: 'asset:photo', fit: 'cover', radius: 0 }] }],
+      assets: { mark: '<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"/></svg>', photo: 'data:image/png;base64,AAAA', other: 'data:image/png;base64,BBBB' } }
+    writeFileSync(join(dir, 'deck.bento.html'), `<html><script type="application/bento+json" id="bento-doc">\n${JSON.stringify(doc).replace(/</g, '\\u003c')}\n</script><p>tail</p></html>`)
+    writeFileSync(join(dir, 'new.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>')
+    writeFileSync(join(dir, 'new.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    const sp = (args: string[]) => spawnSync(process.execPath, [join(root, DIR, 'scripts/splice.mjs'), 'deck.bento.html', ...args], { cwd: dir, encoding: 'utf8' })
+    const read2 = () => JSON.parse(/<script[^>]*>([\s\S]*?)<\/script>/.exec(readFileSync(join(dir, 'deck.bento.html'), 'utf8'))![1])
+    const a1 = sp(['--asset', 'mark', 'new.svg']), r1 = (() => { try { return JSON.parse(a1.stdout) } catch { return null } })(), d1 = read2()
+    ok(a1.status === 0 && r1?.replaced === true && r1.form === 'svg markup' && JSON.stringify(r1.usedBy) === '["s/logo (svg)"]' && d1.assets.mark.startsWith('<svg') && d1.assets.other === doc.assets.other && d1.docId === 'keep' && d1.collab.key === 'FIXTURE' && JSON.stringify(d1.slides) === JSON.stringify(doc.slides), `splice.mjs --asset replaces one svg as raw markup and keeps the rest (${a1.stdout.trim().slice(0, 120) || a1.stderr.slice(0, 120)})`)
+    const a2 = sp(['--asset', 'photo', 'new.png']), d2 = read2()
+    ok(a2.status === 0 && d2.assets.photo === 'data:image/png;base64,iVBORw==' && readFileSync(join(dir, 'deck.bento.html'), 'utf8').endsWith('</script><p>tail</p></html>'), 'a .png goes in as a data URI, and the file outside the block is unchanged')
+    const a3 = sp(['--asset', 'asset:mark', 'new.svg'])
+    ok(a3.status === 1 && /not usable as an asset key/.test(a3.stderr), 'a prefixed key is refused with a fix')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+  ok(/node scripts\/splice\.mjs deck\.bento\.html --asset logo logo\.svg/.test(flat(ed)), 'editing.md documents --asset')
+  ok(/`findings`: `\{ severity, code, message, fix \}`, plus `slide`, `element` and `path` where the finding has one/.test(flat(app)), 'app.md says slide, element and path appear only where they apply')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)
