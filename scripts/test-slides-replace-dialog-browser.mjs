@@ -39,6 +39,16 @@
 //      says the deck changed and Apply reviews again (fresh summary, fresh
 //      half second); the collaborator's slide is never removed without the
 //      tick, and their edit is counted as a changed slide.
+//  12. The summary is true for the whole document. A reply that only puts the
+//      slides in another order, changes the theme's colours, deletes the
+//      assets, changes the slide size, removes the fonts or changes the title
+//      is never summarised as changing nothing: each says what it does, then
+//      applies exactly that, and one undo restores the deck. Assets or fonts
+//      the deck that is left still uses need the same tick as removed slides
+//      (the starter's svg textures, an embedded picture, the theme's faces);
+//      removing a picture together with the element that showed it does not.
+//      "Nothing in the deck would change" is shown for the deck's own JSON,
+//      whatever its key order and whatever identity the reply carries.
 // Also: a fresh summary shows Apply as not ready (aria-disabled) for half a
 // second; "Reviewing…" is on show for a painted frame before a slow parse;
 // applying uses the reviewed document instead of parsing the reply again.
@@ -166,7 +176,7 @@ try {
       await paste(text)
       const s = await state()
       ok(want.test(s.status), `${name}: "${s.lines.join(' | ').slice(0, 140)}"`)
-      if (loads) ok(s.button === 'Apply changes' && !s.invalid && new RegExp(`Slides: ${n} → ${n}`).test(s.status) && /No changes to the slides/.test(s.status), `${name}: reviewed — ${n} → ${n} slides, no changes, button reads "${s.button}"`)
+      if (loads) ok(s.button === 'Apply changes' && !s.invalid && new RegExp(`Slides: ${n} → ${n}`).test(s.status) && /Nothing in the deck would change/.test(s.status), `${name}: reviewed — ${n} → ${n} slides, no changes, button reads "${s.button}"`)
       else ok(s.button === 'Review changes' && s.invalid, `${name}: refused — the text box is marked invalid, nothing to apply ("${s.button}")`)
       ok(await docJson() === original && await dialogOpen(), `${name}: the deck is unchanged and the dialog stays open`)
     }
@@ -191,7 +201,7 @@ try {
     // edit after the review: the summary on show no longer describes the text
     await typeAndReview('```json\n' + full + '\n```')
     s = await state()
-    ok(await docJson() === original && /No changes to the slides/.test(s.status), 'text edited after a review: the press reviews again instead of applying')
+    ok(await docJson() === original && /Nothing in the deck would change/.test(s.status), 'text edited after a review: the press reviews again instead of applying')
     // the moment the summary arms the button, click it (in the page, so the
     // click lands inside the half second whatever the rig's own latency)
     const seen = p.evaluate(() => new Promise((done) => {
@@ -233,7 +243,7 @@ try {
     await paste('Here is the tidied deck:\n```json\n' + JSON.stringify(half, null, 2) + '\n```')
     let s = await state()
     ok(new RegExp(`Slides: ${n} → ${half.slides.length}`).test(s.status) && new RegExp(`Slides removed \\(${gone}\\): ${deck.slides[half.slides.length].id}`).test(s.status), `the summary says ${gone} slides go, by id`)
-    ok(s.tick && new RegExp(`removes ${gone} of ${n} slides`).test(s.tickText), `an explicit confirmation line: "${s.tickText}"`)
+    ok(s.tick && new RegExp(`this removes: ${gone} of ${n} slides$`).test(s.tickText), `an explicit confirmation line: "${s.tickText}"`)
     ok(s.disabled, 'Apply changes is disabled until it is ticked')
     await p.click(primary, { force: true }).catch(() => {})
     ok((await state()).slides === n, 'pressing it anyway applies nothing')
@@ -532,6 +542,116 @@ try {
       ok(await mine(() => window.bento.doc.slides[1].elements.some((e) => e.html === 'FROM REPLY')) && !(await st()).open, 'reviewed again, ticked and confirmed, the reply applies')
       await lc.close()
     } finally { server.close() }
+  })
+  console.log('\n12. The summary is true for the whole document\n')
+  await run(async () => {
+    const wc = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    await wc.addInitScript(() => { try { localStorage.setItem('bento-slideshow-started', '1'); localStorage.setItem('bento-offline', 'on') } catch {} })
+    await wc.route(/^https?:/, (r) => r.abort())
+    if (wc.routeWebSocket) await wc.routeWebSocket(/.*/, (ws) => ws.close())
+    const w = await wc.newPage()
+    const werrors = []
+    w.on('pageerror', (e) => werrors.push(e.message))
+    await w.goto('file://' + SHELL)
+    await w.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-topbar'))
+    await w.waitForTimeout(400)
+    const json = () => w.evaluate(() => JSON.stringify(window.bento.doc))
+    const start = await json()
+    const d0 = JSON.parse(start)
+    const total = d0.slides.length
+    const open = async () => {
+      await w.click('.ed-logo'); await w.waitForTimeout(100)
+      await w.click('.ed-file-menu [data-cmd="replace-json"]')
+      await w.waitForSelector('[role=dialog] textarea', { timeout: 3000 })
+    }
+    const review = async (d) => {
+      await open()
+      await w.evaluate((v) => { const ta = document.querySelector('[role=dialog] textarea'); ta.focus(); ta.value = v; ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })) }, fenced(d))
+      await w.waitForFunction(() => { const b = document.querySelector('[role=dialog] .ed-btn-primary'); return b?.textContent === 'Apply changes' && !b.hasAttribute('aria-disabled') }, null, { timeout: 15000 })
+      return w.evaluate(() => {
+        const d = document.querySelector('[role=dialog]'); const tk = d.querySelector('.ed-replace-confirm'); const b = d.querySelector('.ed-btn-primary')
+        return { lines: [...d.querySelectorAll('[role=status] > div')].map((x) => x.textContent), tick: !tk.hidden && tk.offsetParent !== null, tickText: tk.textContent, disabled: b.disabled }
+      })
+    }
+    const press = async () => { await w.waitForTimeout(150); await w.click('[role=dialog] .ed-btn-primary', { force: true }).catch(() => {}); await w.waitForTimeout(200) }
+    const isOpen = () => w.evaluate(() => !!document.querySelector('[role=dialog] textarea'))
+    const undo = async () => { await w.keyboard.press(UNDO); await w.waitForTimeout(200) }
+    const nothing = /Nothing in the deck would change/
+    const slideLines = /^Slides (added|removed|changed) |^Elements changed/
+    const na = Object.keys(d0.assets ?? {}).length
+    const families = [...new Set((d0.fonts ?? []).map((f) => f.family))]
+    const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    // name, the reply, the line the summary must show, the tick it must ask for, what the deck is after applying
+    const rows = [
+      ['the slides in reverse order', (d) => { d.slides.reverse() }, new RegExp(`^Slides moved to another place \\(${total - 1}\\): `), null, (now) => now.slides.map((x) => x.id).join() === d0.slides.map((x) => x.id).reverse().join()],
+      ['the theme’s colours changed', (d) => { d.theme.background = '#ff00ff'; d.theme.color = '#00ff00' }, /^Theme settings changed \(2\): background, color$/, null, (now) => now.theme.background === '#ff00ff' && now.theme.color === '#00ff00'],
+      ['the assets deleted', (d) => { delete d.assets }, new RegExp(`^Pictures and other assets removed: ${na} \\(${na} still in use\\)$`), new RegExp(`this removes: pictures or other assets still in use: ${na}$`), (now) => !Object.keys(now.assets ?? {}).length],
+      ['the slide size set to 720×1280', (d) => { d.size = { width: 720, height: 1280 } }, /^Slide size changed: 1280×720 → 720×1280$/, null, (now) => now.size.width === 720 && now.size.height === 1280],
+      ['the fonts removed', (d) => { delete d.fonts }, new RegExp(`^Fonts removed \\(${families.length}, ${families.length} still in use\\): ${esc(families.join(', '))}$`), new RegExp(`this removes: fonts still in use: ${families.length}$`), (now) => !(now.fonts ?? []).length],
+      ['the title changed', (d) => { d.title = 'Another title' }, /^Deck title changed to: Another title$/, null, (now) => now.title === 'Another title'],
+    ]
+    ok(na > 0 && families.length > 0, `the starter deck carries assets (${na}) and fonts (${families.join(', ')})`)
+    for (const [name, change, line, tick, applied] of rows) {
+      const d = JSON.parse(start); change(d)
+      const s = await review(d)
+      ok(!s.lines.some((x) => nothing.test(x)) && s.lines.some((x) => line.test(x)), `${name}: the summary says so ("${s.lines.filter((x) => !/^(Repaired|Slides: |Fields dropped|Warnings)/.test(x)).join(' | ').slice(0, 150)}")`)
+      ok(!s.lines.some((x) => slideLines.test(x)), `${name}: no slide is counted as added, removed or edited`)
+      ok(await json() === start, `${name}: nothing applied by the review`)
+      if (tick) {
+        ok(s.tick && tick.test(s.tickText) && s.disabled, `${name}: it needs the explicit tick ("${s.tickText}")`)
+        await press()
+        ok(await json() === start && await isOpen(), `${name}: pressing Apply without the tick applies nothing`)
+        if (s.tick) await w.click('[role=dialog] .ed-replace-confirm input')
+      } else ok(!s.tick && !s.disabled, `${name}: no tick is asked for`)
+      await press()
+      const now = JSON.parse(await json())
+      ok(!(await isOpen()) && applied(now), `${name}: applied, and the deck is what the summary said`)
+      await undo()
+      ok(await json() === start, `${name}: one undo step restores the deck`)
+    }
+    // a combined reply: every line at once, one tick naming all that goes
+    {
+      const d = JSON.parse(start)
+      d.slides = d.slides.slice(0, total - 2).reverse(); delete d.assets; delete d.fonts; d.title = 'Combined'; d.meta = { author: 'Someone' }
+      const s = await review(d)
+      const want = [/^Slides removed \(2\)/, /^Slides moved to another place/, /^Deck title changed to: Combined$/, /^Pictures and other assets removed: /, /^Fonts removed/, /^Other deck settings changed \(1\): meta$/]
+      ok(want.every((re) => s.lines.some((x) => re.test(x))), `a reply that does all of it: every difference has its line (${s.lines.length} lines)`)
+      ok(s.tick && s.disabled && new RegExp(`this removes: 2 of ${total} slides; pictures or other assets still in use: \\d+; fonts still in use: ${families.length}$`).test(s.tickText), `one tick names everything that goes ("${s.tickText}")`)
+      await w.keyboard.press('Escape'); await w.waitForTimeout(100)
+    }
+    // "nothing would change" only for the deck itself
+    {
+      const d = JSON.parse(start)
+      const back = Object.fromEntries(Object.keys(d).reverse().map((k) => [k, d[k]]))
+      back.docId = 'foreign-doc-id'; back.collab = { room: 'rforeign', key: 'k', on: true }; back.modified = '2000-01-01T00:00:00.000Z'
+      const s = await review(back)
+      ok(s.lines.some((x) => nothing.test(x)) && !s.tick, 'the deck’s own JSON, keys in another order, with a foreign docId, collab and modified stamp: nothing in the deck would change')
+      await w.keyboard.press('Escape'); await w.waitForTimeout(100)
+    }
+    // an embedded picture: its bytes removed with and without the element that shows it
+    {
+      const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+      const withPic = JSON.parse(start)
+      withPic.assets = { ...withPic.assets, photo: PNG }
+      withPic.slides[0].elements.push({ id: 'rig-photo', type: 'image', src: 'asset:photo', x: 40, y: 40, w: 120, h: 120 })
+      ok(!!(await w.evaluate((j) => window.bento.loadDoc(j), JSON.stringify(withPic))), 'a deck with an embedded picture is loaded')
+      await w.waitForTimeout(200)
+      const live = JSON.parse(await json())
+      ok(live.assets?.photo === PNG && live.slides[0].elements.some((e) => e.src === 'asset:photo'), 'the picture and its bytes are in the deck')
+      const bytesOnly = JSON.parse(JSON.stringify(live)); delete bytesOnly.assets.photo
+      let s = await review(bytesOnly)
+      ok(s.lines.some((x) => /^Pictures and other assets removed: 1 \(1 still in use\)$/.test(x)) && !s.lines.some((x) => nothing.test(x)), 'the picture’s bytes removed, its element kept: 1 removed, 1 still in use')
+      ok(s.tick && s.disabled && /this removes: pictures or other assets still in use: 1$/.test(s.tickText), `and it needs the tick ("${s.tickText}")`)
+      await press()
+      ok((JSON.parse(await json())).assets?.photo === PNG && await isOpen(), 'without the tick the picture stays')
+      await w.keyboard.press('Escape'); await w.waitForTimeout(100)
+      const both = JSON.parse(JSON.stringify(live)); delete both.assets.photo; both.slides[0].elements = both.slides[0].elements.filter((e) => e.id !== 'rig-photo')
+      s = await review(both)
+      ok(s.lines.some((x) => /^Pictures and other assets removed: 1 \(0 still in use\)$/.test(x)) && s.lines.some((x) => /^Slides changed \(1\)/.test(x)) && !s.tick && !s.disabled, 'the picture removed together with its element: 1 removed, 0 in use, the slide counted as changed, no tick')
+      await w.keyboard.press('Escape'); await w.waitForTimeout(100)
+    }
+    ok(werrors.length === 0, `no page errors${werrors.length ? ': ' + werrors.join(' | ') : ''}`)
+    await wc.close()
   })
 } finally {
   await browser.close()

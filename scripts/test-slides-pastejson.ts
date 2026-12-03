@@ -19,6 +19,12 @@
 //      no slides each get their own reason.
 //   5. The summary counts slides added, removed and changed by id, and edited
 //      elements, ignoring key order.
+//   6. The summary is true for the whole document: a new slide order names the
+//      slides that move; a changed title, slide size and theme, pictures and
+//      other assets added, replaced and removed (and how many of the removed
+//      ones the new deck still uses), fonts added, changed and removed (and how
+//      many are still named), and any other document key each show up. `none`
+//      is set only when nothing but identity and the `modified` stamp differs.
 
 import { cleanPastedJson, docRejection, summarizeReplace, same, lineCol, type Cleaned } from '../slides/src/editor/pastejson.ts'
 import { starterDoc } from '../slides/src/starterdeck.ts'
@@ -144,10 +150,80 @@ console.log('\n5. The summary\n')
   ok(!same({ a: 1, sig: 2 }, { a: 1, sig: 3 }), 'sig is only skipped inside a component')
   const self = summarizeReplace(deck, JSON.parse(full))
   ok(!self.added.length && !self.removed.length && !self.changed.length && self.elements === 0, 'the deck against its own JSON: no changes')
+  ok(self.none, 'the deck against its own JSON: nothing in the document differs')
   const half = JSON.parse(full)
   half.slides = half.slides.slice(0, Math.ceil(half.slides.length / 2))
   const h = summarizeReplace(deck, half)
   ok(h.removed.length === deck.slides.length - half.slides.length && h.removed[0] === deck.slides[half.slides.length].id, `half the slides: ${h.removed.length} removed, named by id`)
+}
+
+console.log('\n6. The summary is true for the whole document\n')
+{
+  const reply = (fn: (d: any) => void) => { const d = JSON.parse(full); fn(d); return summarizeReplace(deck, d) }
+  const n = deck.slides.length
+  const ids = deck.slides.map((s) => s.id)
+  const quiet = (s: ReturnType<typeof summarizeReplace>) => !s.added.length && !s.removed.length && !s.changed.length && !s.elements
+
+  const rev = reply((d) => { d.slides.reverse() })
+  ok(!rev.none && rev.moved.length === n - 1 && quiet(rev), `slides reversed: not "no changes" — ${rev.moved.length} of ${n} slides move, none is added, removed or edited`)
+  const last = reply((d) => { d.slides.push(d.slides.splice(1, 1)[0]) })
+  ok(!last.none && JSON.stringify(last.moved) === JSON.stringify([ids[1]]), `slide 2 put last: one slide moves, and it is that one (${JSON.stringify(last.moved)})`)
+  const swap = reply((d) => { [d.slides[3], d.slides[4]] = [d.slides[4], d.slides[3]] })
+  ok(swap.moved.length === 1 && ids.slice(3, 5).includes(swap.moved[0]), `two neighbours swapped: one slide moves (${JSON.stringify(swap.moved)})`)
+  const cut = reply((d) => { d.slides.splice(2, 3); d.slides.reverse() })
+  ok(cut.removed.length === 3 && cut.moved.length === n - 4, `three removed and the rest reversed: 3 removed, ${cut.moved.length} of the ${n - 3} kept move`)
+  const drop = reply((d) => { d.slides.splice(2, 3) })
+  ok(drop.removed.length === 3 && !drop.moved.length, 'three removed, order kept: nothing moves')
+
+  const theme = reply((d) => { d.theme.background = '#ff00ff'; d.theme.color = '#00ff00' })
+  ok(!theme.none && JSON.stringify(theme.theme) === '["background","color"]' && quiet(theme), `theme colours changed: named by key (${JSON.stringify(theme.theme)})`)
+  const tokens = reply((d) => { delete d.theme.tokens })
+  ok(!tokens.none && JSON.stringify(tokens.theme) === '["tokens"]', 'a theme key removed is a theme change')
+  const size = reply((d) => { d.size = { width: 720, height: 1280 } })
+  ok(!size.none && size.size === '1280×720 → 720×1280', `slide size changed: ${size.size}`)
+  const title = reply((d) => { d.title = 'Another title' })
+  ok(!title.none && title.title === 'Another title', `title changed: ${title.title}`)
+  ok(reply((d) => { delete d.title }).title === '', 'a title the reply left out is a change too')
+
+  const na = Object.keys(deck.assets ?? {}).length
+  const noAssets = reply((d) => { delete d.assets })
+  ok(!noAssets.none && noAssets.assets.removed === na && noAssets.assets.used > 0 && noAssets.assets.used <= na, `assets deleted: ${noAssets.assets.removed} removed, ${noAssets.assets.used} of them still used by the slides`)
+  const picLive = JSON.parse(full)
+  picLive.assets = { ...picLive.assets, photo: 'data:image/png;base64,AAAA', spare: 'data:image/png;base64,BBBB', face: 'data:font/woff2;base64,CCCC' }
+  picLive.slides[0].elements.push({ id: 'pic', type: 'image', src: 'asset:photo', x: 0, y: 0, w: 10, h: 10 })
+  picLive.fonts = [...picLive.fonts, { family: 'Own Face', asset: 'face' }]
+  const pic = (fn: (d: any) => void) => { const d = JSON.parse(JSON.stringify(picLive)); fn(d); return summarizeReplace(picLive, d) }
+  const lost = pic((d) => { delete d.assets.photo })
+  ok(lost.assets.removed === 1 && lost.assets.used === 1 && quiet(lost), 'a picture’s bytes removed while its slide still shows it: 1 removed, 1 still in use, no slide counted as changed')
+  const spare = pic((d) => { delete d.assets.spare })
+  ok(!spare.none && spare.assets.removed === 1 && spare.assets.used === 0, 'an asset nothing uses removed: 1 removed, 0 still in use')
+  const both = pic((d) => { delete d.assets.photo; d.slides[0].elements.pop() })
+  ok(both.assets.removed === 1 && both.assets.used === 0 && both.changed.length === 1, 'the picture and its bytes removed together: not in use, and the slide is counted as changed')
+  const face = pic((d) => { delete d.assets.face })
+  ok(face.assets.used === 1, 'the bytes of a font the deck still lists: still in use')
+  const swapped = pic((d) => { d.assets.photo = 'data:image/png;base64,ZZZZ'; d.assets.extra = '<svg/>' })
+  ok(!swapped.none && swapped.assets.changed === 1 && swapped.assets.added === 1 && swapped.assets.removed === 0, 'a picture replaced under the same key and one added: 1 replaced, 1 added')
+
+  const nf = (deck.fonts ?? []).length
+  const noFonts = reply((d) => { delete d.fonts })
+  ok(!noFonts.none && noFonts.fonts.removed.length === nf && noFonts.fonts.used === nf, `fonts removed: ${JSON.stringify(noFonts.fonts.removed)}, ${noFonts.fonts.used} still named by the theme or the slides`)
+  const unusedFont = pic((d) => { d.fonts.pop() })
+  ok(JSON.stringify(unusedFont.fonts.removed) === '["Own Face"]' && unusedFont.fonts.used === 0, 'a font nothing names removed: 1 removed, 0 still in use')
+  const rich = pic((d) => { d.slides[1].elements.find((e: any) => e.type === 'text').html = '<span style="font-family: &quot;Own Face&quot;, serif">x</span>'; d.fonts.pop() })
+  ok(rich.fonts.used === 1, 'a font named only in the inline style of a text: still in use')
+  const said = pic((d) => { d.slides[1].elements.find((e: any) => e.type === 'text').html = 'Set in Own Face'; d.fonts.pop() })
+  ok(said.fonts.used === 0, 'a font only mentioned in a sentence is not in use')
+  const refaced = pic((d) => { d.fonts[0] = { ...d.fonts[0], weight: '400' }; d.fonts.push({ family: 'New Face', asset: 'builtin:x' }) })
+  ok(!refaced.none && JSON.stringify(refaced.fonts.changed) === JSON.stringify([picLive.fonts[0].family]) && JSON.stringify(refaced.fonts.added) === '["New Face"]', 'a face changed and a family added: each named')
+
+  const other = reply((d) => { d.meta = { author: 'Someone' }; d.present = { controls: false }; d.layouts = [d.slides[0]] })
+  ok(!other.none && JSON.stringify(other.other.sort()) === '["layouts","meta","present"]', `other document keys that differ are named (${JSON.stringify(other.other)})`)
+  const ident = reply((d) => { d.docId = 'foreign'; d.collab = { room: 'r', key: 'k' }; d.readonly = true; d.template = true; d.modified = '2000-01-01T00:00:00.000Z' })
+  ok(ident.none, 'identity, capability and the modified stamp are not content: nothing to apply')
+  const reordered = JSON.parse(full)
+  const keysBack = Object.fromEntries(Object.keys(reordered).reverse().map((k) => [k, reordered[k]]))
+  ok(summarizeReplace(deck, keysBack as typeof deck).none, 'the document’s keys in another order: nothing differs')
+  for (const [name, s] of Object.entries({ rev, last, theme, size, title, noAssets, noFonts, other, spare, swapped, refaced })) ok(!s.none, `${name}: never "nothing would change"`)
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

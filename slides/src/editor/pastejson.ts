@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
 // What "Replace from JSON…" does with the text BEFORE the document gate sees
-// it, and what it tells the person about the result. Pure (no DOM, no imports
-// at run time) so scripts/test-slides-pastejson.ts runs it under plain node.
+// it, and what it tells the person about the result. Pure (no DOM; its two
+// imports are a list of keys and a walk over plain data) so
+// scripts/test-slides-pastejson.ts runs it under plain node.
 //
 // The text comes back from a chatbot. Chat tools wrap code in a Markdown fence,
 // put a sentence before it, leave a trailing comma, or stop mid-reply at their
@@ -18,6 +19,9 @@
 // the line and column they can find in the textarea (engine messages differ:
 // Safari's carry no position at all). The cleaned text then goes through
 // parseDocInputReport and the untrusted shape gate exactly as before.
+
+import { FROM_LIVE } from '../../../kernel/src/docfields.ts'
+import { referencedAssetKeys } from '../assets.ts'
 
 export type Repair = 'fence' | 'prose' | 'commas'
 
@@ -181,7 +185,17 @@ export function docRejection(json: string): Rejection {
 }
 
 interface HasId { id: string }
-interface DocLike { slides: (HasId & { elements?: HasId[] })[] }
+interface SlideLike extends HasId { elements: HasId[] }
+/** The document as far as the summary reads it: BentoDoc fits. */
+interface DocLike {
+  slides: SlideLike[]
+  layouts?: SlideLike[]
+  title?: string
+  size?: { width: number; height: number }
+  theme?: object
+  assets?: Record<string, string>
+  fonts?: { family: string }[]
+}
 
 /**
  * Deep equality that ignores key order (the gate rebuilds objects). A
@@ -204,15 +218,54 @@ export interface ReplaceSummary {
   added: string[]
   removed: string[]
   changed: string[]
+  /** slides both decks have that sit somewhere else among the kept ones: the
+   *  fewest that have to move to turn one order into the other */
+  moved: string[]
   /** elements added, removed or edited on the slides both decks have */
   elements: number
+  /** the new title, when it differs */
+  title: string | null
+  /** 'W×H → W×H', when the slide size differs */
+  size: string
+  /** the theme's settings that differ, by key */
+  theme: string[]
+  /** `assets` by key; `used`: removed ones the new deck still refers to */
+  assets: { added: number; removed: number; changed: number; used: number }
+  /** `fonts` by family; `used`: removed ones the new deck still names */
+  fonts: { added: string[]; removed: string[]; changed: string[]; used: number }
+  /** every other document key that differs (layouts, present, meta, …) */
+  other: string[]
+  /** nothing above differs: applying would change nothing a person can see */
+  none: boolean
 }
 
-/** What replacing `live` with `next` does, by slide id. Ids and counts only. */
+/** Not content, so not in the summary: identity and capability stay the open
+ *  deck's whatever the reply says (FROM_LIVE), and `modified` is a stamp the
+ *  editor writes on every edit. */
+const ASIDE = new Set<string>([...FROM_LIVE, 'modified'])
+
+/** The font families a string names: a stack, or the styles in rich text. */
+const families = (s: string) => s.replace(/&quot;|&#39;|["']/g, '').toLowerCase().split(/[,;:<>=]/).map((x) => x.trim())
+/** Does `v` name the font family `fam` (lower case)? A string counts under a
+ *  font key, inside inline styles, and anywhere in the theme (`all`). */
+function namesFont(v: unknown, fam: string, all: boolean, key = ''): boolean {
+  if (typeof v === 'string') return (all || /font|family/i.test(key) || /font-family/i.test(v)) && families(v).includes(fam)
+  if (Array.isArray(v)) return v.some((x) => namesFont(x, fam, all, key))
+  return isObj(v) && Object.keys(v).some((k) => namesFont(v[k], fam, all, k))
+}
+
+/**
+ * What replacing `live` with `next` does: the slides by id, their order, and
+ * every other part of the document. Ids, keys and counts only. `next` is the
+ * reply AFTER the gate, so what is compared is what would be applied.
+ */
 export function summarizeReplace(live: DocLike, next: DocLike): ReplaceSummary {
   const was = new Map(live.slides.map((s) => [s.id, s]))
-  const now = new Set(next.slides.map((s) => s.id))
-  const sum: ReplaceSummary = { before: live.slides.length, after: next.slides.length, added: [], removed: [], changed: [], elements: 0 }
+  const now = new Map(next.slides.map((s, i) => [s.id, i]))
+  const sum: ReplaceSummary = {
+    before: live.slides.length, after: next.slides.length, added: [], removed: [], changed: [], moved: [], elements: 0,
+    title: null, size: '', theme: [], assets: { added: 0, removed: 0, changed: 0, used: 0 }, fonts: { added: [], removed: [], changed: [], used: 0 }, other: [], none: false,
+  }
   for (const s of live.slides) if (!now.has(s.id)) sum.removed.push(s.id)
   for (const s of next.slides) {
     const old = was.get(s.id)
@@ -227,5 +280,52 @@ export function summarizeReplace(live: DocLike, next: DocLike): ReplaceSummary {
     }
     sum.elements += els.size
   }
+  // Order: the kept slides, in the live order, by where the reply puts them.
+  // Those on the longest rising run stay; the rest are the ones that move.
+  const kept = live.slides.filter((s) => now.has(s.id))
+  const at = kept.map((s) => now.get(s.id)!)
+  const run = at.map(() => 1)
+  const prev = at.map(() => -1)
+  let best = -1
+  at.forEach((v, i) => {
+    for (let j = 0; j < i; j++) if (at[j] < v && run[j] >= run[i]) { run[i] = run[j] + 1; prev[i] = j }
+    if (best < 0 || run[i] > run[best]) best = i
+  })
+  const stay = new Set<number>()
+  for (let i = best; i >= 0; i = prev[i]) stay.add(i)
+  sum.moved = kept.filter((_, i) => !stay.has(i)).map((s) => s.id)
+
+  // The rest of the document, key by key.
+  const L = live as unknown as Record<string, unknown>
+  const N = next as unknown as Record<string, unknown>
+  const differ = (a: unknown, b: unknown) => [...new Set([...Object.keys(isObj(a) ? a : {}), ...Object.keys(isObj(b) ? b : {})])]
+    .filter((k) => !same((a as Record<string, unknown> | undefined)?.[k], (b as Record<string, unknown> | undefined)?.[k]))
+  if ((live.title ?? '') !== (next.title ?? '')) sum.title = next.title ?? ''
+  const px = (z?: { width: number; height: number }) => z ? z.width + '×' + z.height : '?'
+  if (!same(live.size, next.size)) sum.size = px(live.size) + ' → ' + px(next.size)
+  sum.theme = differ(live.theme, next.theme)
+  const la = live.assets ?? {}
+  const na = next.assets ?? {}
+  const refs = referencedAssetKeys(next as unknown as Parameters<typeof referencedAssetKeys>[0])
+  for (const k of Object.keys(na)) if (!(k in la)) sum.assets.added++; else if (la[k] !== na[k]) sum.assets.changed++
+  for (const k of Object.keys(la)) if (!(k in na)) { sum.assets.removed++; if (refs.has(k)) sum.assets.used++ }
+  const faces = (d: DocLike) => {
+    const m = new Map<string, unknown[]>()
+    for (const f of d.fonts ?? []) m.set(f.family, [...(m.get(f.family) ?? []), f])
+    return m
+  }
+  const lf = faces(live)
+  const nf = faces(next)
+  for (const [fam, list] of nf) if (!lf.has(fam)) sum.fonts.added.push(fam); else if (!same(lf.get(fam), list)) sum.fonts.changed.push(fam)
+  for (const fam of lf.keys()) {
+    if (nf.has(fam)) continue
+    sum.fonts.removed.push(fam)
+    const f = fam.toLowerCase()
+    if (namesFont(next.theme, f, true) || namesFont(next.slides, f, false) || namesFont(next.layouts, f, false)) sum.fonts.used++
+  }
+  const told = new Set(['slides', 'title', 'size', 'theme', 'assets', 'fonts'])
+  sum.other = differ(L, N).filter((k) => !told.has(k) && !ASIDE.has(k))
+  sum.none = !(sum.added.length || sum.removed.length || sum.changed.length || sum.moved.length || sum.title !== null || sum.size || sum.theme.length ||
+    sum.assets.added || sum.assets.removed || sum.assets.changed || sum.fonts.added.length || sum.fonts.removed.length || sum.fonts.changed.length || sum.other.length)
   return sum
 }

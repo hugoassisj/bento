@@ -1509,7 +1509,10 @@ export class Editor {
    *  naming each repair, and says why when it cannot be read (cut off, a
    *  syntax error at a line and column, not a document). Nothing is applied
    *  until the summary of the change has been shown: the first press reviews,
-   *  the second applies, and removing slides needs its own tick. */
+   *  the second applies, and removing slides (or pictures, assets or fonts
+   *  the deck still uses) needs its own tick. The summary covers the whole
+   *  document — slide order, title, size, theme, assets, fonts and any other
+   *  key — so nothing is applied that it does not describe. */
   private openReplaceJson() {
     if (document.querySelector('.ed-replace')) return
     const body = div('ed-replace')
@@ -1625,7 +1628,10 @@ export class Editor {
         report.push('- ' + text)
       }
       const ids = (xs: string[]) => xs.slice(0, 8).join(', ') + (xs.length > 8 ? ', …' : '')
-      const slidesLine = (line: (v: Record<string, string>) => string, xs: string[], err = false) => say(line({ n: String(xs.length), ids: '\u0001' }), err, ids(xs))
+      // a line that ends in a list of names (slide ids, theme keys, families)
+      const slidesLine = (line: (v: Record<string, string>) => string, xs: string[], err = false, more: Record<string, string> = {}) => {
+        if (xs.length) say(line({ n: String(xs.length), ids: '\u0001', ...more }), err, ids(xs))
+      }
       const c = cleanPastedJson(ta.value)
       for (const r of c.repaired) {
         say(r === 'fence' ? t('Repaired: took the JSON out of a Markdown code fence')
@@ -1649,17 +1655,38 @@ export class Editor {
       const r = parsed.report
       const sum = summarizeReplace(this.store.doc, parsed.doc)
       say(t('Slides: {before} → {after}', { before: String(sum.before), after: String(sum.after) }))
-      if (sum.added.length) slidesLine((v) => t('Slides added ({n}): {ids}', v), sum.added)
-      if (sum.removed.length) slidesLine((v) => t('Slides removed ({n}): {ids}', v), sum.removed, true)
-      if (sum.changed.length) slidesLine((v) => t('Slides changed ({n}): {ids}', v), sum.changed)
+      slidesLine((v) => t('Slides added ({n}): {ids}', v), sum.added)
+      slidesLine((v) => t('Slides removed ({n}): {ids}', v), sum.removed, true)
+      slidesLine((v) => t('Slides changed ({n}): {ids}', v), sum.changed)
       if (sum.elements) say(t('Elements changed: {n}', { n: String(sum.elements) }))
-      if (!sum.added.length && !sum.removed.length && !sum.changed.length) say(t('No changes to the slides'))
+      slidesLine((v) => t('Slides moved to another place ({n}): {ids}', v), sum.moved)
+      // the rest of the document: whatever differs is said, so "nothing
+      // would change" below is only ever shown when that is the whole truth
+      if (sum.title !== null) say(t('Deck title changed to: {ids}', { ids: '\u0001' }), false, sum.title.slice(0, 80))
+      if (sum.size) say(t('Slide size changed: {ids}', { ids: '\u0001' }), false, sum.size)
+      slidesLine((v) => t('Theme settings changed ({n}): {ids}', v), sum.theme)
+      const { assets, fonts } = sum
+      if (assets.added) say(t('Pictures and other assets added: {n}', { n: String(assets.added) }))
+      if (assets.changed) say(t('Pictures and other assets replaced: {n}', { n: String(assets.changed) }))
+      if (assets.removed) say(t('Pictures and other assets removed: {n} ({used} still in use)', { n: String(assets.removed), used: String(assets.used) }), assets.used > 0)
+      slidesLine((v) => t('Fonts added ({n}): {ids}', v), fonts.added)
+      slidesLine((v) => t('Fonts changed ({n}): {ids}', v), fonts.changed)
+      slidesLine((v) => t('Fonts removed ({n}, {used} still in use): {ids}', v), fonts.removed, fonts.used > 0, { used: String(fonts.used) })
+      slidesLine((v) => t('Other deck settings changed ({n}): {ids}', v), sum.other)
+      if (sum.none) say(t('Nothing in the deck would change'))
       say(t('Fields dropped: {n}', { n: String(r.dropped.length) }))
       say(t('Warnings: {n}', { n: String(r.findings.counts.warning + r.findings.counts.error) }))
       for (const d of r.dropped) item(d.path + ' — ' + d.reason)
       for (const f of r.findings.findings) if (f.severity !== 'info') item(f.severity + ': ' + f.message + (f.slide ? ' (' + f.slide + (f.element ? '/' + f.element : '') + ')' : ''))
-      if (sum.removed.length) {
-        tickText.textContent = t('I understand: this removes {n} of {total} slides', { n: String(sum.removed.length), total: String(sum.before) })
+      // what goes and cannot be seen going: slides, and pictures, assets or
+      // fonts the deck that is left still uses — each needs the explicit tick
+      const gone = [
+        sum.removed.length ? t('{n} of {total} slides', { n: String(sum.removed.length), total: String(sum.before) }) : '',
+        assets.used ? t('pictures or other assets still in use: {n}', { n: String(assets.used) }) : '',
+        fonts.used ? t('fonts still in use: {n}', { n: String(fonts.used) }) : '',
+      ].filter(Boolean)
+      if (gone.length) {
+        tickText.textContent = t('I understand, this removes: {list}', { list: gone.join('; ') })
         confirmRow.hidden = false
       }
       reviewed = ta.value
@@ -1671,7 +1698,7 @@ export class Editor {
       // shown as not ready while the summary is fresh; a press now does nothing
       applyB.setAttribute('aria-disabled', 'true')
       readyTimer = window.setTimeout(() => applyB.removeAttribute('aria-disabled'), 500)
-      if (sum.removed.length) {
+      if (gone.length) {
         // a disabled button drops keyboard focus on the page behind the scrim
         if (document.activeElement === applyB) tick.focus()
         applyB.disabled = true
