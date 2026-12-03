@@ -39,8 +39,12 @@
 //     nothing is cut or coerced in silence (20,000 characters, 40 elements,
 //     chart numbers, a value the gate would hold differently); no binding is
 //     dropped without a word (a layout, a bound gap, own opacity " /a");
-//     a note is only said when true; ok means taken, every op is in applied
-//     or skipped by its index, and a reply is bounded.
+//     a note is only said when true; ok means taken, ops are listed in
+//     applied or skipped by their index, and a reply is bounded;
+//   - a write the derive pass undoes (geometry an auto-layout frame owns) is
+//     refused with advice that works, or noted on an insert, and a sweep of
+//     random geometry writes over every frame child finds the reply equal
+//     to the settled deck every time.
 // Ported cases from upstream PR #532's scripts/test-slides-assistant.ts
 // (its ops section and condition C payloads), on the live-document patch.
 
@@ -76,7 +80,7 @@ const sweep = (doc: BentoDoc, ops: unknown, opts: Obj = {}) => patchDoc(doc, ops
 const inline = (h: string) => h.replace(/<(?!\/?(?:b|i|s|code|br)>|a href="https?:\/\/[^"]*">|\/a>)[^>]*>/gi, '')
 const runFmt = (doc: BentoDoc, ops: unknown, opts: Obj = {}) => patchDoc(doc, ops, opts, { ...env, san: { ...env.san, html: inline } })
 const rep = (r: { report: PatchReport | PatchError }) => r.report as PatchReport
-// every op is in `applied` (it passed) or in `skipped` (refused, with the reason), by its index
+// an op is in `applied` (it passed) or in `skipped` (refused, with the reason), by its index
 const why = (R: PatchReport, i: number): string => R.skipped.find((x) => x.i === i)?.reason ?? ''
 const bytes = (s: string) => Buffer.byteLength(s, 'utf8')
 // The deck as the running editor holds it: every commit is followed by the
@@ -503,6 +507,14 @@ console.log('\npatch: nothing is cut or coerced in silence')
     ['add notes', { op: 'add', after: 1, layout: 'title', title: 'T', notes: long }],
     ['add … from title', { op: 'add', after: 1, from: 2, title: long }],
     ['add elements md', { op: 'add', after: 1, layout: 'blank', elements: [{ type: 'text', md: long, x: 0, y: 0, w: 100 }] }],
+    // html and code content are the same words in another form: the same limit
+    ['set html', { op: 'set', id: '1/sd-title', html: long }],
+    ['set content', { op: 'set', id: `${d.slides.findIndex((s) => s.elements.some((e) => e.type === 'code')) + 1}/${d.slides.flatMap((s) => s.elements).find((e) => e.type === 'code')!.id}`, content: long }],
+    ['edits html', { op: 'edits', id: '1/sd-title', html: long }],
+    ['cells html', { op: 'cells', id: '11/sd-table', row: 1, col: 1, html: long }],
+    ['insert html', { op: 'insert', slide: 1, type: 'text', html: long, x: 0, y: 0, w: 100 }],
+    ['insert content', { op: 'insert', slide: 1, type: 'code', content: long, x: 0, y: 0, w: 100, h: 100 }],
+    ['add elements html', { op: 'add', after: 1, layout: 'blank', elements: [{ type: 'text', html: long, x: 0, y: 0, w: 100 }] }],
   ]
   const bad = cases.filter(([, op]) => { const c = one(op); return c.R.committed || c.r.next !== null || !/25000 characters/.test(c.why) || !/20000/.test(c.why) }).map(([n]) => n)
   ok(bad.length === 0, `a text, code or note over 20,000 characters is refused whole, with both numbers, in all ${cases.length} places it can be written (not refused: ${bad.join(', ') || 'none'})`)
@@ -566,6 +578,13 @@ console.log('\npatch: no binding is dropped without a word')
   ok(!gap.committed && /layout\.gap is bound to \$space\.cards/.test(gap.skipped[0]?.reason ?? '') && /"layout\.gap": "\$space\.cards"/.test(gap.skipped[0]?.reason ?? ''), `a literal over the bound gap is refused, and the advice is a line that works (${gap.skipped[0]?.reason})`)
   const gapD = run(d, [{ op: 'set', id: '17/sd-cards', layout: { gap: 24 }, detach: true }])
   ok(cards(gapD.next!).layout.gap === 24 && !cards(gapD.next!).themeRefs?.['layout.gap'], 'with "detach": true the gap is the literal and only that binding goes')
+  // a pad bound item by item (slide 8's tile): every form the refusal offers is one that works
+  const tile = (x: BentoDoc) => x.slides[7].elements.find((e) => e.id === 'sd-tile-c') as Obj
+  const bp = rep(run(d, [{ op: 'set', id: '8/sd-tile-c', layout: { pad: [8, 8, 8, 8] } }])).skipped[0]?.reason ?? ''
+  const rebind = run(d, [{ op: 'set', id: '8/sd-tile-c', 'layout.pad.0': '$space.gap' }])
+  const padLit = run(d, [{ op: 'set', id: '8/sd-tile-c', layout: { pad: [8, 8, 8, 8] }, detach: true }])
+  ok(/"layout\.pad\.0": "\$space\.pad" is its binding now/.test(bp) && /"detach": true/.test(bp) && !/\{"layout\.pad": \{/.test(bp), `a literal over a bound pad is refused, and offers only forms that are taken (${bp})`)
+  ok(rep(rebind).committed && tile(settled(rebind.next!)).layout.pad[0] === 16 && tile(rebind.next!).themeRefs['layout.pad.0'] === '$space.gap' && rep(padLit).committed && JSON.stringify(tile(settled(padLit.next!)).layout.pad) === '[8,8,8,8]' && !Object.keys(tile(padLit.next!).themeRefs ?? {}).some((k) => k.startsWith('layout.pad')), 'rebinding one side by its dotted path and writing the literal with "detach": true both apply and hold')
   // --- a nested binding can be written, both ways
   for (const [how, op] of [['an object', { op: 'set', id: '17/sd-cards', layout: { gap: '$space.gap' } }], ['a dotted path', { op: 'set', id: '17/sd-cards', 'layout.gap': '$space.gap' }]] as Array<[string, Obj]>) {
     const r = run(d, [op])
@@ -598,6 +617,11 @@ console.log('\npatch: no binding is dropped without a word')
   const plain = run(d, [{ op: 'set', id: `17/${cap.id}`, color: 'tx2 +4%' }])
   const capP = plain.next!.slides[16].elements.find((e) => e.id === cap.id) as Obj
   ok(rep(plain).committed && capP.themeRefs.color === 'tx2 +4%' && /^#[0-9a-f]{6}$/i.test(capP.color) && (rep(plain).notes ?? []).some((x) => x.startsWith(`17/${cap.id} color: `) && /opacity/.test(x) && /tx2 \+4% \/a/.test(x)), `the same slot without " /a" makes it opaque and the reply says the opacity went, and how to keep it (${(rep(plain).notes ?? [])[0]})`)
+  // a main's copies follow it: the note names them as well
+  const mainC = run(d, [{ op: 'set', id: '1/sd-hint-label', color: 'tx2' }])
+  const copiesC = settled(mainC.next!).slides[0].elements.filter((e: Obj) => e.component?.id === 'sd-cmp-keyhint' && e.component.key === 'k3' && !e.component.main) as Obj[]
+  const mnote = (rep(mainC).notes ?? [])[0] ?? ''
+  ok(copiesC.length === 2 && copiesC.every((e) => e.color === '#B6C1D2') && copiesC.every((e) => mnote.includes(`1/${e.id}`)) && /^1\/sd-hint-label color: .*as are its copies/.test(mnote), `a main's colour written without " /a" flattens its copies too, and the note names them (${mnote})`)
   const fresh = rep(run(d, [{ op: 'insert', slide: 2, type: 'text', md: 'x', x: 0, y: 0, w: 10, color: 'tx2 /a' }, { op: 'set', id: '2/sd-title', fontSize: '$size.kicker /a' }]))
   ok(fresh.skipped.length === 1 && /\/a/.test(fresh.skipped[0].reason) && fresh.skipped[0].i === 1, `" /a" on a size is refused; on a new element with no opacity of its own it is the plain slot (${fresh.skipped[0]?.reason})`)
 }

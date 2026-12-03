@@ -422,12 +422,16 @@ before it was refused. A field a verb does not take is refused with the list
 of the ones it does.
 
 **The reply says what the deck holds.** Nothing is cut or coerced behind an
-ok: a text, code block or note over 20,000 characters, more than 40 elements
+ok: a text (markdown or html), code block or note over 20,000 characters, more than 40 elements
 in one `add` (or 40 inserts, 20 adds, 200 sets), chart data that are not
 numbers, and a value the format would hold differently (`x: "12"` for `12`)
-are refused with the reason. What a patch does beyond its ops as written is
-in `notes`: markup the sanitizer removed, bindings a layout dropped, an
-opacity lost. `loads` names the remote addresses it introduced (a picture the
+are refused with the reason. So is a value the deck would not keep once it
+is laid out: `x` or `w` on an element an auto-layout frame places is refused
+with what to write instead (`at` for its slot, `"sizing": {"w": "fixed"}`
+for one that fills, `"parentId": null` to take it out of the frame). What a
+patch does beyond its ops as written is in `notes`: markup the sanitizer
+removed, bindings a layout dropped, an opacity lost (a component main's
+copies with it), where a frame put an element you inserted. `loads` names the remote addresses it introduced (a picture the
 deck will fetch, a link). A patch carries 500 ops at most; over that it is
 refused in one line (`bad-patch`), so send it in parts. A committed patch
 is one undo step; ⌘Z restores the deck byte for byte. It is applied to the

@@ -18338,9 +18338,18 @@ behind an ok. What follows from it:
   `ok: false` always means nothing changed: `err: 'refused'` when an op was
   refused, beside `bad-patch`, `stale`, `readonly`, `failed`. A dry run that
   would apply is `ok` with `dryRun` and `committed: false`.
-- **`applied` and `skipped`**, the issue's names: every op is in one of them
-  with its index `i`. A refused patch lists nothing as applied.
-- **Refuse, do not cut.** A text over 20,000 characters, 45 elements in an
+- **`applied` and `skipped`**, the issue's names, each entry with its index
+  `i`. A taken patch puts every op in one of them; a refused patch lists the
+  refused ops in `skipped` and nothing in `applied`, so an op that would have
+  passed is in neither.
+- **A write the derive pass undoes is refused.** Every key an op wrote is
+  read back from the deck as it stands after the derive pass (frames laid
+  out, copies after their mains); a value it does not keep refuses the op
+  with what keeps it and what to write instead (`at`, `sizing`,
+  `parentId: null`, `layout.hug`), and on an element an insert created it is
+  a note. A patch that would settle back to the deck as it was commits
+  nothing, so no undo step is empty.
+- **Refuse, do not cut.** A text (markdown or html) or code over 20,000 characters, 45 elements in an
   add, chart data that are not numbers, a pie given the wrong count: refused
   whole with the numbers. The gate's result is compared with what the op
   wrote, so a value it would hold differently is refused by its path.

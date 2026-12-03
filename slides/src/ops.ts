@@ -43,10 +43,11 @@
 // its content verbs first, then add, remove, move.
 //
 // ALL OR NOTHING (the batch-update contract). Every op is run on a copy and
-// every result gated before anything is committed; if any op is refused,
-// nothing changes. The report sorts the ops into `applied` and `skipped`,
-// each entry with its index `i` in the patch: what the op resolved to, or
-// why it was refused and what to do instead. `ok` says the patch was TAKEN
+// every result gated, and read back after the derive pass, before anything
+// is committed; if any op is refused, nothing changes. `applied` lists the
+// ops taken and `skipped` the refused ones, each with its index `i` in the
+// patch: what the op resolved to, or why it was refused and what to do
+// instead (a refused patch lists nothing as applied). `ok` says the patch was TAKEN
 // (every op passed; with `{ partial: true }`, at least one did): `ok: false`
 // always means nothing changed. `{ partial: true }` applies what passes (the
 // Assistant's old behaviour), and a refused op leaves nothing behind
@@ -439,7 +440,12 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
         dropRefs(holder, path)
         ;(holder.themeRefs ??= {})[path] = r.ref
         wroteKey(holder, 'themeRefs')
-        if (r.lost) notes.push(`${label} ${path}: ${short(cur)} had an opacity of its own and is now the plain ${r.ref}; write "${r.ref} /a" to keep a field's opacity`)
+        if (r.lost) {
+          // a main's copies follow it, unless they keep that field as their own
+          const c = (holder as El).component, top = path.split('.')[0]
+          const copies = c?.main ? work.flatMap((s) => s.elements.filter((e) => e.component?.id === c.id && e.component.key === c.key && !e.component.main && !e.component.over?.includes(top)).map((e) => `${num(s)}/${e.id}`)) : []
+          notes.push(`${label} ${path}: ${short(cur)} had an opacity of its own and is now the plain ${r.ref}${copies.length ? `, as are its copies ${copies.slice(0, 8).join(', ')}${copies.length > 8 ? ` (+${copies.length - 8})` : ''}` : ''}; write "${r.ref} /a" to keep a field's opacity`)
+        }
         did++
         return
       }
@@ -447,7 +453,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       const bound = refsUnder(holder, path)
       if (bound.length && !detach) {
         if (sameValue(cur, v)) return
-        refuse(`${bound.map((p) => `${p} is bound to ${holder.themeRefs![p]}`).join(', ')}: name a slot or token to rebind ("${bound[0]}": "${holder.themeRefs![bound[0]]}")${bound[0] === path ? '' : `, write only the keys you mean ({"${path}": {…}})`}, or add "detach": true to write a literal`)
+        refuse(`${bound.map((p) => `${p} is bound to ${holder.themeRefs![p]}`).join(', ')}: rebind by name ("${bound[0]}": "${holder.themeRefs![bound[0]]}" is its binding now), or add "detach": true to write a literal`)
         return
       }
       if (v === null ? cur === undefined : JSON.stringify(cur) === JSON.stringify(v)) return
@@ -506,7 +512,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
   const fits = (t: unknown, what = 'text'): boolean => !str(t) || t.length <= TEXT_EDIT_MAX || (refuse(`${what} is ${t.length} characters; one op writes ${TEXT_EDIT_MAX} at most (split it over two elements)`), false)
   /** the new html for a text the outline printed: unchanged when the text is the outline's own */
   const newHtml = (o: Obj, old: string, addr: string): string | null => {
-    if (str(o.html)) return o.html
+    if (str(o.html)) return fits(o.html, 'html') ? o.html : null
     if (!str(o.text)) { refuse('give text (markdown, as the outline prints it) or html'); return null }
     if (CUT.test(o.text)) { refuse(`that text was cut short in the outline; read outline({ slide: ${addr.split('/')[0]} }) for the whole of it`); return null }
     if (!fits(o.text)) return null
@@ -639,7 +645,8 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       const at = o.at
       delete o.id; delete o.detach; delete o.at
       let did = 0
-      if (str(o.md) && h.el.type === 'text') { if (!fits(o.md, 'md')) return; o.html = toHtml(o.md); delete o.md }
+      if (!fits(o.md, 'md') || !fits(o.html, 'html') || !fits(o.content, 'content')) return
+      if (str(o.md) && h.el.type === 'text') { o.html = toHtml(o.md); delete o.md }
       if ('parentId' in o) {
         const p = o.parentId
         delete o.parentId
@@ -711,7 +718,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       const elId = id ?? freshId(o.type)
       name(`insert ${num(s)}/${elId}`)
       if (str(o.text)) { if (o.type === 'code') o.content = o.text; else if (!str(o.md) && !str(o.html)) o.md = o.text; delete o.text }
-      if (!fits(o.md, 'md') || !fits(o.content, 'content')) return
+      if (!fits(o.md, 'md') || !fits(o.html, 'html') || !fits(o.content, 'content')) return
       const fields = literals(o, ['slide', 'use', 'at', 'parentId', 'texts'])
       if (!fields) return
       fields.id = elId
@@ -829,7 +836,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
         const raw: Obj[] = roleTexts.map((r) => ({ type: 'text', role: r, md: a[r] }))
         for (const x of given) {
           if (!isObj(x)) { refuse('elements: each is a compact element object'); continue }
-          if (!fits(x.md, 'elements md') || !fits(x.text, 'elements text') || !fits(x.content, 'elements content')) continue
+          if (!['md', 'text', 'html', 'content'].every((k) => fits(x[k], `elements ${k}`))) continue
           const el = literals(x)
           if (!el) continue
           if (str(el.id) && ownId(el.id) === false) continue
@@ -1030,9 +1037,10 @@ export interface Applied {
  * `partial`, at least one did), and each op in `applied` is in the deck now
  * (`committed`), would be (`dryRun`), or already was (`unchanged`).
  * `ok: false, err: 'refused'` — an op was refused and NOTHING changed;
- * `skipped` says which and why, `detail` what to do. Every op is in
- * `applied` or in `skipped`, never both, each with its index `i` in the
- * patch (the object form: content verbs, then add, remove, move).
+ * `skipped` lists the refused ops and why, `detail` what to do, `applied`
+ * is empty: an op that would have passed is in neither list. Each entry
+ * carries its index `i` in the patch (the object form: content verbs, then
+ * add, remove, move).
  */
 export interface PatchReport {
   ok: boolean
