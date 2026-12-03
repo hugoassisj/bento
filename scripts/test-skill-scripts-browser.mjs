@@ -210,6 +210,25 @@ try {
   const staleAt = (second?.findings ?? []).filter((f) => f.code === 'stale-colour').map((f) => `${f.element ?? ''}:${f.path}`).sort().join(' ')
   ok(staleAt === ':theme.chartPalette[0] c:option.color[0] loose:fill', `the accent change lists chartPalette, the chart colour and the unbound fill, not the bound one (${staleAt})`)
 
+  console.log('\na fourth card in a frame of component copies (round 3, finding 5)\n')
+  const T = (id, x, w, html, extra) => ({ id, type: 'text', x, y: 224, w, h: 60, html, fontSize: 20, color: '#FFFFFF', align: 'left', valign: 'top', ...extra })
+  const card = (n, x, comp, inRow, sizing) => { const c = (k) => ({ id: 'cmp', key: k, ...comp }); const gid = `g${n}`
+    return [{ id: `card${n}`, type: 'shape', shape: 'rect', x, y: 200, w: 336, h: 300, fill: '#223344', groupId: gid, layout: { dir: 'col', gap: 12, pad: [24, 24, 24, 24] }, component: c('k0'), ...(inRow ? { parentId: 'row', sizing: { w: 'fill' } } : {}) },
+      T(`head${n}`, x + 24, 288, `Heading ${n}`, { parentId: `card${n}`, groupId: gid, component: c('k1'), ...(sizing ? { sizing: { w: 'fill' } } : {}) }),
+      T(`body${n}`, x + 24, 288, `Body text for card ${n}, long enough to wrap.`, { parentId: `card${n}`, groupId: gid, component: c('k2'), ...(sizing ? { sizing } : {}) })] }
+  const cardsDoc = (sizing) => ({ format: 'bento/slides', compact: true, slides: [{ id: 'm', elements: card(0, 96, { main: true }, false) },
+    { id: 'r', elements: [{ id: 'row', type: 'shape', shape: 'rect', x: 96, y: 200, w: 1088, h: 300, fill: 'transparent', layout: { dir: 'row', gap: 40, pad: [0, 0, 0, 0], align: 'stretch' } },
+      ...[1, 2, 3, 4].flatMap((n) => card(n, 96 + (n - 1) * 376, {}, true, sizing))] }] })
+  const cardsDeck = join(dir, 'Cards.bento.html')
+  copyFileSync(shell, cardsDeck)
+  writeFileSync(join(dir, 'cards.json'), JSON.stringify(cardsDoc()))
+  const spillsOf = (r) => (r?.findings ?? []).filter((f) => f.code === 'frame-child-spills').length
+  const c1 = report(run(cardsDeck, 'cards.json'))
+  ok(spillsOf(c1) === 8, `four copies narrow the cards and the main's text width spills: frame-child-spills on all 8 text boxes (${spillsOf(c1)})`)
+  writeFileSync(join(dir, 'cards-fixed.json'), JSON.stringify(cardsDoc({ w: 'fill', h: 'fill' })))
+  const c2 = report(run(cardsDeck, 'cards-fixed.json'))
+  ok(spillsOf(c2) === 0 && !(c2?.findings ?? []).some((f) => f.code === 'text-overflow'), `sizing fill on the copies' text, as design-system.md says: no spill, no overflow (${(c2?.findings ?? []).map((f) => f.code).join(', ') || 'none'})`)
+
   console.log('\na text child is measured at the width written, not the one the frame gives it (frames.md)\n')
   const narrowDeck = join(dir, 'Narrow.bento.html')
   copyFileSync(shell, narrowDeck)

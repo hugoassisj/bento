@@ -108,6 +108,19 @@ copy `{ "groupId": "g-cta", "component": { "id": "button", "key": "k1",
   main in deck order is the main), with no finding.
 - Editing a main changes every copy in the deck. Change a main only when the
   user asks for that; otherwise override on the copy.
+- **Adding a card to a frame of copies.** Cards that fill a row share it, so
+  a new card narrows every card in the row, but a text box whose `w` comes
+  from the main keeps that width and spills out of its card; `validate()`
+  does not flag it (`drive.cjs` reports `frame-child-spills`). To fix it
+  without editing the main, give each copy's text boxes
+  `"sizing": { "w": "fill" }`, plus `"h": "fill"` on the one that should take
+  the leftover height. `sizing` is a key a copy keeps as its own, so the main
+  is untouched; the frame then sizes the text to its card and the copy
+  records the new `w` (and `h`) as overrides. Then fix any `text-overflow`
+  the narrower text causes (shorter words, or that `h` fill). If the main
+  itself sits in the frame, its text spills too and only an edit of the main
+  mends it: tell the user, and change the main only if they ask. A deck whose
+  card text already carries `sizing` needs only the new card.
 - Removing `component` from a copy's elements detaches it: they keep their
   values and stop following.
 

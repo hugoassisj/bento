@@ -54,6 +54,7 @@ const FIXES = {
   'svg-asset-missing': 'Add raw <svg>…</svg> markup under that key in `doc.assets`, or point "asset" at a key that exists.',
   'svg-asset-not-markup': 'Store raw <svg>…</svg> markup under the key (a data URI belongs to an image, as src "asset:<key>").',
   'asset-ref-unprefixed': 'Write "asset:<key>": an image or media src names an asset with the prefix.',
+  'frame-child-spills': 'Give the child "sizing": { "w": "fill" } (a component copy keeps sizing as its own), a smaller w, or give the frame more room.',
   'stale-colour': 'Write the new colour there too (or bind the element to the slot with themeRefs), unless the old one is meant to stay.',
   // found by this script, not by validate(): what role placement did
   'role-element-removed': 'Give the element all of x y w h (its role is then ignored), or put it in a frame.',
@@ -147,6 +148,22 @@ function assetFindings(slides, heads) {
           out.push({ severity: 'error', code: 'asset-ref-unprefixed', ...at, path: key, message: `${key} is "${v}", an asset key without the "asset:" prefix, so nothing loads.` })
         }
       }
+    }
+  }
+  return out
+}
+
+// ---- a child that runs past its auto-layout frame ----------------------------
+function frameSpills(slides) {
+  const out = []
+  for (const s of slides || []) {
+    const by = new Map((s.elements || []).map((e) => [e.id, e]))
+    for (const e of s.elements || []) {
+      const f = e.parentId && by.get(e.parentId)
+      if (!f || !f.layout || ![e.x, e.y, e.w, e.h, f.x, f.y, f.w, f.h].every((n) => typeof n === 'number')) continue
+      const past = Math.max(f.x - e.x, f.y - e.y, e.x + e.w - (f.x + f.w), e.y + e.h - (f.y + f.h))
+      if (past > 0.5) out.push({ severity: 'warning', code: 'frame-child-spills', slide: s.id, element: e.id, path: 'w',
+        message: `Runs ${Math.round(past)} px past its frame "${f.id}"${f.layout.clip ? ', which clips it' : ''}: the frame laid it out but it keeps a size the frame cannot hold.` })
     }
   }
   return out
@@ -311,7 +328,7 @@ async function main() {
     const builtDoc = await page.evaluate(() => { const d = window.bento.read(); delete d.assets; return d })
     const built = builtDoc.slides
     const heads = await page.evaluate(() => Object.fromEntries(Object.entries(window.bento.doc.assets || {}).map(([k, v]) => [k, String(v).slice(0, 200)])))
-    out.findings = [...roleLosses(doc, built), ...assetFindings(built, heads), ...(json && held ? staleColours(held.theme, builtDoc) : []), ...v.findings.filter((f) => f.code !== 'collab-secrets-present')]
+    out.findings = [...roleLosses(doc, built), ...assetFindings(built, heads), ...frameSpills(built), ...(json && held ? staleColours(held.theme, builtDoc) : []), ...v.findings.filter((f) => f.code !== 'collab-secrets-present')]
       .map((f) => ({ severity: f.severity, code: f.code, slide: f.slide, element: f.element, path: f.path, message: f.message, fix: fixFor(f.code) }))
     out.counts = { error: 0, warning: 0, info: 0 }
     for (const f of out.findings) out.counts[f.severity] = (out.counts[f.severity] || 0) + 1
@@ -339,4 +356,4 @@ async function main() {
 if (require.main === module) {
   main().catch((e) => { console.error(JSON.stringify({ error: e.message, fix: e.fix || 'Check the arguments: node drive.cjs --help' })); process.exit(e.exit || 1) })
 }
-module.exports = { FIXES, fixFor, dropFix, roleLosses, assetFindings, staleColours }
+module.exports = { FIXES, fixFor, dropFix, roleLosses, assetFindings, staleColours, frameSpills }

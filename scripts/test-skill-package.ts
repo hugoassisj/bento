@@ -937,7 +937,7 @@ console.log('\ndrive.cjs: every entry of its report names the fix (round 2, chec
   const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as {
     FIXES: Record<string, string>; fixFor: (c: string) => string; dropFix: (r: string) => string; roleLosses: (input: unknown, built: unknown[]) => Array<Record<string, any>>
   }
-  const OWN = ['role-element-removed', 'role-keys-replaced', 'stale-colour', 'svg-asset-prefixed', 'svg-asset-missing', 'svg-asset-not-markup', 'asset-ref-unprefixed']
+  const OWN = ['role-element-removed', 'role-keys-replaced', 'stale-colour', 'frame-child-spills', 'svg-asset-prefixed', 'svg-asset-missing', 'svg-asset-not-markup', 'asset-ref-unprefixed']
   const missing = [...CODES].filter((c) => !drive.FIXES[c])
   ok(!missing.length, `every code validate.ts emits has a one-line fix (${CODES.size} codes${missing.length ? `; missing: ${missing.join(', ')}` : ''})`)
   const extra = Object.keys(drive.FIXES).filter((c) => !CODES.has(c) && !OWN.includes(c))
@@ -1141,6 +1141,35 @@ console.log('\nchanging the accent leaves copies behind (round 3, finding 4)\n')
   const stale = (drive.staleColours ?? (() => []))(accentDeck(A).theme, changed).map((f) => `${f.element ?? ''}:${f.path}`).sort()
   ok(stale.join(' ') === ':theme.chartPalette[0] :theme.table.headerBg c:option.color[0] c:option.series[0].itemStyle.color loose:fill', `drive.cjs's stale-colour finds exactly the copies (${stale.join(' ')})`)
   ok((drive.staleColours ?? (() => [1]))(accentDeck(A).theme, loadOpen(accentDeck(A)).doc).length === 0, '…and nothing when no theme colour changed')
+}
+
+console.log('\na card added to a frame of copies, without editing the main (round 3, finding 5)\n')
+{
+  const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as { frameSpills?: (s: unknown[]) => Array<Record<string, any>> }
+  const spills = (sl: unknown[]) => (drive.frameSpills ?? (() => [{ code: 'no frameSpills in drive.cjs' }]))(sl)
+  const TT = (id: string, x: number, y: number, w: number, h: number, html: string, extra: Record<string, unknown> = {}) => ({ ...T(id, '#FFFFFF'), x, y, w, h, html, ...extra })
+  const card = (n: number, gid: string, x: number, comp: Record<string, unknown>, parent: string | undefined, sizing?: Record<string, string>) => {
+    const c = (k: string) => ({ id: 'cmp', key: k, ...comp })
+    return [
+      R(`card${n}`, '#223344', { x, y: 200, w: 336, h: 300, ...(parent ? { parentId: parent, sizing: { w: 'fill' } } : {}), groupId: gid, layout: { dir: 'col', gap: 12, pad: [24, 24, 24, 24] }, component: c('k0') }),
+      TT(`head${n}`, x + 24, 224, 288, 30, `Heading ${n}`, { parentId: `card${n}`, groupId: gid, component: c('k1'), ...(sizing ? { sizing: { w: 'fill' } } : {}) }),
+      TT(`body${n}`, x + 24, 266, 288, 90, `Body text for card ${n}, long enough to wrap onto a few lines.`, { parentId: `card${n}`, groupId: gid, component: c('k2'), ...(sizing ? { sizing } : {}) }),
+    ]
+  }
+  const cardsDeck = (copies: number, sizing?: Record<string, string>) => ({ format: 'bento/slides', slides: [
+    { id: 's1', background: '#000000', transition: 'none', notes: '', elements: card(0, 'g0', 96, { main: true }, undefined) },
+    { id: 's2', background: '#000000', transition: 'none', notes: '', elements: [R('row', 'transparent', { x: 96, y: 200, w: 1088, h: 300, layout: { dir: 'row', gap: 40, pad: [0, 0, 0, 0], align: 'stretch' } }),
+      ...Array.from({ length: copies }, (_, i) => card(i + 1, `g${i + 1}`, 96 + i * 376, {}, 'row', sizing)).flat()] }] })
+  const three = loadOpen(cardsDeck(3)).doc, four = loadOpen(cardsDeck(4)).doc, fixed = loadOpen(cardsDeck(4, { w: 'fill', h: 'fill' })).doc
+  const box = (d: typeof three, id: string) => d.slides[1].elements.find((e) => e.id === id) as unknown as Record<string, any>
+  ok(spills(three.slides).length === 0, 'three copies fit their row')
+  ok(box(four, 'card1').w < 288 && box(four, 'head1').w === 288 && spills(four.slides).length === 8, `a fourth copy narrows every card (${Math.round(box(four, 'card1').w)} px) while the text keeps the main's 288 px: drive.cjs reports all 8 text boxes (${spills(four.slides).length})`)
+  ok(validateDoc(four as never).findings.every((f) => f.code !== 'frame-child-spills' && !/past its frame/.test(f.message)), '…which validate() does not')
+  const head = box(fixed, 'head1'), body = box(fixed, 'body1'), main = fixed.slides[0].elements.find((e) => e.id === 'head0') as unknown as Record<string, any>
+  ok(spills(fixed.slides).length === 0 && head.w === box(fixed, 'card1').w - 48 && head.component.over.includes('w') && main.w === 288 && !main.sizing, `with sizing w fill on the copies' text it fits (${Math.round(head.w)} px), recorded as an override of w, and the main is untouched`)
+  ok(body.component.over.includes('h') && validateDoc(fixed as never).findings.filter((f) => f.code === 'text-overflow').length === 0, 'with h fill on the body nothing overflows')
+  ok(/Adding a card to a frame of copies\.\*\* Cards that fill a row share it, so a new card narrows every card in the row, but a text box whose `w` comes from the main keeps that width and spills out of its card/.test(flat(ds)) && /give each copy's text boxes `"sizing": \{ "w": "fill" \}`, plus `"h": "fill"` on the one that should take the leftover height/.test(flat(ds)) && /If the main itself sits in the frame, its text spills too and only an edit of the main mends it: tell the user/.test(flat(ds)), 'design-system.md says what to do without editing the main, and when to ask')
+  ok(/Inside a component copy, `w` comes from the main: give the copy's text children `"sizing": \{ "w": "fill" \}`/.test(flat(fr)), 'frames.md agrees')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

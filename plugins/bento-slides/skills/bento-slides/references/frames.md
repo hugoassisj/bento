@@ -32,7 +32,9 @@ sets its width, and is not measured again: a box that `fill` or
 `align: "stretch"` then widens keeps the height of its narrower draft (too
 tall), and one it narrows overflows. So write each text child's `w` as the
 width the frame gives it: the frame's width less its side `pad` in a column,
-or its share of a row less the gaps.
+or its share of a row less the gaps. Inside a component copy, `w` comes
+from the main: give the copy's text children `"sizing": { "w": "fill" }`
+rather than a `w` of their own, so they follow the card's width.
 
 ```json
 { "id": "stats", "type": "shape", "shape": "rect", "x": 96, "y": 220, "w": 1088, "h": 240,
