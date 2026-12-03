@@ -372,7 +372,7 @@ runs content verbs first, then `add`, `remove`, `move`). The verbs:
 | `insert` | `{slide, use: "<component>", x?, y?, texts?, parentId?, at?}` | a copy of a component; `texts` keys are the main's text ids, and the copy keeps those words as its own |
 | `delete` | `{id}` or `"n/id"` | an element and everything inside it |
 | `slide` | `{slide, background?, transition?, hidden?, unnumbered?, name?, notes?, layout?, detach?}` | slide fields; `layout` re-arranges and restyles the slide onto a layout (the editor's "Apply layout") |
-| `add` | `{after, from?, layout?, id?, title?, subtitle?, body?, left?, right?, kicker?, quote?, attribution?, card1–3?, notes?, elements?}` | a new slide: a duplicate of `from` (ids kept, so it morphs with it) or a layout filled by role |
+| `add` | `{after, from?, layout?, id?, title?, subtitle?, body?, left?, right?, kicker?, quote?, attribution?, card1–3?, notes?, elements?}` | a new slide: a duplicate of `from` (ids kept, so it morphs with it) or a layout filled by role; `elements` join either; `from` with `layout` is refused (add from, then `slide {layout}`) |
 | `remove` | `{slide}` or a number | a slide, with its states |
 | `move` | `{slide, to}` | put slide N, with its states, where slide M is |
 
@@ -437,7 +437,9 @@ children in the array's order), and any binding the deck dropped as it
 settled that no op wrote. The reply describes the deck once every derive
 pass has run (copies after their mains, frames laid out) and the live deck
 is left holding exactly that; a patch after which the deck would never
-settle (a connector inside a frame) is refused. A field you write on a
+settle (a connector inside some frames) is refused, naming what keeps
+moving; a deck that already kept moving before your patch is not held
+against it. A field you write on a
 component copy becomes the copy's own, so a main and a copy can be changed
 in one patch. `loads` names the remote addresses it introduced (a picture the
 deck will fetch, a link). A patch carries 500 ops at most; over that it is

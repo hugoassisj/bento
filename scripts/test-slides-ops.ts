@@ -58,7 +58,7 @@ import { tokenSignature } from '../slides/src/tokens.ts'
 import { frameChildren } from '../slides/src/layout.ts'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { patchDoc, normalizeOps, remoteUrls, type PatchReport, type PatchError } from '../slides/src/ops.ts'
+import { patchDoc, normalizeOps, applyOps, remoteUrls, type PatchReport, type PatchError, type Op } from '../slides/src/ops.ts'
 import { validateDoc } from '../slides/src/validate.ts'
 import { sanitizeHtml, sanitizeSvgCss, sanitizeSvgMarkup } from '../slides/src/render.ts'
 import { mainSig, components } from '../slides/src/components.ts'
@@ -744,7 +744,7 @@ console.log('\nthe reply is the deck once it settles, placements are read back, 
   const d = opened()
   const at = (x: BentoDoc, n: number, id: string) => x.slides[n - 1].elements.find((e) => e.id === id) as Obj
   // every derive pass, as the editor and patchstore run them, until nothing moves
-  const fixed = (x: BentoDoc): BentoDoc => { const c = JSON.parse(JSON.stringify(x)) as BentoDoc; const m = { palette: paletteSignature(c), tokens: tokenSignature(c) }; for (let p = 0; p < 8 && derive(c, m); p++); return c }
+  const fixed = (x: BentoDoc): BentoDoc => { const c = JSON.parse(JSON.stringify(x)) as BentoDoc; const m = { palette: paletteSignature(c), tokens: tokenSignature(c) }; for (let p = 0, w = ''; p < 20; p++) { derive(c, m); const j = JSON.stringify(c.slides); if (j === w) break; w = j } return c }
   // a main's token: its copies settle over three passes and lose their own binding (the derive pass's, FU-60)
   const rad = run(d, [{ op: 'set', id: '17/sd-tile-a', radius: '$radius.lg' }])
   const rn = (rep(rad).notes ?? []).join(' | ')
@@ -757,8 +757,11 @@ console.log('\nthe reply is the deck once it settles, placements are read back, 
   // a connector laid out by a frame never settles: refused, with the way out
   const s1 = d.slides[0]
   const anchorEl = s1.elements.find((e: Obj) => !e.layout && !e.parentId && e.type !== 'text')!
-  const loop = rep(sweep(d, [{ op: 'insert', slide: 1, type: 'shape', shape: 'line', id: 'lx', x: 10, y: 10, w: 100, h: 4, fill: '#000000', from: { el: anchorEl.id }, parentId: 'sd-hints' }]))
-  ok(!loop.ok && !loop.committed && /the deck does not settle once laid out after it: 1\/lx \(a connector in frame sd-hints\) keeps moving; keep a connector out of frames \(leave out parentId\)/.test(why(loop, 0)), `a connector put in a hugging frame, which never settles, is refused with the way out (${why(loop, 0)})`)
+  const loop = rep(sweep(d, [{ op: 'insert', slide: 1, type: 'shape', shape: 'line', id: 'lx', x: 10, y: 10, w: 100, h: 4, fill: '#000000', from: { el: anchorEl.id }, parentId: 'sd-logo-col' }]))
+  ok(!loop.ok && !loop.committed && /the deck does not settle once laid out after it: 1\/lx \(a connector in frame sd-logo-col\) keeps moving; keep a connector out of frames \(leave out parentId\)/.test(why(loop, 0)), `a connector put in a frame it never settles in is refused with the way out (${why(loop, 0)})`)
+  // one that settles slowly (to the hundredth in about nine passes) is taken, and described settled
+  const slow = sweep(d, [{ op: 'insert', slide: 1, type: 'shape', shape: 'line', id: 'lx', x: 10, y: 10, w: 100, h: 4, fill: '#000000', from: { el: anchorEl.id }, parentId: 'sd-hints' }])
+  ok(rep(slow).committed && rep(slow).hash === deckHash(fixed(slow.next!)), `a connector in a hugging frame that settles over many passes is taken, its hash the settled deck's (${why(rep(slow), 0) || 'committed'})`)
   const free = sweep(d, [{ op: 'insert', slide: 1, type: 'shape', shape: 'line', id: 'lx', x: 10, y: 10, w: 100, h: 4, fill: '#000000', from: { el: anchorEl.id } }])
   ok(rep(free).committed, 'and outside the frame it is taken')
 
@@ -789,6 +792,58 @@ console.log('\nthe reply is the deck once it settles, placements are read back, 
   const sp1 = trimmed(d, [{ op: 'edits', id: '3/sd-title', text: '  spaced  ' }])
   const sp2 = rep(trimmed(fixed(sp1.next!), [{ op: 'edits', id: '3/sd-title', text: '  spaced  ' }]))
   ok(sp2.ok && !sp2.committed && sp2.applied[0]?.unchanged === true, `the same edge-spaced text sent twice: the second is unchanged, as the deck already reads that way (${JSON.stringify(sp2.applied)})`)
+
+  // settling is judged on the JSON: a connector and a shape wrapped in an
+  // auto-layout frame (select both, Shift+A) is a deck derive keeps calling
+  // changed though nothing moves; patches on it are taken
+  const wrapped = opened()
+  wrapped.slides.push({ id: 'cx', elements: [
+    { id: 'cx-frame', type: 'shape', shape: 'rect', x: 184, y: 284, w: 648, h: 152, rotation: 0, opacity: 1, fill: 'transparent', stroke: 'transparent', strokeWidth: 0, radius: 0, layout: { dir: 'row', gap: 16, pad: [16, 16, 16, 16], hug: true } },
+    { id: 'cx-a', type: 'shape', shape: 'rect', x: 200, y: 300, w: 160, h: 120, rotation: 0, opacity: 1, fill: '#888888', stroke: 'transparent', strokeWidth: 0, radius: 0, parentId: 'cx-frame' },
+    { id: 'cx-b', type: 'shape', shape: 'rect', x: 800, y: 300, w: 160, h: 120, rotation: 0, opacity: 1, fill: '#888888', stroke: 'transparent', strokeWidth: 0, radius: 0 },
+    { id: 'cx-l', type: 'shape', shape: 'line', x: 360, y: 358, w: 440, h: 4, rotation: 0, opacity: 1, fill: '#000000', stroke: 'transparent', strokeWidth: 2, radius: 0, parentId: 'cx-frame', from: { el: 'cx-a' }, to: { el: 'cx-b' } },
+  ] } as any)
+  derive(wrapped, deriveMemory(wrapped))
+  const onWrapped = rep(sweep(wrapped, [{ op: 'notes', slide: 5, text: 'still editable' }]))
+  ok(onWrapped.committed, `a patch on a deck holding a connector wrapped in a frame is taken (${why(onWrapped, 0) || 'committed'})`)
+  // a deck that already does not settle is not blamed on the next patch
+  // (the deck as the connector-in-a-hugging-frame insert above leaves it, before any derive pass)
+  const looping = { ...d, slides: applyOps(d, normalizeOps([{ op: 'insert', slide: 1, type: 'shape', shape: 'line', id: 'lx', x: 10, y: 10, w: 100, h: 4, fill: '#000000', from: { el: anchorEl.id }, parentId: 'sd-logo-col' }]) as Op[], env.san).slides } as BentoDoc
+  const loopsAlready = (() => { const c = JSON.parse(JSON.stringify(looping)) as BentoDoc, m = { palette: paletteSignature(c), tokens: tokenSignature(c) }; let w = ''; for (let p = 0; p < 10; p++) { derive(c, m); const j = JSON.stringify(c.slides); if (j === w) return false; w = j } return true })()
+  const onLoop = rep(sweep(looping, [{ op: 'notes', slide: 5, text: 'unrelated' }]))
+  ok(loopsAlready && onLoop.committed, `a deck that keeps moving before the patch (a connector in a frame: ${loopsAlready}) does not get an unrelated patch refused (${why(onLoop, 0) || 'committed'})`)
+  // (a 451-op patch with one op that starts a cycle is in test-slides-ops-sweep.ts, full tier)
+  // advice numbers to the hundredth the layout keeps
+  const tileLine = rep(sweep(d, [{ op: 'insert', slide: 1, type: 'shape', shape: 'line', id: 'lt', x: 10, y: 10, w: 100, h: 4, fill: '#000000', from: { el: anchorEl.id }, parentId: 'sd-tile-d' }]))
+  const longNum = [...(tileLine.notes ?? []), ...tileLine.skipped.map((x) => x.reason)].filter((x) => /\d\.\d{3,}/.test(x))
+  ok((tileLine.notes ?? []).length > 0 && longNum.length === 0, `numbers in notes and reasons are rounded (${(tileLine.notes ?? [])[0]})`)
+
+  // a component signature does not depend on key order: a patch and the same
+  // edit by hand leave the same JSON, the same copy signatures and the same hash
+  const comp = components(d).find((c) => c.name === 'Button')!
+  const shuffled = comp.main.map((m) => Object.fromEntries(Object.entries(m).reverse()) as any)
+  ok(mainSig(shuffled) === mainSig(comp.main), 'a main with its keys in another order has the same signature')
+  const byPatch = sweep(d, [{ op: 'edits', id: '8/sd-btn-label', text: 'Same words' }])
+  const byHand = JSON.parse(JSON.stringify(d)) as BentoDoc
+  ;(at(byHand, 8, 'sd-btn-label') as Obj).html = (at(byPatch.next!, 8, 'sd-btn-label') as Obj).html
+  const fp = fixed(byPatch.next!), fh = fixed(byHand)
+  ok(JSON.stringify(at(fp, 8, 'sd-btn-label')) === JSON.stringify(at(fh, 8, 'sd-btn-label')) && deckHash(fp) === deckHash(fh) && at(fp, 9, 'sd-tile-b').component.sig === at(fh, 9, 'sd-tile-b').component.sig, `a text edited by patch and by hand: identical element JSON, copy signatures and deck hash (${deckHash(fp)} / ${deckHash(fh)})`)
+  // a file written before: copies carry the signature in stored key order, and opening it moves nothing
+  const old = opened()
+  for (const c of components(old)) for (const s of old.slides) for (const e of s.elements as Obj[]) if (e.component?.id === c.id && !e.component.main) e.component.sig = mainSig(c.main, true)
+  const oldCopy = at(old, 9, 'sd-btn-label')
+  oldCopy.letterSpacing = 9 // a value of its own a tool wrote without marking it
+  const noSig = (x: BentoDoc) => JSON.stringify(x, (k, v) => (k === 'sig' ? undefined : k === 'over' ? undefined : v))
+  const before = noSig(old)
+  derive(old, deriveMemory(old))
+  ok(noSig(old) === before && at(old, 9, 'sd-btn-label').letterSpacing === 9 && at(old, 9, 'sd-btn-label').component.over.includes('letterSpacing'), 'a deck saved with the old signatures opens with nothing re-derived, and a copy\'s own value is kept as its override')
+
+  // add … from takes elements beside the duplicate, and refuses a layout by name
+  const fromEls = sweep(d, [{ op: 'add', after: 2, from: 17, id: 'dup17', elements: [{ type: 'text', id: 'dup-note', md: 'Added beside', x: 96, y: 640, w: 400 }] }])
+  const dup = fixed(fromEls.next!).slides.find((x) => x.id === 'dup17')!
+  ok(rep(fromEls).committed && dup.elements.some((e: Obj) => e.id === 'dup-note' && /Added beside/.test(e.html)) && dup.elements.some((e) => e.id === 'sd-cards'), 'add … from with elements: the duplicate holds its source\'s elements and the given ones')
+  const fromLy = rep(sweep(d, [{ op: 'add', after: 2, from: 5, layout: 'two-col' }]))
+  ok(!fromLy.committed && /^layout: an add takes from or layout, not both; add from, then slide \{layout\}/.test(why(fromLy, 0)), `add … from with a layout is refused by name (${why(fromLy, 0)})`)
 }
 
 console.log('\nwhat it costs an agent (bytes / 4 ≈ tokens)')

@@ -62,8 +62,13 @@ const clone = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v
 const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /** A main's state as a short hash (FNV-1a), for a copy to remember. */
-export function mainSig(main: El[]): string {
-  const str = JSON.stringify(main.map((m) => Object.entries(m).filter(([k]) => k !== 'component')))
+export function mainSig(main: El[], legacy = false): string {
+  // keys in a canonical order at every depth: two replicas (or a patch and a
+  // hand edit) that hold the same main with its keys in another order agree.
+  // `legacy`: the signature as files before this wrote it (keys in stored
+  // order), so a copy saved then does not read its main as moved
+  const str = JSON.stringify(main.map((m) => Object.entries(m).filter(([k]) => k !== 'component').sort(([a], [b]) => (legacy ? 0 : a < b ? -1 : a > b ? 1 : 0))), legacy ? undefined : (_k, v) =>
+    v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((q) => [q, v[q]])) : v)
   let h = 0x811c9dc5
   for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 0x01000193)
   return (h >>> 0).toString(36)
@@ -79,6 +84,7 @@ export function syncComponents(doc: BentoDoc): boolean {
   for (const comp of components(doc)) {
     const byKey = new Map(comp.main.map((m) => [m.component!.key, m]))
     const sig = mainSig(comp.main)
+    let legacy: string | undefined
     for (const s of doc.slides) {
       // copies of this component on this slide, one instance per groupId
       const inst = new Map<string, El[]>()
@@ -90,7 +96,7 @@ export function syncComponents(doc: BentoDoc): boolean {
       }
       for (const els of inst.values()) {
         const seen = els.find((el) => el.component!.sig)?.component!.sig
-        const mainMoved = seen !== undefined && seen !== sig
+        const mainMoved = seen !== undefined && seen !== sig && seen !== (legacy ??= mainSig(comp.main, true))
         // The instance's offset from its main, kept on its members
         // (`component.off`). A member whose offset alone differs was moved by
         // hand: its position becomes an override ('x'/'y' in `over`) and the

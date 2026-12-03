@@ -421,6 +421,59 @@ try {
     ok(p && p.committed && after.key === KEY && after.docId === doc.docId, 'a patch naming collab or docId changes neither')
     await s.ctx.close()
   }
+  console.log('\na connector and a shape wrapped in a frame by hand (Shift+A): patches are still taken')
+  {
+    const { ctx, page, errors } = await open(plain)
+    const made = await page.evaluate(() => window.bento.patch([{ op: 'add', after: 19, layout: 'blank', id: 'cx', elements: [
+      { type: 'shape', shape: 'rect', id: 'ra', x: 200, y: 300, w: 160, h: 120, fill: '#888888' },
+      { type: 'shape', shape: 'rect', id: 'rb', x: 800, y: 300, w: 160, h: 120, fill: '#888888' },
+      { type: 'shape', shape: 'line', id: 'cl', x: 360, y: 358, w: 440, h: 4, fill: '#000000', from: { el: 'ra' }, to: { el: 'rb' } }] }]))
+    await page.evaluate(() => document.querySelectorAll('.ed-thumb')[19].click())
+    await page.waitForTimeout(400)
+    const mid = (id) => page.evaluate((id) => { const r = document.querySelector(`.ed-stage-scale [data-el-id="${id}"]`).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } }, id)
+    const a = await mid('ra'), l = await mid('cl')
+    await page.mouse.click(a.x, a.y)
+    await page.waitForTimeout(100)
+    await page.keyboard.down('Shift'); await page.mouse.click(l.x, l.y); await page.keyboard.up('Shift')
+    await page.waitForTimeout(200)
+    await page.keyboard.press('Shift+A')
+    await page.waitForTimeout(400)
+    const after = await page.evaluate(() => {
+      const s = window.bento.doc.slides[19]
+      const framed = s.elements.find((e) => e.id === 'cl')?.parentId
+      const r = window.bento.patch([{ op: 'notes', slide: 5, text: 'still editable' }])
+      return { framed, ok: r.ok, committed: r.committed, why: r.skipped[0]?.reason ?? '' }
+    })
+    ok(made.committed && after.framed && after.committed, `after Shift+A wrapped the connector and its shape in a frame (${after.framed}), a patch of slide 5's notes is taken (${after.why || 'committed'})`)
+    ok(errors.length === 0, `no page errors (${errors.slice(0, 2).join(' | ')})`)
+    await ctx.close()
+  }
+
+  console.log('\ntwo pages on one deck: a patch on one leaves both with the same copies and the same hash')
+  {
+    const seed = await open(plain)
+    const doc = JSON.parse(await snap(seed.page))
+    await seed.ctx.close()
+    doc.docId = 'patch-api-two-pages'
+    delete doc.collab
+    const file = join(scratch, 'two.bento.html')
+    writeFileSync(file, withDoc(doc))
+    // one context: same-machine pages of one deck sync over BroadcastChannel
+    const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } })
+    await ctx.route(/^https?:/, (r) => r.abort())
+    if (ctx.routeWebSocket) await ctx.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    await ctx.addInitScript(() => { try { localStorage.setItem('bento-offline', 'on') } catch { /* storage off */ } })
+    const page2 = async () => { const p = await ctx.newPage(); await p.goto('file://' + file); await p.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-topbar'), null, { timeout: 30000 }); await p.waitForTimeout(600); return p }
+    const A = await page2(), B = await page2()
+    await A.bringToFront()
+    await A.evaluate(() => window.bento.patch([{ op: 'edits', id: '8/sd-btn-label', text: 'Same words' }]))
+    await B.waitForFunction(() => /Same words/.test(window.bento.doc.slides[7].elements.find((e) => e.id === 'sd-btn-label').html), null, { timeout: 10000 })
+    await B.waitForTimeout(500)
+    const read = (p) => p.evaluate(() => ({ hash: window.bento.stats().hash, sigs: window.bento.doc.slides.flatMap((s) => s.elements.filter((e) => e.component && !e.component.main).map((e) => e.component.sig)).join() }))
+    const ra = await read(A), rb = await read(B)
+    ok(ra.hash === rb.hash && ra.sigs === rb.sigs, `both pages hold the same copy signatures and stats().hash (${ra.hash} / ${rb.hash})`)
+    await ctx.close()
+  }
   ok(sockets === 0, `no WebSocket was opened (${sockets})`)
 } finally {
   await browser.close()

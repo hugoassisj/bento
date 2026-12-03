@@ -18351,11 +18351,23 @@ behind an ok. What follows from it:
   that would settle back to the deck as it was commits nothing, so no undo
   step is empty.
 - **The reply is the deck at its fixed point.** The candidate runs derive
-  passes until nothing moves (at most `SETTLE_MAX`); the report describes
-  that deck, notes every binding it dropped that no op wrote, and patchstore
-  gives the live deck the same passes (in place, no undo step), so the next
-  patch, an undo or a redo moves nothing unasked. A patch after which the
-  deck never settles is refused (the cycle itself is FU-60).
+  passes until its JSON stops changing (derive's own flag can stay true on a
+  stable deck; at most `SETTLE_MAX` = 12, as a connector in a hugging frame
+  converges in about nine); the report describes that deck, notes every
+  binding it dropped that no op wrote, and patchstore gives the live deck
+  the same passes (in place, no undo step), so the next patch, an undo or a
+  redo moves nothing unasked. A patch after which something keeps moving
+  that did not move before is refused, naming it; the ops that start it are
+  found by halving the patch (a few runs, not one per op). A deck already
+  moving before the patch is not blamed on it (the cycle itself is FU-60).
+- **A component signature ignores key order** (`mainSig` hashes keys sorted
+  at every depth; FU-01), and a patch stores a touched element in its own
+  key order, so a patch and a hand edit, on any replica, give the same
+  signatures and the same `stats().hash`. A copy carrying a signature
+  computed the old way (stored key order) still reads its main as unmoved,
+  so a deck saved before opens with nothing re-derived.
+- **`add … from` takes `elements`**, laid on the duplicate; `from` with
+  `layout` is refused by name.
 - **A field written on a component copy is the copy's own** (`component.over`,
   as `texts` already were), so a main and a copy change in one patch.
 - **`unchanged` is judged after the gate**: a write the sanitizer brings

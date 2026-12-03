@@ -14,6 +14,8 @@
 //   - every slide of the starter and the compact fixtures duplicates with add … from;
 //   - every move a patch can make inside and between the frames of slides 1
 //     and 17 (mains, copies, their members) stays where the op put it;
+//   - a 451-op patch with one op that starts a derive cycle: that op alone is
+//     refused, in a few runs, naming what keeps moving;
 //   - random x, y, w, h writes on every frame child and frame: an ok write is
 //     in the settled deck to the pixel, a refusal changes nothing, names the
 //     key and says what to write instead, a dry run answers the same, and no
@@ -43,7 +45,7 @@ const rep = (r: { report: PatchReport | PatchError }) => r.report as PatchReport
 const why = (R: PatchReport, i: number): string => R.skipped.find((x) => x.i === i)?.reason ?? ''
 // the deck as the running editor holds it once every derive pass has run (an
 // independent loop, not ops.ts settle)
-const settled = (d: BentoDoc): BentoDoc => { const c = JSON.parse(JSON.stringify(d)) as BentoDoc; const m = { palette: paletteSignature(c), tokens: tokenSignature(c) }; for (let p = 0; p < 8 && derive(c, m); p++); return c }
+const settled = (d: BentoDoc): BentoDoc => { const c = JSON.parse(JSON.stringify(d)) as BentoDoc; const m = { palette: paletteSignature(c), tokens: tokenSignature(c) }; for (let p = 0, w = ''; p < 20; p++) { derive(c, m); const j = JSON.stringify(c.slides); if (j === w) break; w = j } return c }
 const opened = (): BentoDoc => { const d = starterDoc(); derive(d, deriveMemory(d)); return d }
 
 console.log('\nevery move inside and between the frames of slides 1 and 17')
@@ -132,6 +134,23 @@ console.log('\nrandom geometry writes on every frame child: the reply is the set
     }
   })
   ok(n >= el && el > 100 && kept > 10 && refusedN > 10 && lies.length === 0, `${n} random geometry writes on all ${el} frame children and frames of the starter (${kept} kept, ${refusedN} refused): the reply equals the settled deck every time (${lies.slice(0, 2).join(' | ') || 'no lie'})`)
+}
+
+console.log('\nthe op that starts a derive cycle is found by halving, not one run per op')
+{
+  const d = opened()
+  const anchorEl = d.slides[0].elements.find((e: Obj) => !e.layout && !e.parentId && e.type !== 'text')!
+  // the search for the op that starts a cycle takes a few runs, not one per
+  // op: 450 ops and one culprit cost a small multiple of that op alone
+  const culprit = { op: 'insert', slide: 1, type: 'shape', shape: 'line', id: 'lx', x: 10, y: 10, w: 100, h: 4, fill: '#000000', from: { el: anchorEl.id }, parentId: 'sd-logo-col' }
+  let t0 = performance.now()
+  rep(sweep(d, [culprit]))
+  const one = performance.now() - t0
+  t0 = performance.now()
+  const many = rep(sweep(d, [...Array.from({ length: 450 }, (_, k) => ({ op: 'notes', slide: 1 + (k % 19), text: `n${k}` })), culprit]))
+  const ms = performance.now() - t0
+  const reason = many.skipped.find((x) => x.i === 450)?.reason ?? many.skipped[0]?.reason ?? ''
+  ok(!many.committed && ms < one * 40 && many.skipped.length === 1 && /1\/lx \(a connector in frame sd-logo-col\) keeps moving/.test(reason), `a 451-op patch that starts a cycle is refused in ${Math.round(ms)} ms (the culprit alone: ${Math.round(one)} ms), that op alone, naming the connector that keeps moving (${reason})`)
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

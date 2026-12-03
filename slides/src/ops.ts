@@ -826,12 +826,41 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       if (![...roleTexts.map((r) => fits(a[r], r)), fits(a.notes, 'notes')].every(Boolean)) return
       const given = Array.isArray(a.elements) ? (a.elements as unknown[]) : []
       if (given.length > INSERT_MAX) { refuse(`elements: ${given.length} elements; an add takes ${INSERT_MAX} at most (insert the rest by the slide's id)`); return }
+      // the given elements, compact, with slot and token names as values
+      const raw: Obj[] = a.from !== undefined ? [] : roleTexts.map((r) => ({ type: 'text', role: r, md: a[r] }))
+      const nRoles = raw.length
+      for (const x of given) {
+        if (!isObj(x)) { refuse('elements: each is a compact element object'); continue }
+        if (!['md', 'text', 'html', 'content'].every((k) => fits(x[k], `elements ${k}`))) continue
+        const el = literals(x)
+        if (!el) continue
+        if (str(el.id) && ownId(el.id) === false) continue
+        raw.push(el)
+      }
+      /** expand `raw` onto slide `sid` (on `layout`); the given elements come
+       *  last, in order: a frame among them takes its children in the array's
+       *  order, and each place asked is read back */
+      const expand = (layout?: string): Slide => {
+        const { doc: x, stats } = expandDocWithStats({ compact: true, size: doc.size, theme: doc.theme, layouts: doc.layouts, slides: [{ id: sid, ...(layout ? { layout } : {}), elements: raw }] })
+        const out = x.slides[0]
+        const tail = out.elements.slice(-(raw.length - nRoles) || out.elements.length)
+        if (tail.length === raw.length - nRoles) {
+          tail.forEach((el, k) => asked(el, raw[nRoles + k]))
+          for (const f of tail) if (isFrame(f) && tail.some((c) => c.parentId === f.id)) reflowByArray(out, f.id)
+        }
+        for (const n of stats.notes) notes.push(`add ${sid}: ${n.reason}`)
+        autoHeight.push(...stats.autoHeight)
+        stacks.push(...stats.stacks)
+        for (const el of out.elements) taken.add(el.id)
+        return out
+      }
       let slide: Slide
       if (a.from !== undefined) {
         // a duplicate (editor.ts duplicateSlide): element ids kept, so it
         // morphs with its source; a component main arrives as a copy
         const src = slideRef(a.from)
         if (typeof src === 'string') { refuse(`from: ${src}`); taken.delete(sid); return }
+        if (a.layout !== undefined) { refuse('layout: an add takes from or layout, not both; add from, then slide {layout}'); taken.delete(sid); return }
         slide = clone(src)
         slide.id = sid
         delete slide.comments
@@ -843,31 +872,12 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
           if (!t || t.type !== 'text') { refuse(`${r}: slide ${num(src)} has no text with role ${r === 'left' || r === 'right' ? 'body' : r}; its roles are ${[...new Set(slide.elements.map((x) => x.role).filter(Boolean))].join(', ') || 'none'}`); continue }
           t.html = toHtml(a[r] as string)
         }
+        // elements given beside from join the duplicate, above what it holds
+        if (raw.length) { const more = expand().elements; slide.elements.push(...more); for (const f of more) if (isFrame(f) && more.some((c) => c.parentId === f.id)) reflowByArray(slide, f.id) }
       } else {
-        const raw: Obj[] = roleTexts.map((r) => ({ type: 'text', role: r, md: a[r] }))
-        for (const x of given) {
-          if (!isObj(x)) { refuse('elements: each is a compact element object'); continue }
-          if (!['md', 'text', 'html', 'content'].every((k) => fits(x[k], `elements ${k}`))) continue
-          const el = literals(x)
-          if (!el) continue
-          if (str(el.id) && ownId(el.id) === false) continue
-          raw.push(el)
-        }
         const layout = str(a.layout) ? a.layout : roleTexts.length ? ADD_LAYOUT_DEFAULT : undefined
         if (layout && !findLayout(layout, view() as unknown as Obj)) { refuse(`no layout ${JSON.stringify(layout)}; the outline's header lists them (or add from: <slide>)`); taken.delete(sid); return }
-        const { doc: x, stats } = expandDocWithStats({ compact: true, size: doc.size, theme: doc.theme, layouts: doc.layouts, slides: [{ id: sid, ...(layout ? { layout } : {}), elements: raw }] })
-        slide = x.slides[0]
-        // the given elements come last, in order: a frame among them takes
-        // its children in the array's order, and each place asked is read back
-        const tail = slide.elements.slice(-(raw.length - roleTexts.length) || slide.elements.length)
-        if (tail.length === raw.length - roleTexts.length) {
-          tail.forEach((el, k) => asked(el, raw[roleTexts.length + k]))
-          for (const f of tail) if (isFrame(f) && tail.some((c) => c.parentId === f.id)) reflowByArray(slide, f.id)
-        }
-        for (const n of stats.notes) notes.push(`add ${sid}: ${n.reason}`)
-        autoHeight.push(...stats.autoHeight)
-        stacks.push(...stats.stacks)
-        for (const el of slide.elements) taken.add(el.id)
+        slide = expand(layout)
       }
       if (!replies[i].ok) { taken.delete(sid); return }
       if (str(a.notes)) slide.notes = a.notes
@@ -962,14 +972,19 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
         if (at !== undefined) refuse(why, at); else refuseAll(el, why)
       }
       const cleaned = clean(result as El, was as El | undefined, san)
+      // stored in the element's own key order (the gate builds its own):
+      // a patch and the same edit by hand leave identical JSON, so replicas
+      // hash the same deck
+      const g = result as El
+      const stored = Object.fromEntries([...Object.keys(el).filter((k) => k in g), ...Object.keys(g).filter((k) => !(k in el))].map((k) => [k, g[k]])) as unknown as SlideElement
       if (cleaned.length) notes.push(`${label}/${el.id} ${cleaned.join(', ')}: markup the format does not keep was removed`)
-      for (const u of remoteUrls(result)) if (!(before ??= remoteUrls(doc.slides)).has(u)) loads.add(u)
-      els.push(result)
+      for (const u of remoteUrls(stored)) if (!(before ??= remoteUrls(doc.slides)).has(u)) loads.add(u)
+      els.push(stored)
     }
     // slide-level fields, each through the slide gate
     const ns: Obj = {}
     for (const [k, v] of Object.entries(s)) {
-      if (k === 'elements') continue
+      if (k === 'elements') { ns.elements = null; continue } // its place in the slide's key order
       const ov = o ? (o as unknown as Obj)[k] : undefined
       if (o && JSON.stringify(ov) === JSON.stringify(v)) { ns[k] = ov; continue }
       if (k === 'id') { ns.id = v; continue }
@@ -1121,45 +1136,75 @@ export interface PatchEnv {
  * the deck does not hold.
  */
 /** derive passes a patch's result may take to settle (one is the norm; a
- *  copy following a main that a token moved takes two or three) */
-export const SETTLE_MAX = 6
+ *  copy following a main a token moved takes three; a connector in a
+ *  hugging frame converges to the hundredth in about nine) */
+export const SETTLE_MAX = 12
 
-/** The deck after derive passes to its fixed point, or null when it does not
- *  settle within SETTLE_MAX (a derive cycle: the next commit would move it
- *  again, so the reply could not say what it holds). */
-export function settle(d: BentoDoc): BentoDoc | null {
+/**
+ * Derive passes until the deck's JSON stops changing — judged on the JSON,
+ * because derive's own flag can stay true on a deck that no longer moves
+ * (a connector inside a frame re-routed to where it already is). Returns the
+ * deck and what still moves after SETTLE_MAX passes (`slide id/element id`,
+ * or a slide id; empty = settled): a derive cycle, which the next commit
+ * would move again.
+ */
+export function settleDeck(d: BentoDoc): { doc: BentoDoc; moving: string[] } {
   const c = clone(d), mem = { palette: paletteSignature(d), tokens: tokenSignature(d) }
-  for (let p = 0; p <= SETTLE_MAX; p++) if (!derive(c, mem)) return c
-  return null
+  let was = JSON.stringify(c.slides)
+  for (let p = 0; p <= SETTLE_MAX; p++) {
+    derive(c, mem)
+    const now = JSON.stringify(c.slides)
+    if (now === was) return { doc: c, moving: [] }
+    was = now
+  }
+  const before = clone(c.slides)
+  derive(c, mem)
+  const moving: string[] = []
+  c.slides.forEach((s, n) => {
+    const o = before[n]
+    const els = s.elements.filter((e) => JSON.stringify(e) !== JSON.stringify(o?.elements.find((x) => x.id === e.id)))
+    // a connector first: in a cycle it is what an author can take out
+    for (const e of [...els.filter((e) => (e as El).from || (e as El).to), ...els.filter((e) => !(e as El).from && !(e as El).to)]) moving.push(`${s.id}/${e.id}`)
+    if (!els.length && JSON.stringify(s) !== JSON.stringify(o)) moving.push(s.id)
+  })
+  return { doc: c, moving: moving.length ? moving : ['?'] }
 }
 
-/** The deck does not settle: refuse the ops that, alone, leave it unsettled
- *  (all of them when none does alone), naming what keeps moving. */
-function unsettled(doc: BentoDoc, list: Op[], r: OpsOutcome, san: Sanitizers) {
+/** The deck at its fixed point, or null when it does not settle. */
+export const settle = (d: BentoDoc): BentoDoc | null => { const r = settleDeck(d); return r.moving.length ? null : r.doc }
+
+/** The patch leaves the deck moving where it did not move before (`fresh`):
+ *  refuse the ops that start that, found by halving (a few runs, not one per
+ *  op; ops that start it only together are refused together), naming what
+ *  keeps moving. */
+function unsettled(doc: BentoDoc, list: Op[], r: OpsOutcome, san: Sanitizers, fresh: string[], pre: string[]) {
   const live = r.replies.flatMap((x, k) => (x.ok && !x.unchanged ? [k] : []))
-  const alone = (k: number) => { const o = applyOps(doc, list.map((op, j) => (j === k ? op : { ...op, bad: 'held back' })), san); return settle({ ...doc, slides: o.slides } as BentoDoc) ? null : o }
-  const bad = live.filter((k) => alone(k))
-  // what keeps moving: an element whose box two passes disagree on
-  const c = clone({ ...doc, slides: r.slides } as BentoDoc), mem = { palette: paletteSignature(doc), tokens: tokenSignature(doc) }
-  for (let p = 0; p < SETTLE_MAX; p++) derive(c, mem)
-  const c2 = clone(c)
-  derive(c2, mem)
-  const moving: string[] = []
-  c2.slides.forEach((s, n) => (s.elements as El[]).forEach((e) => {
-    const w = c.slides[n]?.elements.find((x) => x.id === e.id)
-    if (w && JSON.stringify(w) !== JSON.stringify(e)) moving[e.from || e.to ? 'unshift' : 'push'](`${doc.slides.findIndex((x) => x.id === s.id) + 1 || s.id}/${e.id}${e.from || e.to ? (e.parentId ? ` (a connector in frame ${e.parentId})` : ' (a connector)') : ''}`)
-  }))
-  for (const k of bad.length ? bad : live) {
+  const starts = (ks: number[]) => {
+    const o = applyOps(doc, list.map((op, j) => (ks.includes(j) ? op : { ...op, bad: 'held back' })), san)
+    return settleDeck({ ...doc, slides: o.slides } as BentoDoc).moving.some((m) => !pre.includes(m))
+  }
+  const find = (ks: number[]): number[] => {
+    if (ks.length < 2) return ks
+    const a = ks.slice(0, ks.length >> 1), b = ks.slice(ks.length >> 1)
+    const hit = [...(starts(a) ? find(a) : []), ...(starts(b) ? find(b) : [])]
+    return hit.length ? hit : ks
+  }
+  const bad = find(live)
+  const [sid, eid] = fresh[0].split('/')
+  const s = r.slides.find((x) => x.id === sid), e = eid ? s?.elements.find((x) => x.id === eid) as El | undefined : undefined
+  const n = doc.slides.findIndex((x) => x.id === sid)
+  const what = `${n < 0 ? sid : n + 1}${eid ? '/' + eid : ''}${e && (e.from || e.to) ? (e.parentId ? ` (a connector in frame ${e.parentId})` : ' (a connector)') : ''}`
+  for (const k of bad) {
     const x = r.replies[k]
     x.ok = false
     delete x.unchanged
-    x.reason = cut(`${x.reason ? x.reason + '; ' : ''}the deck does not settle once laid out after it: ${moving[0] ?? 'it'} keeps moving; ${/connector in frame/.test(moving[0] ?? '') ? 'keep a connector out of frames (leave out parentId)' : 'place it outside the frame, or send it without the field that moves it'}`, REASON_MAX)
+    x.reason = cut(`${x.reason ? x.reason + '; ' : ''}the deck does not settle once laid out after it: ${what} keeps moving; ${/connector in frame/.test(what) ? 'keep a connector out of frames (leave out parentId)' : `place ${eid ? eid : 'it'} outside its frame, or send the op without the field that moves it`}`, REASON_MAX)
   }
 }
 
 /** Bindings the derive pass dropped that no op wrote (a copy following a
  *  main whose token changed, a layout re-placing a bound value): noted. */
-function lostRefs(doc: BentoDoc, next: BentoDoc, cand: BentoDoc, r: OpsOutcome) {
+function lostRefs(doc: BentoDoc, next: BentoDoc, cand: BentoDoc, r: OpsOutcome, still: Set<string>) {
   const lost: string[] = []
   next.slides.forEach((s) => {
     const c = cand.slides.find((x) => x.id === s.id)
@@ -1167,6 +1212,7 @@ function lostRefs(doc: BentoDoc, next: BentoDoc, cand: BentoDoc, r: OpsOutcome) 
     const n = doc.slides.findIndex((x) => x.id === s.id)
     for (const h of [s, ...s.elements] as El[]) {
       const g = (h === (s as unknown) ? c : c.elements.find((e) => e.id === h.id)) as El | undefined
+      if (still.has(`${s.id}/${h.id}`)) continue
       for (const [p, ref] of Object.entries(h.themeRefs ?? {})) if (g && !g.themeRefs?.[p]) lost.push(`${n < 0 ? s.id : n + 1}${h === (s as unknown) ? '' : '/' + h.id} ${p}=${ref}`)
     }
   })
@@ -1178,18 +1224,20 @@ const find = (d: BentoDoc, sid: string, eid: string) => { const s = d.slides.fin
 /** Verbs whose whole effect is the keys they write. */
 const KEYED = new Set(['edits', 'notes', 'cells', 'chart', 'style', 'set', 'slide'])
 
-function kept(doc: BentoDoc, next: BentoDoc, cand: BentoDoc, list: Op[], r: OpsOutcome) {
+function kept(doc: BentoDoc, next: BentoDoc, cand: BentoDoc, list: Op[], r: OpsOutcome, still: Set<string>) {
   const mine = new Set<number>()
   for (const t of r.keys) {
     const [sid, eid, k, i] = t
     const x = r.replies[i], a = find(next, sid, eid), b = find(cand, sid, eid)
     // an element placed in a frame is laid out as it is placed: the place asked is what was sent
     const sent = t.length > 4 ? t[4] : a?.[k]
-    if ((!x.ok && !mine.has(i)) || !a || !b || !differ(sent, b[k])) continue
+    if ((!x.ok && !mine.has(i)) || !a || !b || still.has(`${sid}/${eid}`) || !differ(sent, b[k])) continue
     const n = doc.slides.findIndex((s) => s.id === sid)
     const f = b.parentId ? cand.slides.find((y) => y.id === sid)!.elements.find((e) => e.id === b.parentId) : undefined
     const was = `${n < 0 ? sid : n + 1}/${eid} ${k}: `
-    const by = `${short(b[k])}, not ${short(sent)}`
+    // to the hundredth the layout keeps (layout.ts r2)
+    const r2 = (v: unknown) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v)
+    const by = `${short(r2(b[k]))}, not ${short(r2(sent))}`
     const pos = k === 'x' || k === 'y', fill = b.sizing?.[k as 'w'] === 'fill'
     const grid = isFrame(f) && f.layout.dir === 'grid'
     const main = grid || (isFrame(f) && (f.layout.dir === 'row') === (k === 'x' || k === 'w'))
@@ -1239,6 +1287,7 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
     // op such as style bigger still applies once).
     const held = new Map<number, Reply>()
     let r!: OpsOutcome
+    let preMoving: string[] | undefined
     let next = doc, cand = doc, changed = false
     for (let round = 0; round <= list.length; round++) {
       r = applyOps(doc, held.size ? list.map((o, k) => held.has(k) ? { ...o, bad: 'held back' } : o) : list, env.san)
@@ -1252,8 +1301,14 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
         // (copies after their mains, frames laid out), run to its fixed
         // point: what the report describes, and what patchstore leaves the
         // live deck holding. The palette and the tokens are the document's own.
-        const done = settle(next)
-        if (done) { cand = done; kept(doc, next, cand, list, r); lostRefs(doc, next, cand, r) } else { cand = clone(next); unsettled(doc, list, r, env.san) }
+        const done = settleDeck(next)
+        // a deck that moved before the patch is not the patch's doing: only
+        // what moves now and did not then is blamed on an op
+        const pre = done.moving.length ? (preMoving ??= settleDeck(doc).moving) : []
+        const fresh = done.moving.filter((m) => !pre.includes(m))
+        cand = done.doc
+        if (fresh.length) unsettled(doc, list, r, env.san, fresh, pre)
+        else { const still = new Set(done.moving); kept(doc, next, cand, list, r, still); lostRefs(doc, next, cand, r, still) }
       }
       const fresh = r.replies.flatMap((x, k) => (!x.ok && !held.has(k) ? [k] : []))
       if (!opts.partial || !fresh.length) break
