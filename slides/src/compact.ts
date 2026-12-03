@@ -466,7 +466,7 @@ export const LAYOUT_NOTE = 'layout: '
  * element that carried content comes out exactly once — what cannot sit in a
  * slot keeps its own (default) frame, with a note.
  */
-function layOut(layout: Slide, els: Obj[], raw: Obj[], slideId: string, si: number, stats: ExpandStats, palette: Palette): Obj[] {
+function layOut(layout: Slide, els: Obj[], raw: Obj[], slideId: string, si: number, stats: ExpandStats, palette: Palette, track: Track): Obj[] {
   const roles = layoutRoles(layout)
   const have = Object.keys(roles).join(', ') || 'none'
   const extras: Obj[] = []
@@ -533,16 +533,19 @@ function layOut(layout: Slide, els: Obj[], raw: Obj[], slideId: string, si: numb
     const frame = { x: slotEl.x as number, y: slotEl.y as number, w: slotEl.w as number, h: slotEl.h as number }
     const inFrame = isFrameEl(out.find((e) => e.id === slotEl.parentId) ?? {})
     const share = inFrame ? frame.h : Math.floor((frame.h - STACK_GAP * (n - 1)) / n)
-    const ids: string[] = []
+    const ids: string[] = [], held: Obj[] = []
     htmls.forEach((html, k) => {
       const id = k === 0 ? slot : `${slot}-${k + 1}`
       const copy: Obj = { ...slotEl, id, y: inFrame ? frame.y : frame.y + k * (share + STACK_GAP), h: Math.max(1, share), html }
       if (k === 0) Object.assign(slotEl, copy)
       else out.splice(out.indexOf(slotEl) + k, 0, copy)
       ids.push(id)
-      stats.autoHeight.push({ slide: slideId, id })
+      held.push(k === 0 ? slotEl : copy)
     })
-    stats.stacks.push({ slide: slideId, ids, slot: frame })
+    held.forEach((e) => track.fit.add(e))
+    const st = { slide: slideId, ids, slot: frame }
+    stats.stacks.push(st)
+    track.stacked.set(st, held)
   }
   let laid = out
   if (out.some(isFrameEl)) {
@@ -891,6 +894,10 @@ export function expandDocWithStats(input: unknown): { doc: BentoDoc; stats: Expa
   const slidesIn = Array.isArray(src.slides) ? (src.slides as unknown[]) : []
   const built: Obj[] = [] // slides expanded so far: what `like` may name
   const uses: Array<{ marker: Obj; raw: Obj; slide: Obj; si: number; i: number }> = []
+  // elements by object, so ids can change at the end (uniqueIds) and the
+  // report still names the right ones: whose h is provisional, which stack
+  // each is in, which author element each came from, else who placed it
+  const track: Track = { fit: new Set(), stacked: new Map(), from: new Map(), by: new Map() }
   doc.slides = slidesIn.map((raw, si) => {
     const s0 = isObj(raw) ? raw : {}
     const sd = slideDefaults()
@@ -935,6 +942,7 @@ export function expandDocWithStats(input: unknown): { doc: BentoDoc; stats: Expa
       const out: Obj = { ...defaults, ...el }
       stats.expanded += Object.keys(defaults).filter((k) => !(k in el)).length + (el === el0 ? 0 : 1)
       bindNames(el, out, defaults, elementBound(el, slide, doc), bdoc, `/slides/${si}/elements/${i}`, stats)
+      track.from.set(out, `/slides/${si}/elements/${i}`)
       if (typeof out.id !== 'string' || !out.id) { out.id = mintId(slide, el, i); stats.minted++ }
       if (el.type === 'text') {
         // md → html by the editor's own paste conversion; html wins when both
@@ -945,18 +953,17 @@ export function expandDocWithStats(input: unknown): { doc: BentoDoc; stats: Expa
         // h omitted or "auto": provisional one line; the browser fits it
         if (el.h === undefined || el.h === 'auto') {
           out.h = provisionalHeight(Number(out.fontSize) || 24, Number(out.lineHeight) || 1.2)
-          stats.autoHeight.push({ slide: slide.id as string, id: out.id as string })
+          track.fit.add(out)
         }
       }
       return out as unknown as SlideElement
     })
     if (layout) {
-      const before = new Set(stats.autoHeight.filter((a) => a.slide === slide.id).map((a) => a.id))
-      const laid = layOut(layout, slide.elements as unknown as Obj[], flat, slide.id as string, si, stats, paletteOf(bdoc))
-      // donors that became slot content no longer exist under their own id:
-      // their provisional heights are the slot's, not to be measured
-      const ids = new Set(laid.map((e) => e.id as string))
-      stats.autoHeight = stats.autoHeight.filter((a) => a.slide !== slide.id || !before.has(a.id) || ids.has(a.id))
+      // donors that became slot content are not on the slide any more, so
+      // their provisional heights are never measured (autoHeight is written
+      // at the end, from what is on each slide)
+      const laid = layOut(layout, slide.elements as unknown as Obj[], flat, slide.id as string, si, stats, paletteOf(bdoc), track)
+      for (const e of laid) if (!track.from.has(e)) track.by.set(e, `layout \`${layout.id}\``)
       slide.elements = laid as unknown as SlideElement[]
     }
     if (like) {
@@ -965,8 +972,9 @@ export function expandDocWithStats(input: unknown): { doc: BentoDoc; stats: Expa
       // which holds that slide's content
       const elsewhere = new Set(built.filter((b) => b !== like).flatMap((b) => (b.elements as Obj[]).map((e) => e.id)).filter((id) => typeof id === 'string'))
       const have = new Set((slide.elements as unknown as Obj[]).map((e) => e.id))
-      const furniture = (like.elements as Obj[]).filter((e) => typeof e.id === 'string' && elsewhere.has(e.id) && !e.role && !have.has(e.id))
-      slide.elements = [...JSON.parse(JSON.stringify(furniture)), ...(slide.elements as unknown as Obj[])] as unknown as SlideElement[]
+      const furniture = (JSON.parse(JSON.stringify((like.elements as Obj[]).filter((e) => typeof e.id === 'string' && elsewhere.has(e.id) && !e.role && !have.has(e.id))))) as Obj[]
+      for (const e of furniture) track.by.set(e, `slide \`${like.id}\` (\`like\`)`)
+      slide.elements = [...furniture, ...(slide.elements as unknown as Obj[])] as unknown as SlideElement[]
     }
     built.push(slide)
     return slide as unknown as Slide
@@ -984,10 +992,82 @@ export function expandDocWithStats(input: unknown): { doc: BentoDoc; stats: Expa
         els.splice(at, 1)
         continue
       }
-      els.splice(at, 1, ...useCopies(comp, u.raw, u.slide.id as string, u.i, path, bdoc, stats))
+      const copies = useCopies(comp, u.raw, u.slide.id as string, u.i, path, bdoc, stats)
+      for (const c of copies) track.from.set(c, path)
+      els.splice(at, 1, ...copies)
     }
   }
+  const slides = doc.slides as Obj[]
+  for (let si = 0; si < slides.length; si++) uniqueIds(slides, si, track, stats)
+  for (const slide of slides) for (const e of slide.elements as Obj[]) if (track.fit.has(e)) stats.autoHeight.push({ slide: slide.id as string, id: e.id as string })
+  for (const [st, held] of track.stacked) st.ids = held.map((e) => e.id as string)
   return { doc: doc as unknown as BentoDoc, stats }
+}
+
+/** What expansion keeps about each element object while ids may still change. */
+interface Track {
+  /** text elements whose h is provisional */
+  fit: Set<Obj>
+  /** each reported stack's elements, in order */
+  stacked: Map<ExpandStats['stacks'][number], Obj[]>
+  /** the author element (or `use`) an element came from: its report path */
+  from: Map<Obj, string>
+  /** who placed an element no author wrote: a layout, a `like` source */
+  by: Map<Obj, string>
+}
+
+/**
+ * One id, one element, on every slide. An element whose id an earlier one on
+ * its slide already holds (an element kept at its own frame or with no role
+ * beside a layout slot of that id, a body stacked as `slot-2` beside an
+ * author's `slot-2`, two elements the author gave one id) gets a fresh id,
+ * minted the way a missing one is; the first keeps its id, so a layout's
+ * slots keep the ids that let its slides morph. What else names that id stays
+ * with the first unless it can only have meant this one: its own component
+ * copy's members, or a frame's children when only this one is a frame.
+ * Builds (`fx`) are on the element and move with it. Reported on the element.
+ */
+function uniqueIds(slides: Obj[], si: number, track: Track, stats: ExpandStats): void {
+  const slide = slides[si]
+  const els = slide.elements as Obj[]
+  const taken = new Set(els.map((e) => e.id))
+  if (taken.size === els.length) return
+  const holder = new Map<unknown, Obj>()
+  els.forEach((el, i) => {
+    const id = el.id as string
+    const first = holder.get(id)
+    if (!first) { holder.set(id, el); return }
+    let fresh = mintId(slide, el, i)
+    for (let n = 2; taken.has(fresh); n++) fresh = `${mintId(slide, el, i)}-${n}`
+    taken.add(fresh)
+    holder.set(fresh, el)
+    el.id = fresh
+    // written in the same author element (or placed by the same layout) as
+    // this one and not as the first, or the other way round
+    const origin = (k: Obj) => track.from.get(k) ?? track.by.get(k)
+    const mine = (k: Obj) => origin(k) !== undefined && origin(k) === origin(el) && origin(k) !== origin(first)
+    const theirs = (k: Obj) => origin(k) !== undefined && origin(k) === origin(first) && origin(k) !== origin(el)
+    const frameOnly = isFrameEl(el) && !isFrameEl(first)
+    let moved = 0, stayed = 0
+    for (const k of els) {
+      if (k === el) continue
+      if (k.parentId === id) {
+        if (mine(k) || (frameOnly && !theirs(k))) { k.parentId = fresh; moved++ } else if (!theirs(k)) stayed++
+      }
+      for (const end of ['from', 'to']) {
+        const e = k[end]
+        if (!isObj(e) || e.el !== id) continue
+        if (mine(k)) { k[end] = { ...e, el: fresh }; moved++ } else if (!theirs(k)) stayed++
+      }
+    }
+    if (Array.isArray(slide.comments)) stayed += slide.comments.filter((c) => isObj(c) && c.elementId === id).length
+    const morphs = !el.morphId && slides.some((s, j) => j !== si && (s.elements as Obj[]).some((e) => (e.morphId || e.id) === id))
+    const path = track.from.get(el)
+    stats.notes.push({ path: path ? `${path}/id` : `/slides/${si}/elements/${i}/id`, reason: `id \`${id}\` is already used on this slide by ${track.by.get(first) ?? 'an element before this one'}, so this element is now \`${fresh}\``
+      + (moved ? `; what it holds or links to itself follows it` : '')
+      + (stayed ? `; ${stayed} reference${stayed > 1 ? 's' : ''} to \`${id}\` (a connector, frame child or comment) still mean${stayed > 1 ? '' : 's'} the first` : '')
+      + (morphs ? `; it no longer morphs with \`${id}\` on other slides` : '') })
+  })
 }
 
 /** The compact JSON of a document, for "Copy compact JSON" and window.bento.compact(). */
