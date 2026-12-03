@@ -1517,7 +1517,8 @@ export class Editor {
    *  the second applies, and removing slides (or pictures, assets or fonts
    *  the deck still uses) needs its own tick. The summary covers the whole
    *  document — slide order, title, size, theme, assets, fonts and any other
-   *  key — so nothing is applied that it does not describe. */
+   *  key — as it will be after the derive pass, so nothing is applied that it
+   *  does not describe. */
   private openReplaceJson() {
     if (document.querySelector('.ed-replace')) return
     const body = div('ed-replace')
@@ -1683,7 +1684,15 @@ export class Editor {
       }
       ta.removeAttribute('aria-invalid')
       const r = parsed.report
-      const sum = summarizeReplace(this.store.doc, parsed.doc)
+      // What the deck WILL be: a replaced document goes through the derive
+      // pass (the constructor's 'replace' handler), so copies follow a changed
+      // main and a literal bound to the palette or a token is put back from
+      // its binding. The summary compares that, settled on a copy the same
+      // way, with the deck as it is — so it names every slide and element
+      // that will change and none that will not.
+      const settled = structuredClone(parsed.doc)
+      derive(settled, deriveMemory(settled))
+      const sum = summarizeReplace(this.store.doc, settled)
       say(t('Slides: {before} → {after}', { before: String(sum.before), after: String(sum.after) }))
       const now = named(this.store.doc)
       const inReply = named(parsed.doc)

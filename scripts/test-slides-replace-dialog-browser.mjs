@@ -43,7 +43,9 @@
 //      slides in another order, changes the theme's colours, deletes the
 //      assets, changes the slide size, removes the fonts or changes the title
 //      is never summarised as changing nothing: each says what it does, then
-//      applies exactly that, and one undo restores the deck. Assets or fonts
+//      applies exactly that, and one undo restores the deck. The slides bound
+//      to the theme's colours follow them, and are named: exactly the slides
+//      applying changes. Assets or fonts
 //      the deck that is left still uses need the same tick as removed slides
 //      (the starter's svg textures, an embedded picture, the theme's faces);
 //      removing a picture together with the element that showed it does not.
@@ -72,6 +74,15 @@
 //      Export slides as images, open over a selection with focus on Cancel:
 //      arrows, PageDown, Delete, Backspace, ⌘D, [ and ⌘Z nudge, delete,
 //      duplicate, undo and walk nothing; closed, an arrow nudges again.
+//  16. The summary is what applying does, after the derive pass that a
+//      replaced document goes through. The starter's button component: its
+//      main's opacity changed (eight slides follow), its fill changed with the
+//      theme binding dropped (four follow; the rest override the fill) — the
+//      summary names exactly the slides that change and counts exactly the
+//      elements, compared with the deck after applying. A literal colour on a
+//      palette-bound text and a literal on a palette-bound slide background:
+//      the binding puts each back, applying changes nothing, and the summary
+//      says nothing would change. One undo after each.
 // Also: a fresh summary shows Apply as not ready (aria-disabled) for half a
 // second; "Reviewing…" is on show for a painted frame before a slow parse;
 // applying uses the reviewed document instead of parsing the reply again.
@@ -104,6 +115,29 @@ const slideName = (doc, i, say = (k) => k) => {
   if (s.stateOf) return say('Variant of slide {n}').replace('{n}', page(doc.slides.findIndex((x) => x.id === s.stateOf))) + tail
   return say('Slide {n}').replace('{n}', page(i)) + (s.hidden ? ` (${say('hidden')})` : s.unnumbered ? ` (${say('unnumbered')})` : '') + tail
 }
+
+// a value as the deck holds it: keys in order, without a copy's derived
+// `component.sig` (a hash of its main's JSON) or the `modified` stamp
+const canon = (x, comp = false) => Array.isArray(x) ? x.map((y) => canon(y)) : x && typeof x === 'object'
+  ? Object.fromEntries(Object.keys(x).sort().filter((k) => !(comp && k === 'sig') && k !== 'modified' && x[k] !== undefined).map((k) => [k, canon(x[k], k === 'component')])) : x
+const eq = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b))
+// what applying really changed among the slides both decks have, by name, and
+// how many of their elements; `rest`: everything but the slides is the same
+const truth = (a, b) => {
+  const slides = [], byId = new Map(b.slides.map((s) => [s.id, s]))
+  let elements = 0
+  a.slides.forEach((s, i) => {
+    const t = byId.get(s.id)
+    if (!t || eq(s, t)) return
+    slides.push(slideName(a, i))
+    const els = new Map(t.elements.map((e) => [e.id, e]))
+    for (const e of s.elements) { if (!els.has(e.id) || !eq(e, els.get(e.id))) elements++; els.delete(e.id) }
+    elements += els.size
+  })
+  return { slides, elements, rest: eq({ ...a, slides: [] }, { ...b, slides: [] }) }
+}
+// the summary's line for slides changed, as it names `names`
+const changedLine = (names) => names.length ? `Slides changed (${names.length}): ${names.slice(0, 8).join(', ')}${names.length > 8 ? ', …' : ''}` : ''
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 try {
@@ -619,18 +653,19 @@ try {
     // name, the reply, the line the summary must show, the tick it must ask for, what the deck is after applying
     const rows = [
       ['the slides in reverse order', (d) => { d.slides.reverse() }, new RegExp(`^Slides moved to another place \\(${total - 1}\\): `), null, (now) => now.slides.map((x) => x.id).join() === d0.slides.map((x) => x.id).reverse().join()],
-      ['the theme’s colours changed', (d) => { d.theme.background = '#ff00ff'; d.theme.color = '#00ff00' }, /^Theme settings changed \(2\): background, color$/, null, (now) => now.theme.background === '#ff00ff' && now.theme.color === '#00ff00'],
+      // the slides bound to those colours follow them: listed, exactly (below)
+      ['the theme’s colours changed', (d) => { d.theme.background = '#ff00ff'; d.theme.color = '#00ff00' }, /^Theme settings changed \(2\): background, color$/, null, (now) => now.theme.background === '#ff00ff' && now.theme.color === '#00ff00', true],
       ['the assets deleted', (d) => { delete d.assets }, new RegExp(`^Pictures and other assets removed: ${na} \\(${na} still in use\\)$`), new RegExp(`this removes: pictures or other assets still in use: ${na}$`), (now) => !Object.keys(now.assets ?? {}).length],
       ['the slide size set to 720×1280', (d) => { d.size = { width: 720, height: 1280 } }, /^Slide size changed: 1280×720 → 720×1280$/, null, (now) => now.size.width === 720 && now.size.height === 1280],
       ['the fonts removed', (d) => { delete d.fonts }, new RegExp(`^Fonts removed \\(${families.length}, ${families.length} still in use\\): ${esc(families.join(', '))}$`), new RegExp(`this removes: fonts still in use: ${families.length}$`), (now) => !(now.fonts ?? []).length],
       ['the title changed', (d) => { d.title = 'Another title' }, /^Deck title changed to: Another title$/, null, (now) => now.title === 'Another title'],
     ]
     ok(na > 0 && families.length > 0, `the starter deck carries assets (${na}) and fonts (${families.join(', ')})`)
-    for (const [name, change, line, tick, applied] of rows) {
+    for (const [name, change, line, tick, applied, follows] of rows) {
       const d = JSON.parse(start); change(d)
       const s = await review(d)
       ok(!s.lines.some((x) => nothing.test(x)) && s.lines.some((x) => line.test(x)), `${name}: the summary says so ("${s.lines.filter((x) => !/^(Repaired|Slides: |Fields dropped|Warnings)/.test(x)).join(' | ').slice(0, 150)}")`)
-      ok(!s.lines.some((x) => slideLines.test(x)), `${name}: no slide is counted as added, removed or edited`)
+      if (!follows) ok(!s.lines.some((x) => slideLines.test(x)), `${name}: no slide is counted as added, removed or edited`)
       ok(await json() === start, `${name}: nothing applied by the review`)
       if (tick) {
         ok(s.tick && tick.test(s.tickText) && s.disabled, `${name}: it needs the explicit tick ("${s.tickText}")`)
@@ -641,6 +676,11 @@ try {
       await press()
       const now = JSON.parse(await json())
       ok(!(await isOpen()) && applied(now), `${name}: applied, and the deck is what the summary said`)
+      if (follows) {
+        const real = truth(d0, now)
+        const said = s.lines.find((x) => /^Slides changed \(/.test(x)) ?? ''
+        ok(real.slides.length > 0 && said === changedLine(real.slides) && !s.lines.some((x) => /^Slides (added|removed) /.test(x)), `${name}: the slides that follow it are named, exactly those applying changes ("${said.slice(0, 90)}…")`)
+      }
       await undo()
       ok(await json() === start, `${name}: one undo step restores the deck`)
     }
@@ -770,7 +810,8 @@ try {
       d.slides[1].name = 'Opening'
       text(d.slides[2]).html = 'Edited by the reply'
       text(d.slides[2]).fontSze = 12 // a misspelt field: dropped
-      d.title = 'Everything'; d.size = { width: 1024, height: 768 }; d.theme.accent = '#123456'; d.meta = { author: 'Someone' }
+      // a theme setting no slide is bound to (a palette colour would change every slide that follows it: section 16)
+      d.title = 'Everything'; d.size = { width: 1024, height: 768 }; d.theme.codePalette = { ...d.theme.codePalette, k: '#123456' }; d.meta = { author: 'Someone' }
       const keys = Object.keys(d.assets)
       delete d.assets[keys[0]]; d.assets[keys[1]] = d.assets[keys[1]].replace('<svg', '<svg data-rig="1"'); d.assets['rig-extra'] = '<svg xmlns="http://www.w3.org/2000/svg"/>'
       d.fonts = [{ ...d.fonts[0], weight: '700' }, { family: 'Rig Face', asset: 'builtin:instrument-sans' }] // one changed, one removed, one added
@@ -919,6 +960,60 @@ try {
     ok(!(await k.$('[role=dialog]')) && free.doc !== open.doc, 'with the dialog closed, an arrow nudges the selection again')
     ok(kerrors.length === 0, `no page errors${kerrors.length ? ': ' + kerrors.join(' | ') : ''}`)
     await kc.close()
+  })
+  console.log('\n16. The summary is what applying does, after the derive pass\n')
+  await run(async () => {
+    const vc = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    await vc.addInitScript(() => { try { localStorage.setItem('bento-slideshow-started', '1'); localStorage.setItem('bento-offline', 'on') } catch {} })
+    await vc.route(/^https?:/, (r) => r.abort())
+    if (vc.routeWebSocket) await vc.routeWebSocket(/.*/, (ws) => ws.close())
+    const v = await vc.newPage()
+    const verrors = []
+    v.on('pageerror', (e) => verrors.push(e.message))
+    await v.goto('file://' + SHELL)
+    await v.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-topbar'))
+    await v.waitForTimeout(400)
+    const json = () => v.evaluate(() => JSON.stringify(window.bento.doc))
+    const start = await json()
+    const d0 = JSON.parse(start)
+    const main = (d) => d.slides.flatMap((s) => s.elements).find((e) => e.id === 'sd-tile-b' && e.component?.main)
+    const at = d0.slides.findIndex((s) => s.elements.some((e) => e === main(d0)))
+    const copies = d0.slides.filter((s) => s.elements.some((e) => e.component?.id === main(d0).component.id && !e.component.main)).length
+    const keepsFill = d0.slides.filter((s) => s.elements.some((e) => e.component?.id === main(d0).component.id && !e.component.main && e.type === 'shape' && !(e.component.over ?? []).includes('fill'))).length
+    ok(at >= 0 && copies === 7 && keepsFill === 3, `the starter has a button component: its main on slide ${at + 1}, copies on ${copies} other slides, ${keepsFill} of them following its fill`)
+    const bound = d0.slides[0].elements.find((e) => e.themeRefs?.color && !e.component)
+    ok(!!bound && !!d0.slides[0].themeRefs?.background, `slide 1 has a text bound to a palette colour (${bound?.id}: ${bound?.themeRefs?.color}) and a background bound to one (${d0.slides[0].themeRefs?.background})`)
+    // name, the reply, how many slides it must change
+    const rows = [
+      ['the component main’s opacity', (d) => { main(d).opacity = 0.5 }, 8],
+      ['the main’s fill, its theme binding dropped', (d) => { const m = main(d); m.fill = '#123456'; delete m.themeRefs.fill }, 4],
+      ['a literal colour on a theme-bound text', (d) => { d.slides[0].elements.find((e) => e.id === bound.id).color = '#00ff00' }, 0],
+      ['a literal on a palette-bound slide background', (d) => { d.slides[0].background = '#ff00ff' }, 0],
+    ]
+    for (const [name, change, want] of rows) {
+      const d = JSON.parse(start); change(d)
+      await v.click('.ed-logo'); await v.waitForTimeout(100)
+      await v.click('.ed-file-menu [data-cmd="replace-json"]')
+      await v.waitForSelector('[role=dialog] textarea', { timeout: 3000 })
+      await v.evaluate((t) => { const ta = document.querySelector('[role=dialog] textarea'); ta.focus(); ta.value = t; ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })) }, fenced(d))
+      await v.waitForFunction(() => { const b = document.querySelector('[role=dialog] .ed-btn-primary'); return b?.textContent === 'Apply changes' && !b.hasAttribute('aria-disabled') }, null, { timeout: 15000 })
+      const lines = await v.evaluate(() => [...document.querySelectorAll('[role=dialog] [role=status] > div')].map((x) => x.textContent))
+      const said = lines.find((x) => /^Slides changed \(/.test(x)) ?? ''
+      const els = Number((lines.find((x) => /^Elements changed: /.test(x)) ?? '0').replace(/\D+/g, ''))
+      const nothing = lines.some((x) => /^Nothing in the deck would change$/.test(x))
+      await v.waitForTimeout(150)
+      await v.click('[role=dialog] .ed-btn-primary'); await v.waitForTimeout(300)
+      const after = JSON.parse(await json())
+      const real = truth(d0, after)
+      const named = changedLine(real.slides)
+      ok(!(await v.$('[role=dialog]')) && real.slides.length === want && real.rest, `${name}: applied, it changes ${real.slides.length} slide(s) and nothing else (${real.slides.join(', ') || 'none'})`)
+      if (want) ok(said === named && els === real.elements && !nothing, `${name}: the summary names exactly those slides and counts those ${real.elements} elements ("${said}" · ${els})`)
+      else ok(!said && !els && nothing, `${name}: the binding puts it back, and the summary says nothing would change (${lines.filter((x) => !/^(Repaired|Fields dropped|Warnings)/.test(x)).join(' | ')})`)
+      await v.keyboard.press(UNDO); await v.waitForTimeout(200)
+      ok(eq(JSON.parse(await json()), d0), `${name}: one undo step restores the deck`)
+    }
+    ok(verrors.length === 0, `no page errors${verrors.length ? ': ' + verrors.join(' | ') : ''}`)
+    await vc.close()
   })
 } finally {
   await browser.close()
