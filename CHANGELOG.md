@@ -63,7 +63,9 @@ pre-1.0.
   the document text to repair it. A deck written in the compact form agents
   use can be opened from the card; saving then writes it out in full. The
   card offers no way to the starter deck, so nothing can be saved over the
-  file from it, and nothing is saved or backed up while it is shown.
+  file from it, and nothing is saved or backed up while it is shown. A
+  password-protected deck whose document is damaged gets the same card once
+  the password is entered, instead of being told the password is wrong.
 
 ## [1.3.0] — 2026-11-22
 

@@ -18300,3 +18300,31 @@ section O of `scripts/test-draw-editor-browser.mjs`.
 
 Guarded by `scripts/test-draw-router.ts`, `scripts/test-draw-store.ts` and
 section P of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-03 — bento/slides: the load contract, as in the other apps
+
+- **Slides refuses a document it cannot read, as draw, form, mail and talk
+  do.** Only an empty `#bento-doc` block (the bare shell) opens the starter.
+  Text that is not JSON, JSON that is not a bento/slides document, and a deck
+  that cannot be shown (no slides, none readable) get a card instead, never
+  the starter. The same holds for the text an encrypted file decrypts to.
+  `parseDocReport` returns the same result as those apps' `parseDoc`
+  (`{ ok, doc }` or `{ ok: false, err, detail }`, `err` one of `empty`,
+  `json`, `format`, `shape`, with the same meanings); `parseDoc` keeps its
+  signature and its one accepting condition.
+- **The card offers Copy and Download of the document text**, the reason
+  (line and column for broken JSON), and "Nothing has been changed. Close
+  this tab rather than saving over it." A compact document, which an agent
+  may write into a file, also gets Open it: that opens the same document,
+  and saving writes it out in full.
+- **No way to the starter from the card.** An earlier version offered "Open
+  the starter deck instead". The starter, booted in that page, saved where the
+  file's document would: the picker proposed the damaged file's name, and a
+  host that hands back the open file for that request wrote the starter over
+  it. Making that safe would need a kernel change; the other apps' answer,
+  close the tab, needs none.
+- `window.bento` is `{ format, refused: true, unreadable: true, compact,
+  reason }` while the card is shown, so the shell loader counts the app as
+  started and a tool can tell an openable compact document from a refusal.
+
+Guarded by `scripts/test-slides-unreadable-doc-browser.mjs`.
