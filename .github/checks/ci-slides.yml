@@ -268,6 +268,12 @@ jobs:
         # keeps rounded corners on its real bottom, and a short one still
         # fills its box; tables without a radius are unchanged.
         run: node scripts/test-slides-table-radius-browser.mjs
+      - name: Table colours you pick stay picked in Chromium
+        # On the starter deck's table, each colour typed in the Table panel
+        # (header fill, header text, text, grid lines) and each preset survive
+        # ⌘S and a reopen; an untouched colour, and one whose opacity alone
+        # changed, still follow a theme colour changed afterwards.
+        run: node scripts/test-slides-table-colour-browser.mjs
       - name: Paste position in Chromium
         # ⌘C then ⌘V onto another slide keeps the element's position; onto the
         # source slide it steps +20 and cascades (#569).
