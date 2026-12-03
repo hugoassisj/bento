@@ -18421,3 +18421,16 @@ Guarded by `scripts/test-slides-compact-layouts.ts` (a property over every
 order of `left`/`right` as text, missing or a chart, with 0–3 bodies) and
 `scripts/test-slides-compact-layout-roles-browser.mjs` (the editor case, by
 real input).
+
+## 2026-12-03 — slides: the frame layouts' double-click shortcut belongs to the layout
+
+- **Only the layout's own frames** open a placeholder in one double-click:
+  the placeholder and every frame up to the selected one must carry an id of
+  a built-in or document layout (`layoutElementIds`), with no group on the
+  way. A frame the person built (Shift+A around typed layout texts, which
+  keep their `placeholder` field) or a frame inside a group steps in one
+  level per double-click, exactly as before the frame layouts.
+- **A layout prompt is held to the same fit as content**: the Big number
+  figure's prompt is "Number" (one line at 200 px in DejaVu Serif, DejaVu
+  Sans, Fraunces and Inter, at 16:9 and 4:3), measured on the canvas and in
+  the picker by `scripts/test-slides-compact-layout-roles-browser.mjs`.
