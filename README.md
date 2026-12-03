@@ -59,7 +59,8 @@ no plugin, no API. Two ways in:
   [Claude Code](https://claude.com/claude-code), Cursor, Aider, or any agent
   with filesystem access. Claude Code users get a packaged `bento-slides`
   skill (installable from this repo's plugin marketplace: `/plugin marketplace
-  add nyblnet/bento`) that even downloads the latest Bento app by itself.
+  add nyblnet/bento`). It needs no network: the uploadable skill zip carries the
+  app file, and without one the skill downloads it only when you agree.
 - **Chat round-trip** for any chatbot: copy the document JSON out (File menu
   on the bento/slides wordmark → *Copy document JSON*), let the assistant
   rewrite it, paste it back (*Replace from JSON…*, same menu).

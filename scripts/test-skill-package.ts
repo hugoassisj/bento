@@ -201,6 +201,20 @@ console.log('\nwording (round 2, finding 4)\n')
   ok(!hits.length, `no file of the skill uses the forbidden word for live collaboration${hits.length ? ` (${hits.join(', ')})` : ''}`)
 }
 
+console.log('\nthe package agrees with itself about the network (round 2, finding 5)\n')
+{
+  // The plugin manifest, the marketplace entry, the README and the agent guide
+  // describe the skill to people choosing it; SKILL.md is what it does. None
+  // may promise a download the skill does not make on its own.
+  const plugin = JSON.parse(read('plugins/bento-slides/.claude-plugin/plugin.json'))
+  const market = JSON.parse(read('.claude-plugin/marketplace.json')).plugins.find((p: { name: string }) => p.name === 'bento-slides')
+  const AUTO = /download\w*(?: the latest)? Bento app (?:automatically|by itself|itself)|download\w*[^.]*\bautomatically\b|starts from nothing/i
+  const said: Array<[string, string]> = [['plugin.json', plugin.description], ['marketplace.json', market?.description ?? ''], ['README.md', flat(read('README.md'))], ['docs/agents.md', flat(read('docs/agents.md'))], ['SKILL.md', flat(skillRaw)]]
+  for (const [f, t] of said) ok(!AUTO.test(t), `${f} promises no automatic download${AUTO.test(t) ? ` ("${AUTO.exec(t)![0]}")` : ''}`)
+  ok(plugin.description === market?.description && /skill zip carries the Bento app file, and without it the skill downloads one only with your agreement/.test(plugin.description), 'plugin.json and the marketplace entry say the zip carries the app and a download needs the user\'s agreement')
+  ok(/the uploadable skill zip carries the app file, and without one the skill downloads it only when you agree/.test(flat(read('README.md'))) && /The uploadable skill zip below also carries the app file, so a deck can be authored from an empty folder with no network; without it the skill downloads the app only when you agree/.test(flat(read('docs/agents.md'))), 'README.md and docs/agents.md say the same')
+}
+
 console.log('\nthe five gotchas live in SKILL.md\n')
 const gotchas = section(body, /^## 5\. Gotchas$/m)
 const GOTCHAS = [

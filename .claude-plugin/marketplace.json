@@ -5,7 +5,7 @@
     {
       "name": "bento-slides",
       "source": "./plugins/bento-slides",
-      "description": "Author Bento presentations — self-contained .bento.html decks with morph transitions, live charts and speaker notes. Starts from nothing: downloads the latest Bento app automatically.",
+      "description": "Author Bento presentations — self-contained .bento.html decks with morph transitions, live charts and speaker notes. Reuses a deck's own design system and needs no network: the uploadable skill zip carries the Bento app file, and without it the skill downloads one only with your agreement.",
       "homepage": "https://bento.page",
       "license": "MIT",
       "keywords": ["slides", "presentation", "deck", "bento", "powerpoint"]

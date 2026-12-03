@@ -18,8 +18,9 @@ carry features beyond this guide; unknown keys are ignored, never fatal.
 author and edit Bento presentations directly. Also published at
 [bento.page/agents.md](https://bento.page/agents.md). For **Claude Code**,
 install the packaged **bento-slides** skill once and it triggers automatically
-(or via `/bento-slides`) — it can even download the latest Bento app itself,
-so a deck can be authored from an empty folder:*
+(or via `/bento-slides`). The uploadable skill zip below also carries the app
+file, so a deck can be authored from an empty folder with no network; without
+it the skill downloads the app only when you agree:*
 
 ```
 /plugin marketplace add nyblnet/bento
