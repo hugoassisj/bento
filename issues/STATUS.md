@@ -78,7 +78,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | FU-35 | fu-35-tidy-up-fits-and-settles | DS-10 | review | round 1 owed |
 | FU-36 | fu-36-load-report-advice-true | AI-12 | review | round 1 owed |
 | FU-38 | fu-38-compact-bindings-safe | AI-08 | review | round 1 findings fixed 2026-12-03 (tip `2e3f551f`); round 2 owed. Now +4,743 B over main with AI-08. Out-of-scope table-colour fix sits in `2da0d3e3` (`inspector/table.ts` `unbind`), to lift into FU-42 |
-| FU-39 | fu-39-replace-json-nothing-unseen | AI-14 | rework | round 1 FAILED 2026-12-02 with three blocking findings: [`reviews/FU-39-round-1.md`](reviews/FU-39-round-1.md); fix, then round 2. +6,346 B with AI-14 |
+| FU-39 | fu-39-replace-json-nothing-unseen | AI-14 | review | round 1 findings fixed 2026-12-03 (tip `10421fda`): summary covers order, title, size, theme, assets, fonts; tick visible at laptop height. Round 2 (final) owed. +8,908 B over main with AI-14. Commit message `bdc96aad` quotes the old "live session" phrase: squash when proposing |
 
 ## Verification on the new base (2026-12-02)
 
