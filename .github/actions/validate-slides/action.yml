@@ -766,9 +766,11 @@ runs:
       # the first 5,000 tokens hold; no fetch instruction; every reference
       # indexed with a "read when" line and none pointing at another; the five
       # gotchas in SKILL.md, each run through the derive pass the app runs on
-      # open; every set it lists equal to the code's; the scripts in
-      # editing.md run on a deck with fixture keys; and every JSON example
-      # loads clean.
+      # open; every set it lists equal to the code's; the skill's scripts/
+      # run on a deck with fixture keys, and drive.cjs has a fix for every
+      # validator code; every role row through the loader; every JSON example
+      # loads clean; the zip carries every file; and the planner keeps this
+      # rig in the fast tier.
       shell: bento-step {0}
       run: |
         slides/node_modules/.bin/esbuild scripts/test-skill-package.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-skill-package.mjs"

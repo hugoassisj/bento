@@ -46,16 +46,20 @@
 //   block is refused or loses its placed elements; a built-in layout brings
 //   its own look.
 //
-//   SCRIPTS AND EXAMPLES. The two scripts in references/editing.md are
-//   extracted and run on a deck carrying fixture collab keys, a picture and a
-//   formula: inspect prints no key, splice round-trips the block exactly as the
-//   contract says. Every complete JSON example in the skill loads through the
+//   SCRIPTS AND EXAMPLES. The skill's scripts/inspect.mjs and splice.mjs run
+//   on a deck carrying fixture collab keys, a picture and a formula: inspect
+//   prints no key, splice round-trips the block exactly as the contract says.
+//   scripts/drive.cjs has a one-line fix for every validator code and every
+//   reason the document gate writes, and reads role-placement losses back
+//   from what the loader built (test-skill-scripts-browser.mjs runs it in a
+//   browser). Every complete JSON example in the skill loads through the
 //   real loader with nothing dropped and no error finding.
 
 import { readFileSync, readdirSync, statSync, mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs'
 import { join, dirname, basename } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 // @ts-ignore: a plain module, no types
 import { buildSkillZip } from './skill-package.mjs'
@@ -499,8 +503,8 @@ ok(/with NOTHING selected[^]*arrow keys walk slides/.test(read('slides/CLAUDE.md
 
 console.log('\nreferences/app.md: drive.cjs\n')
 const app = ref('app.md')
-const driveJs = [...app.matchAll(/```js\n([\s\S]*?)```/g)].map((m) => m[1]).find((c) => c.startsWith('// node drive.cjs')) ?? ''
-ok(!!driveJs, 'app.md carries drive.cjs')
+const driveJs = existsSync(join(root, DIR, 'scripts/drive.cjs')) ? read(`${DIR}/scripts/drive.cjs`) : ''
+ok(!!driveJs && driveJs.startsWith('// node drive.cjs') && !/```js/.test(app), 'the skill carries scripts/drive.cjs, and app.md describes it without a copy of the code')
 {
   const dir = mkdtempSync(join(tmpdir(), 'skill-drive-'))
   try {
@@ -513,10 +517,13 @@ ok(/ctx\.route\(\/\^https\?:\/, \(r\) => r\.abort\(\)\)/.test(driveJs) && /route
 const used = [...driveJs.matchAll(/window\.bento\.(\w+)/g)].map((m) => m[1])
 for (const api of new Set(used)) {
   if (api === 'renderAll') { ok(/typeof window\.bento\.renderAll === 'function'/.test(driveJs), 'drive.cjs uses window.bento.renderAll only where the shell has it'); continue }
-  ok(['loadDoc', 'validate', 'serialize', 'doc'].includes(api) && (api === 'doc' ? /get doc\(\)/.test(mainSrc) : mainSrc.includes(`  ${api}`)), `drive.cjs calls window.bento.${api}, which exists`)
+  ok(['loadDoc', 'validate', 'serialize', 'doc', 'read', 'schema'].includes(api) && (api === 'doc' ? /get doc\(\)/.test(mainSrc) : mainSrc.includes(`  ${api}`)), `drive.cjs calls window.bento.${api}, which exists`)
 }
 ok(/filter\(\(s\) => !s\.stateOf && !s\.hidden\)/.test(driveJs), 'drive.cjs walks the slides inLinearFlow walks (no hidden, no states)')
-ok(/className = 'ed-stage'/.test(read('slides/src/editor/canvas.ts')) && driveJs.includes("'.ed-stage'"), 'drive.cjs photographs the editor stage, .ed-stage')
+ok(/if \(location\.hash === '#present'\) \{\n\s+editor\.present\(true\)/.test(mainSrc) && driveJs.includes(".href + '#present'"), 'drive.cjs opens the deck at #present, which starts the show from the first slide')
+ok(/overlay\.className = 'bento-present-overlay'/.test(presentSrc) && driveJs.includes("'.bento-present-overlay .reveal .slides > section.present'"), 'drive.cjs photographs the slide on screen in the show, not the editor')
+ok(/lsGet\('bento-reduce-motion'\)/.test(presentSrc) && driveJs.includes("localStorage.setItem('bento-reduce-motion', 'on')"), 'drive.cjs turns the show\'s reduced motion on, so each slide is drawn in its final state')
+ok(/export const stepsOf = \(elements: ReadonlyArray<Stepped>\): number\[\] =>\n\s+\[\.\.\.new Set\(elements\.map\(stepOf\)\.filter\(\(s\) => s > 0\)\)\]/.test(read('slides/src/steps.ts')) && /Math\.floor\(e\.fx\.step\) : 0\)\)\.filter\(\(n\) => n > 0\)\)\.size/.test(driveJs), 'drive.cjs presses → once per distinct build step, as the show walks them (steps.ts stepsOf)')
 const apiRows = tableRows(section(app, /^## The page's API/m)).map((r) => /^`(\w+)\(/.exec(r[0])?.[1] ?? '')
 for (const api of apiRows) ok(!!api && mainSrc.includes(`  ${api}`), `app.md's API table: window.bento.${api} exists`)
 
@@ -536,9 +543,13 @@ ok(laid.slides[0].background === '#FFFFFF' && lt.fontFamily === FONT_STACK && lt
 // ---- the scripts in editing.md ----------------------------------------------------
 console.log('\nreferences/editing.md: the two scripts, run\n')
 const ed = ref('editing.md')
-const inspectJs = [...ed.matchAll(/```js\n([\s\S]*?)```/g)].map((m) => m[1]).find((c) => c.startsWith('// node inspect.mjs')) ?? ''
-const spliceJs = [...ed.matchAll(/```js\n([\s\S]*?)```/g)].map((m) => m[1]).find((c) => c.startsWith('// node splice.mjs')) ?? ''
-ok(!!inspectJs && !!spliceJs, 'editing.md carries inspect.mjs and splice.mjs')
+const script = (f: string) => existsSync(join(root, DIR, 'scripts', f)) ? read(`${DIR}/scripts/${f}`) : ''
+const inspectJs = script('inspect.mjs'), spliceJs = script('splice.mjs')
+ok(inspectJs.startsWith('// node inspect.mjs') && spliceJs.startsWith('// node splice.mjs') && !/```js/.test(ed), 'the skill carries scripts/inspect.mjs and scripts/splice.mjs, and editing.md describes them without a copy of the code')
+for (const f of ['inspect.mjs', 'splice.mjs']) {
+  const h = spawnSync(process.execPath, [join(root, DIR, 'scripts', f), '--help'], { encoding: 'utf8' })
+  ok(h.status === 0 && h.stdout.startsWith(`// node ${f}`) && !/SPDX/.test(h.stdout), `scripts/${f} --help prints its usage`)
+}
 const bindList = [...(/const BINDABLE = \[([\s\S]*?)\]/.exec(inspectJs)?.[1] ?? '').matchAll(/'([A-Za-z]+)'/g)].map((m) => m[1])
 ok(same(bindList, [...TOKEN_KEYS].filter((k) => k !== 'w' && k !== 'h')), 'inspect.mjs counts the bindable keys less w and h')
 const tmp = mkdtempSync(join(tmpdir(), 'skill-package-'))
@@ -788,7 +799,7 @@ console.log('\nframes and font weights until the gate relaxes (finding 6)\n')
 console.log('\nthe smaller corrections\n')
 {
   ok(/font: option\?\.textStyle\?\.fontFamily \?\? 'sans-serif'/.test(chartsSrc) && /A chart draws its text in `option\.textStyle\.fontFamily`, else a plain sans-serif/.test(flat(da)), 'a chart\'s font is option.textStyle.fontFamily, else sans-serif, as data.md says')
-  ok(/photographed in the editor view/.test(flat(app)) && /out\.shots = urls \? 'slides' : 'editor view'/.test(driveJs), 'app.md and drive.cjs say the fallback pictures are the editor view')
+  ok(/otherwise the script opens the deck in the show \(`shots: "show"`\)/.test(flat(app)) && /out\.shots = urls \? 'renderAll' : 'show'/.test(driveJs), 'app.md and drive.cjs say the pictures come from renderAll where the shell has it, else from the show')
   const reportText = flat([skillRaw, ...Object.values(refs)].join('\n')).match(/`dropped` lists what the document gate discarded/g) ?? []
   ok(reportText.length === 1, `the load report is explained once (${reportText.length})`)
   const dir = mkdtempSync(join(tmpdir(), 'skill-modes-'))
@@ -804,12 +815,12 @@ console.log('\nthe smaller corrections\n')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
-console.log('\nscripts: the CLI first, the inline scripts as fallback\n')
+console.log('\nscripts: the folder\'s scripts, the CLI first when present\n')
 {
-  ok(/when this skill's folder has `scripts\/bento\.mjs` \(a path inside that folder\), it is the default \(`node scripts\/bento\.mjs --help` lists its verbs\)\. Otherwise the fallbacks are `editing\.md`'s `inspect\.mjs` and `splice\.mjs` and, with a headless browser, `app\.md`'s `drive\.cjs`/.test(flat(s3)), 'SKILL.md routes to scripts/bento.mjs when present, the inline scripts otherwise')
+  ok(/`scripts\/inspect\.mjs` reads a deck, `scripts\/splice\.mjs` writes a full document into it, and with a headless browser `scripts\/drive\.cjs` loads, checks, photographs and saves in one call \(`--help` on each\)\. When the folder also has `scripts\/bento\.mjs`, it is the default/.test(flat(s3)), 'SKILL.md names the three scripts in scripts/, and scripts/bento.mjs first when present')
   const cli = join(root, DIR, 'scripts/bento.mjs')
   if (existsSync(cli)) ok(spawnSync(process.execPath, [cli, '--help'], { encoding: 'utf8' }).status === 0, 'scripts/bento.mjs --help runs')
-  else ok(!!inspectJs && !!spliceJs && !!driveJs, 'no scripts/bento.mjs here: the three inline fallbacks are present')
+  else ok(!!inspectJs && !!spliceJs && !!driveJs, 'no scripts/bento.mjs here: the three scripts are in scripts/')
 }
 
 console.log('\nmotion is restrained, and reduced motion is respected\n')
@@ -876,7 +887,7 @@ console.log('\nwhere the two skill rigs run (round 2, finding 1)\n')
   const pkg = steps['test-skill-package.ts'], br = steps['test-skill-scripts-browser.mjs']
   ok(!!pkg && pkg.tier === 'fast' && !pkg.needs.includes('browser'), `the planner puts this rig in the fast tier, needing no browser (${pkg ? `${pkg.tier}, needs ${pkg.needs.join(" ")}` : planned.stderr.slice(0, 200)})`)
   ok(!!pkg?.reads.includes(`${DIR}/SKILL.md`), 'a change to SKILL.md reaches this rig in the quick check\'s plan')
-  ok(!!br?.reads.includes(`${DIR}/references/app.md`), 'a change to drive.cjs reaches the browser rig in the plan')
+  ok(!!br?.reads.includes(`${DIR}/scripts/drive.cjs`), 'a change to drive.cjs reaches the browser rig in the plan')
   ok(!!br && br.needs.includes('browser'), `the browser rig is planned as one (${br?.tier}; run it with check.mjs --only)`)
 }
 
@@ -912,12 +923,47 @@ console.log('\nmotion in the material table (item 6)\n')
 console.log('\nfewer reads and calls (item 7)\n')
 {
   ok(/sheet\.png/.test(driveJs) && /getContext\('2d'\)/.test(driveJs) && /out\.sheet = join\(shots, 'sheet\.png'\)/.test(driveJs) && [...driveJs.matchAll(/require\('([^']+)'\)/g)].every((m) => m[1].startsWith('node:') || m[1] === BROWSER_PKG), 'drive.cjs draws one contact sheet on a canvas in the page and prints its path, with no new dependency')
-  ok(/`sheet\.png` with all of them \(view that\s+one\)/.test(s3) && /`sheet\.png` holds all of them in one image: view that one/.test(flat(app)), 'SKILL.md and app.md say to view the sheet, not every slide')
+  ok(/`sheet\.png` with all of them \(view that\s+one\)/.test(s3) && /`sheet\.png`, all of them on one image: view the sheet, and open a single slide only to look closer/.test(flat(app)), 'SKILL.md and app.md say to view the sheet, not every slide')
   ok(!/curl|releases\/slides/.test(ed) && !/empty app/.test(ed), 'editing.md no longer carries the download (it is in SKILL.md)')
   const line = (f: string) => indexed.find((i) => i.file === f)?.line ?? ''
   ok(/frames\.md/.test(index) && /row, column, grid or cards/.test(line('frames.md')) && !/frame|row|grid|card/.test(line('design-system.md')), 'frames have their own reference and design-system.md is not read for them')
   ok(/read only when the brief asks for a loop, a state slide, a link, a backup slide or a hover reveal/.test(line('interaction.md')) && !/loop|hover|state|drills/.test(line('motion.md')), 'loops, states, links and hover have their own narrower reference; motion.md is morph, builds, entrances')
   ok(!/^## (Auto-layout frames)/m.test(ds) && !/^## (Loops|States|Hover)/m.test(mo), 'the moved sections are gone from design-system.md and motion.md')
+}
+
+// ---- round 2: the checklist items ---------------------------------------------
+console.log('\ndrive.cjs: every entry of its report names the fix (round 2, checklist)\n')
+{
+  const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as {
+    FIXES: Record<string, string>; fixFor: (c: string) => string; dropFix: (r: string) => string; roleLosses: (input: unknown, built: unknown[]) => Array<Record<string, any>>
+  }
+  const OWN = ['role-element-removed', 'role-keys-replaced']
+  const missing = [...CODES].filter((c) => !drive.FIXES[c])
+  ok(!missing.length, `every code validate.ts emits has a one-line fix (${CODES.size} codes${missing.length ? `; missing: ${missing.join(', ')}` : ''})`)
+  const extra = Object.keys(drive.FIXES).filter((c) => !CODES.has(c) && !OWN.includes(c))
+  ok(!extra.length, `every fix belongs to a code validate.ts emits, or to the script's own two${extra.length ? ` (stray: ${extra.join(', ')})` : ''}`)
+  ok(Object.values(drive.FIXES).every((f) => /^[A-Z][^\n]{10,160}[.)]$/.test(f)), 'each fix is one sentence')
+  ok(/\.map\(\(f\) => \(\{ severity: f\.severity, code: f\.code, slide: f\.slide, element: f\.element, path: f\.path, message: f\.message, fix: fixFor\(f\.code\) \}\)\)/.test(driveJs) && /out\.load\.dropped = out\.load\.dropped\.map\(\(d\) => \(\{ \.\.\.d, fix: dropFix\(d\.reason\) \}\)\)/.test(driveJs), 'drive.cjs gives every finding and every dropped entry its fix')
+  // the reasons the document gate writes, each answered by something more specific than the default
+  const gate = parseDocInputReport(JSON.stringify({ format: 'bento/slides', compact: true, slides: [{ id: 'a', layout: 'title-content', elements: [
+    { type: 'text', x: 0, y: 0, w: 9, h: 9, html: 'x', fontSze: 1 }, { type: 'text', x: 0, y: 0, w: 9, h: 9, html: 'x', fontSize: 'big' },
+    { type: 'nonsense', id: 'n' }, { role: 'caption', html: 'c' }, { type: 'chart', role: 'body', preset: 'bar', option: {} }, { type: 'table', role: 'body', columns: [{ w: 1 }], rows: [] }] }] }), false)!
+  const reasons = [...new Set(gate.report.dropped.map((d) => d.reason))]
+  const generic = drive.dropFix('a reason nobody writes')
+  ok(reasons.length >= 5 && reasons.every((r) => drive.dropFix(r) !== generic), `each gate reason gets its own fix (${reasons.join(' | ')})`)
+  // role losses, read from what the loader built
+  const built = (j: unknown) => parseDocInputReport(JSON.stringify(j), false)!.doc.slides
+  const input = { format: 'bento/slides', compact: true, slides: [{ id: 'a', layout: 'title-content', elements: [
+    { id: 't', role: 'title', html: 'Revenue', color: '#FF0000', fx: { step: 1 } },
+    { id: 'c1', type: 'chart', role: 'body', preset: 'bar', option: { xAxis: { data: ['a'] }, series: [{ type: 'bar', data: [1] }] } },
+    { id: 'free', type: 'chart', role: 'body', x: 96, y: 400, w: 400, h: 200, preset: 'bar', option: { series: [{ type: 'bar', data: [2] }] } }] },
+    { id: 'b', layout: 'title-content', elements: [{ role: 'title', html: 'Plain' }, { role: 'body', md: '**Bold** point' }] }] }
+  const losses = drive.roleLosses(input, built(input))
+  ok(losses.length === 2, `two losses on the first slide, none on the second (${losses.map((l) => `${l.code} ${l.path}`).join('; ')})`)
+  ok(losses.some((l) => l.code === 'role-element-removed' && l.path === '/slides/0/elements/1' && l.element === 'c1'), 'the chart placed by role is reported removed, at its own path')
+  ok(losses.some((l) => l.code === 'role-keys-replaced' && /`id`, `color`, `fx`/.test(l.message) && l.element === 'ltc-title'), 'the styled title is reported with the keys the slot replaced (id, color, fx)')
+  ok(drive.roleLosses({ ...input, compact: undefined }, built(input)).length === 0, 'a full document places nothing by role, so nothing is reported')
+  ok(/plus two of the script's own, read from the built slides: `role-element-removed` \(an element placed by `role` is not on the slide\) and `role-keys-replaced`/.test(flat(app)), 'app.md documents the report and both of the script\'s codes')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

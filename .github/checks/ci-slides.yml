@@ -414,12 +414,15 @@ jobs:
         # the full tier's.
         run: node scripts/test-slides-host-relay.mjs
       - name: The skill's browser script, run as an agent runs it
-        # references/app.md's drive.cjs, extracted verbatim: --help; a deck
-        # and a pictures folder with no document (one picture per slide, the
-        # deck untouched); a compact document from the skill's own examples
-        # with the arguments reordered (nothing dropped, no error, saved, and
-        # it reopens with the same findings); the starter deck edited by a
-        # document without assets keeps its 7 assets. The network stays closed.
+        # The skill's scripts/drive.cjs, run from its folder: --help; a deck
+        # and a pictures folder with no document (one show picture per slide
+        # at the deck's size, the deck untouched); a compact document from the
+        # skill's own examples with the arguments reordered (nothing dropped,
+        # no error, a build slide photographed with every step revealed and
+        # no show counter, saved, and it reopens with the same findings); the
+        # starter deck edited by a document without assets keeps its 7
+        # assets; role-placement losses are reported, every entry with its
+        # fix. The network stays closed.
         run: node scripts/test-skill-scripts-browser.mjs
 
   slides-editor-browser:

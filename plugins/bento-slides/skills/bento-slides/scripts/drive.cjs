@@ -1,0 +1,248 @@
+// node drive.cjs deck.bento.html [doc.json] [shots-dir]   (any order; -h, --help)
+// Opens the deck in headless Chromium with the app's network switched off,
+// loads doc.json (full or compact) when given, and saves the deck back to its
+// path after a load. A doc.json with no "assets" key keeps the deck's own (as
+// splice.mjs does). Prints one JSON report: what the loader dropped, what role
+// placement lost, and validate()'s findings, each entry with a `fix`. With a
+// shots-dir it writes one PNG per slide as the audience sees it in the show
+// (every build step revealed, no motion, no editor, no show counter) plus
+// sheet.png, every slide on one image. Arguments go by kind: a .json file is
+// the document, a .html file the deck, anything else the folder for pictures.
+// Needs the playwright package (looked up from the current folder first) and
+// its Chromium. MARGIN=64 sets validate()'s side margin (1280-wide units).
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+'use strict'
+const { readFileSync, writeFileSync, mkdirSync } = require('node:fs')
+const { resolve, join } = require('node:path')
+const { pathToFileURL } = require('node:url')
+const { createRequire } = require('node:module')
+
+/** One line per validator code: what to change so the finding goes away. */
+const FIXES = {
+  'broken-link': 'Point `link` at an existing slide id or an http(s) URL.',
+  'broken-state-parent': 'Point `stateOf` at an existing slide id, or remove it.',
+  'chart-key-ignored': 'Remove the key: charts-lite does not draw it (data.md lists what it reads).',
+  'collab-secrets-present': 'Nothing to change: never print, paste or send the collab values.',
+  'dangling-connector': 'Point that connector end at an element on the same slide, or remove the end.',
+  'dash-march-no-dash': 'Give the element a visible stroke and `strokeStyle` "dashed" or "dotted", or remove the loop.',
+  'duplicate-id': 'Give one of the two elements a new id, unique on its slide.',
+  'embed-live-no-url': 'Set `url` to an http(s) address, or remove `live`.',
+  'embed-missing-view': 'Set `view` to inline <svg> markup or an "asset:" key holding it.',
+  'embed-remote-view': 'Capture the view as inline <svg> markup or an "asset:" key, so it shows offline.',
+  'entrance-on-motion-path': 'Keep either `fx.enter` or the motion-path loop on this element, not both.',
+  'font-not-embedded': 'Declare the face in `doc.fonts` (an embedded woff2 asset or a builtin: key), or use a face the deck carries.',
+  'inert-countup': 'Remove `fx.countUp`, or give the element a morph key new to this slide so it counts.',
+  'missing-asset': 'Add the data under that key in `doc.assets`, or point the reference at a key that exists.',
+  'morph-key-collision': 'Give each element on the slide its own `morphId` (or id).',
+  'out-of-canvas': 'Move the element onto the canvas (0 to size.width, 0 to size.height), or remove it.',
+  'overridden-enter-fx': 'Remove `fx.enter`, or give the element a morph key new to this slide so it enters.',
+  'past-margin': 'Move or narrow the element inside the side margins (MARGIN= sets the deck\'s own, in 1280-wide units).',
+  'table-overflow': 'Make the box taller, or use fewer rows, a smaller `style.fontSize` or less cell padding.',
+  'text-overflow': 'Shorten the text, make the box taller (compact form: omit `h`), or lower `fontSize`.',
+  'theme-ref-dangling': 'Remove the themeRefs entry, or restore the property it points at.',
+  'theme-ref-malformed': 'Write a slot name ("accent1", optionally "accent1 -20%") or a "$token" ref.',
+  'theme-ref-stale': 'Write the literal the slot resolves to, or remove the ref if this colour is deliberate.',
+  'theme-ref-unknown-slot': 'Bind to a slot the theme sets, or set that slot in `theme.palette`.',
+  'token-unknown': 'Add the token to `theme.tokens.set` (with a value per mode), or remove the ref.',
+  'unknown-key': 'Remove the key or correct its spelling (window.bento.schema() lists every key).',
+  'unreachable-hidden-slide': 'Give an element a `link` to this slide, or remove `hidden`.',
+  // found by this script, not by validate(): what role placement did
+  'role-element-removed': 'Give the element all of x y w h (its role is then ignored), or put it in a frame.',
+  'role-keys-replaced': 'Those keys come from the layout\'s slot: give the element x y w h and no role, or put the style on the deck\'s own layout.',
+}
+const fixFor = (code) => FIXES[code] || 'Read the message and change what it names.'
+
+/** The fix for one entry of the load report's `dropped` list, by its reason. */
+function dropFix(reason) {
+  const r = String(reason)
+  let m
+  if (/unknown key/.test(r)) return FIXES['unknown-key']
+  if ((m = /missing required (\w+)/.exec(r))) return `Give the element its \`${m[1]}\`: an element of this type is dropped without it (on a layout slide: a chart, table or picture with a role; give it x y w h).`
+  if (/slot in layout/.test(r)) return 'Use a role the layout has (inspect.mjs lists each layout\'s roles), or give the element x y w h.'
+  if (/^missing or invalid/.test(r)) return 'Give the element an id, unique on its slide.'
+  if (/unknown element type|not an object/.test(r)) return 'Use an element type from SKILL.md section 6.'
+  if (/invalid value/.test(r)) return 'Write a value of the type window.bento.schema() gives for this key, or remove it.'
+  return 'Correct or remove the value at this path (window.bento.schema() describes it).'
+}
+
+// ---- what role placement lost, read from the result -------------------------
+const text = (h) => String(h == null ? '' : h).replace(/<[^>]*>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/[*_`~#>]|^\s*[-+] /gm, '').replace(/\s+/g, ' ').trim()
+const same = (a, b) => String(JSON.stringify(a)).toLowerCase() === String(JSON.stringify(b)).toLowerCase()
+const flatEls = (els) => (Array.isArray(els) ? els.flatMap((e) => (Array.isArray(e) ? flatEls(e) : [e])) : [])
+const hasBox = (e) => ['x', 'y', 'w', 'h'].every((k) => typeof e[k] === 'number')
+/** A string that stays the same from what was written to what was built. */
+function content(e) {
+  switch (e.type) {
+    case 'image': return String(e.src || '')
+    case 'chart': return JSON.stringify((e.option && Array.isArray(e.option.series) ? e.option.series : []).map((s) => s && s.data))
+    case 'table': return text((e.rows || []).map((r) => (r.cells || []).map((c) => c.html).join(' ')).join(' '))
+    case 'code': return String(e.content || '')
+    case 'media': return String(e.src || '')
+    case 'svg': return String(e.markup || e.asset || '')
+    case 'embed': return String(e.view || '')
+    case 'shape': return `${e.shape} ${String(e.fill || '').toLowerCase()}`
+    default: return text(e.html != null ? e.html : e.md)
+  }
+}
+const CONTENT_KEYS = { text: ['type', 'role', 'html', 'md', 'link'], image: ['type', 'role', 'src', 'fit', 'crop', 'link'] }
+
+/** Compare each element placed by role with what the built slide holds. */
+function roleLosses(input, built) {
+  const out = []
+  if (!input || !input.compact || !Array.isArray(input.slides)) return out
+  input.slides.forEach((s, si) => {
+    const b = built[si]
+    if (!s || typeof s.layout !== 'string' || !b) return
+    const used = new Set()
+    flatEls(s.elements).forEach((e, ei) => {
+      if (!e || typeof e !== 'object' || typeof e.role !== 'string' || hasBox(e)) return
+      const type = e.type || 'text'
+      const want = content({ ...e, type })
+      if (type === 'text' && !want) return // empty text is skipped on purpose
+      const at = { slide: b.id, path: `/slides/${si}/elements/${ei}` }
+      const hit = b.elements.find((x) => !used.has(x) && x.type === type && content(x) === want)
+      if (!hit) {
+        out.push({ severity: 'warning', code: 'role-element-removed', ...at, element: e.id,
+          message: `This ${type} has role "${e.role}" and no x y w h; layout "${s.layout}" did not keep it, so it is not on the slide.` })
+        return
+      }
+      used.add(hit)
+      const keep = CONTENT_KEYS[type] || ['type', 'role']
+      const lost = Object.keys(e).filter((k) => !keep.includes(k) && (k === 'id' ? hit.id !== e.id : !same(hit[k], e[k])))
+      if (lost.length) {
+        out.push({ severity: 'warning', code: 'role-keys-replaced', ...at, element: hit.id,
+          message: `Role "${e.role}" put this ${type} into layout "${s.layout}"'s slot, which replaced its ${lost.map((k) => `\`${k}\``).join(', ')}.` })
+      }
+    })
+  })
+  return out
+}
+
+// ---- pictures -----------------------------------------------------------------
+async function newPage(browser, opts) {
+  const ctx = await browser.newContext(opts)
+  await ctx.addInitScript(() => {
+    localStorage.setItem('bento-offline', 'on') // a deck with collab keys does not join its live room
+    localStorage.setItem('bento-reduce-motion', 'on') // the show draws each slide in its final state
+  })
+  if (ctx.routeWebSocket) await ctx.routeWebSocket(/.*/, (ws) => ws.close())
+  await ctx.route(/^https?:/, (r) => r.abort())
+  return ctx.newPage()
+}
+
+/** Every slide of the show, as the audience sees it: open the deck at
+ *  #present, reveal each slide's build steps, photograph the slide itself. */
+async function photographShow(browser, file, size) {
+  const page = await newPage(browser, { viewport: { width: size.width, height: size.height }, reducedMotion: 'reduce' })
+  await page.goto(pathToFileURL(resolve(file)).href + '#present')
+  await page.waitForSelector('.bento-present-overlay .reveal .slides > section.present', { timeout: 30000 })
+  await page.addStyleTag({ content: '.reveal .slide-number, .reveal .progress, .reveal .controls, .bento-present-toast { display: none !important; }' })
+  await page.evaluate(() => document.fonts.ready)
+  // the steps → walks through on each slide of the show (steps.ts stepsOf)
+  const steps = await page.evaluate(() => window.bento.doc.slides.filter((s) => !s.stateOf && !s.hidden).map((s) => new Set(s.elements
+    .map((e) => (e.fx && typeof e.fx.step === 'number' && Number.isFinite(e.fx.step) && e.fx.step > 0 ? Math.floor(e.fx.step) : 0)).filter((n) => n > 0)).size))
+  const urls = []
+  for (let i = 0; i < steps.length; i++) {
+    for (let k = i ? 0 : 1; k <= steps[i]; k++) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(80) }
+    await page.waitForTimeout(400)
+    const box = await page.locator('.bento-present-overlay .reveal .slides > section.present').first().boundingBox()
+    urls.push(box ? 'data:image/png;base64,' + (await page.screenshot({ clip: box })).toString('base64') : 'failed: no slide on screen')
+  }
+  await page.context().close()
+  return urls
+}
+
+async function contactSheet(page, urls) {
+  return page.evaluate(async (list) => {
+    const imgs = await Promise.all(list.filter((u) => u.startsWith('data:')).map((u) => new Promise((ok) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = u })))
+    const ims = imgs.filter(Boolean)
+    if (!ims.length) return null
+    const tw = 400, th = Math.round(tw * ims[0].height / ims[0].width), gap = 8, cols = Math.min(4, ims.length), rows = Math.ceil(ims.length / cols)
+    const c = document.createElement('canvas')
+    c.width = cols * tw + (cols + 1) * gap; c.height = rows * th + (rows + 1) * gap
+    const g = c.getContext('2d')
+    g.fillStyle = '#888888'; g.fillRect(0, 0, c.width, c.height)
+    ims.forEach((im, i) => g.drawImage(im, gap + (i % cols) * (tw + gap), gap + Math.floor(i / cols) * (th + gap), tw, th))
+    return c.toDataURL('image/png')
+  }, urls)
+}
+
+function loadBrowserPackage() {
+  for (const from of [join(process.cwd(), 'noop.js'), __filename]) {
+    try { return createRequire(from)('playwright') } catch { /* next */ }
+  }
+  throw Object.assign(new Error('the playwright package is not installed here'), { fix: 'Run `npm i playwright && npx playwright install chromium` in the folder you run drive.cjs from (or set NODE_PATH to where it is installed).' })
+}
+
+async function main() {
+  const args = process.argv.slice(2)
+  if (!args.length || args.includes('--help') || args.includes('-h')) {
+    console.log(readFileSync(__filename, 'utf8').split('// SPDX')[0].trim())
+    process.exit(args.length ? 0 : 2)
+  }
+  const deck = args.find((a) => /\.html?$/i.test(a))
+  const json = args.find((a) => /\.json$/i.test(a))
+  const shots = args.find((a) => a !== deck && a !== json)
+  const margin = process.env.MARGIN === undefined ? undefined : Number(process.env.MARGIN)
+  if (!deck) { console.error('no .bento.html given'); process.exit(2) }
+  if (margin !== undefined && !(margin >= 0)) { console.error(`MARGIN must be a number of 0 or more, not "${process.env.MARGIN}"`); process.exit(2) }
+  const { chromium } = loadBrowserPackage()
+  const browser = await chromium.launch()
+  try {
+    const page = await newPage(browser, { viewport: { width: 1600, height: 1000 } })
+    await page.goto(pathToFileURL(resolve(deck)).href)
+    await page.waitForFunction(() => window.bento && window.bento.loadDoc)
+    const out = {}
+    let doc = null
+    if (json) {
+      doc = JSON.parse(readFileSync(json, 'utf8'))
+      // as splice.mjs does: a document with no "assets" key keeps the deck's own
+      // pictures, fonts and files (read from the file's block, not the page, so
+      // an empty app does not hand on its starter deck's)
+      if (doc && typeof doc === 'object' && !('assets' in doc)) {
+        const block = /<script[^>]*\bid="bento-doc"[^>]*>([\s\S]*?)<\/script>/.exec(readFileSync(deck, 'utf8'))
+        let old = null
+        try { old = block && block[1].trim() ? JSON.parse(block[1]) : null } catch { /* not a readable block: nothing to keep */ }
+        if (old && old.assets && typeof old.assets === 'object') { doc.assets = old.assets; out.assetsKept = Object.keys(old.assets).length }
+      }
+      out.load = await page.evaluate((j) => {
+        const r = window.bento.loadDoc(j)
+        return r && { dropped: r.dropped, expanded: r.expanded, fitted: r.fitted, laidOut: r.laidOut }
+      }, JSON.stringify(doc))
+      if (!out.load) throw new Error('not a bento/slides document: nothing was loaded')
+      out.load.dropped = out.load.dropped.map((d) => ({ ...d, fix: dropFix(d.reason) }))
+    }
+    await page.evaluate(() => document.fonts.ready)
+    await page.waitForTimeout(300) // boxes measured before the fonts settled are fitted again
+    const v = await page.evaluate((m) => window.bento.validate(undefined, m === null ? undefined : { margin: m }), margin ?? null)
+    const built = await page.evaluate(() => window.bento.read().slides)
+    out.findings = [...roleLosses(doc, built), ...v.findings.filter((f) => f.code !== 'collab-secrets-present')]
+      .map((f) => ({ severity: f.severity, code: f.code, slide: f.slide, element: f.element, path: f.path, message: f.message, fix: fixFor(f.code) }))
+    out.counts = { error: 0, warning: 0, info: 0 }
+    for (const f of out.findings) out.counts[f.severity] = (out.counts[f.severity] || 0) + 1
+    if (json) writeFileSync(deck, await page.evaluate(() => window.bento.serialize()))
+    if (shots) {
+      mkdirSync(shots, { recursive: true })
+      // a shell with window.bento.renderAll draws the slides itself; older ones
+      // are photographed in the show, from the deck as just saved
+      let urls = await page.evaluate(async () => typeof window.bento.renderAll === 'function'
+        ? (await Promise.all(await window.bento.renderAll())).map((r) => (r && r.ok ? r.dataUrl : `failed: ${r ? r.err : 'no result'}`)) : null)
+      out.shots = urls ? 'renderAll' : 'show'
+      if (!urls) urls = await photographShow(browser, deck, await page.evaluate(() => window.bento.doc.size))
+      const failed = urls.map((u, i) => (u.startsWith('failed') ? `slide ${i + 1}: ${u}` : null)).filter(Boolean)
+      if (failed.length) out.renderFailed = failed
+      urls.forEach((u, i) => { if (!u.startsWith('failed')) writeFileSync(join(shots, `slide-${String(i + 1).padStart(2, '0')}.png`), Buffer.from(u.split(',')[1], 'base64')) })
+      const sheet = await contactSheet(page, urls)
+      if (sheet) { writeFileSync(join(shots, 'sheet.png'), Buffer.from(sheet.split(',')[1], 'base64')); out.sheet = join(shots, 'sheet.png') }
+    }
+    console.log(JSON.stringify(out, null, 1))
+  } finally {
+    await browser.close()
+  }
+}
+
+if (require.main === module) {
+  main().catch((e) => { console.error(JSON.stringify({ error: e.message, fix: e.fix || 'Check the arguments: node drive.cjs --help' })); process.exit(1) })
+}
+module.exports = { FIXES, fixFor, dropFix, roleLosses }

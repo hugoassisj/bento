@@ -115,12 +115,14 @@ When a system exists:
 
 ## 3. Workflow
 
-**Inspect → plan → author → check → look → apply.** Tools: when this skill's
-folder has `scripts/bento.mjs` (a path inside that folder), it is the default
-(`node scripts/bento.mjs --help` lists its verbs). Otherwise the fallbacks
-are `editing.md`'s `inspect.mjs` and `splice.mjs` and, with a headless
-browser, `app.md`'s `drive.cjs`, which loads, checks, photographs and saves
-in one call.
+**Inspect → plan → author → check → look → apply.** Tools: this skill's
+`scripts/` folder (the paths here are inside the skill's folder; run
+`node <the skill's folder>/scripts/… ` from the folder you work in).
+`scripts/inspect.mjs` reads a deck,
+`scripts/splice.mjs` writes a full document into it, and with a headless
+browser `scripts/drive.cjs` loads, checks, photographs and saves in one call
+(`--help` on each). When the folder also has `scripts/bento.mjs`, it is the
+default (`node scripts/bento.mjs --help` lists its verbs).
 
 1. **Inspect.** Find the block, check `format`, list `collab` field names, set
    `assets` aside, and record `size`, the system (section 2), the slide ids and
@@ -144,7 +146,8 @@ in one call.
    gate discarded (unknown keys, invalid values, elements missing a key their
    type needs) and each role it sent to another slot; it does not list what
    role placement discards, so compare the slides in `window.bento.read()`
-   with what you meant. `findings` is `window.bento.validate()` (overflow,
+   with what you meant (`drive.cjs` does, as `role-element-removed` and
+   `role-keys-replaced`). `findings` is `window.bento.validate()` (overflow,
    off-canvas, broken links and refs, unknown keys). Fix and load again until
    nothing you caused remains.
    `past-margin`'s `margin` is in 1280-wide units, scaled to the deck (the
@@ -155,11 +158,11 @@ in one call.
    join the deck's live room and your edits reach everyone in it.
 5. **Look** at every slide: overflow, crowding, a heading wrapped to three
    lines and a chart that ignored a key are invisible in the JSON. `drive.cjs`
-   writes one picture per slide and `sheet.png` with all of them (view that
-   one); by hand, the arrow keys walk the slides in the
-   editor (nothing selected), and the File menu's *Export slides as images…*
-   writes one picture per slide in the show, leaving out hidden and state
-   slides.
+   writes one picture per slide as the show draws it (builds revealed, no
+   editor around it) and `sheet.png` with all of them (view that one); by
+   hand, the arrow keys walk the slides in the editor (nothing selected), and
+   the File menu's *Export slides as images…* writes one picture per slide in
+   the show, leaving out hidden and state slides.
 6. **Apply.** From the browser, `window.bento.serialize()` returns the whole
    file; write it to the deck's path. Without one, splice the full JSON into
    the block. Hand off what changed, the tokens
@@ -288,8 +291,9 @@ app, `window.bento.schema()` returns the whole format as JSON Schema.
 ## 7. References
 
 Read a reference when its trigger applies; each stands alone. They sit in the
-`references/` folder beside this file; a copy of `SKILL.md` installed on its
-own lacks them, and sections 1 to 6 still hold without them.
+`references/` folder beside this file, the scripts in `scripts/`; a copy of
+`SKILL.md` installed on its own lacks both, and sections 1 to 6 still hold
+without them.
 
 - `references/design-system.md`: read when the deck has tokens, palette slots,
   `themeRefs`, components, its own layouts or fonts, or you place by `role`.
@@ -304,6 +308,7 @@ own lacks them, and sections 1 to 6 still hold without them.
 - `references/data.md`: read when the material has numbers, a grid of values,
   code, a formula or a clip.
 - `references/editing.md`: read when you read or write the file on disk
-  (`inspect.mjs`, `splice.mjs`, ids).
+  (`scripts/inspect.mjs`, `scripts/splice.mjs`, ids).
 - `references/app.md`: read when you can run a headless browser
-  (`drive.cjs`: load, check, photograph and save in one call).
+  (`scripts/drive.cjs`: load, check, photograph and save in one call, and
+  its report).
