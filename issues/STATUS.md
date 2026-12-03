@@ -33,8 +33,8 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | AI-06 | ai-06-window-bento-render | AI-05 | ready | |
 | AI-07 | ai-07-outline-patch-stats | main | carried | round 3 (final) FAILED 2026-12-03 on one class: a move or resize of an element an auto-layout frame lays out replies ok but is not kept ([`reviews/AI-07-round-3.md`](reviews/AI-07-round-3.md)). All 7 criteria met; 900-patch fuzz otherwise clean. Carried by FU-48. +16,496 B |
 | AI-08 | ai-08-compact-design-system | main | ready | with FU-38 (passed 2026-12-03); propose as one branch |
-| AI-09 | ai-09-layout-role-never-drops | AI-08 | blocked → merge | FU-38 passed: merge its tip `2e3f551f` in, re-run the compact rigs, then review |
-| AI-09b | ai-09b-four-new-layouts | AI-09 | blocked → merge | FU-38 passed: merge its tip `2e3f551f` in, re-run the compact rigs, then review |
+| AI-09 | ai-09-layout-role-never-drops | AI-08 | review | FU-38 merged in 2026-12-03, all compact rigs pass; a stale changelog fragment from that merge removed (`2796e566`). One combined review with AI-09b owed |
+| AI-09b | ai-09b-four-new-layouts | AI-09 | review | merged with AI-09 2026-12-03 (tip `3be18328`); two defects fixed (chart placeholder hard-coded grey; a stat wrapped out of its box). Four new layouts: 40 colours bound, 0 literal. +1,307 B over AI-09. One combined review owed |
 | AI-10 | ai-10-frames-fit-text-stretch-hug | main | ready | |
 | AI-11 | ai-11-loaddoc-findings-after-layout | main | ready | |
 | AI-12 | ai-12-binding-losses-stale-token | AI-11 | carried | by FU-36 |
@@ -73,7 +73,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | FH-05 | fh-05-empty-state-title-layout | FH-01 | ready | |
 | FH-06 | fh-06-drop-image-on-canvas | main | ready? | |
 | FH-10 | fh-10-toasts-announced | main | ready | |
-| FU-28a | fu-28a-skill-accuracy-pass | AI-01 | review | round 2 owed; its own `test-skill-package.ts` cannot load (`compactload.ts` imports `./model` without an extension) |
+| FU-28a | fu-28a-skill-accuracy-pass | AI-01 | rework | round 2 FAILED 2026-12-03 with five blocking findings ([`reviews/FU-28a-round-2.md`](reviews/FU-28a-round-2.md)); merge FU-34 in for the full zip; then round 3 (final) |
 | FU-34 | fu-34-skill-zip-whole-folder | main | ready | |
 | FU-35 | fu-35-tidy-up-fits-and-settles | DS-10 | review | round 1 owed |
 | FU-36 | fu-36-load-report-advice-true | AI-12 | review | round 1 owed |
@@ -88,7 +88,7 @@ Every branch's added or changed rigs and upstream's quick check were run on the 
 
 The owner's instruction on 2026-12-03: continue the original plan, solve every planned issue ruthlessly, **no bugs allowed** (any reproducible defect in a branch's own code fails its review). Rule-skipped issues (format change, needs upstream, kernel, proposal, parked) stay skipped unless named. Batches of about five agents; this list is the order.
 
-1. **In flight:** FU-39 final fix (round 3); FU-48 (carries AI-07); AI-09b merge + verify (then one review for AI-09 + AI-09b); FU-28a review round 2 (with AI-01); FU-42 (new branch, shipped bug).
+1. **In flight:** FU-39 final fix (round 3); FU-48 (carries AI-07); FU-42 (new branch, shipped bug); FU-28a fix round (then final review); AI-09 + AI-09b combined review.
 2. Reviews owed: MP-13 round 3, FU-35 round 1 (with DS-10), FU-36 round 1 (with AI-12). Confirmation reviews for the wave-1 "ready?" branches, grouped: FH-01 + FH-02 + FH-03; MP-03 + MP-07 + DS-08 + DS-09; DT-02 + MP-06 + FH-06.
 3. Reworks whose findings were lost (audit, fix, then review): F-01, DS-01, DS-11, MP-12, DT-03, DT-10.
 4. Revive dependents once parents pass: F-02, DS-02 (F-01); SC-04 (SC-01); DT-07 (DT-03); AI-15, AI-16, AI-18 (AI-07, FU-39, FU-36); AI-17 (AI-01, AI-04).
