@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "Summary of the changes": "Résumé des modifications",
   "Document replaced: {dropped} fields dropped, {warnings} warnings — ⌘Z undoes": "Document remplacé : {dropped} champs ignorés, {warnings} avertissements — ⌘Z annule",
   "Warning": "Avertissement",
   "Error": "Erreur",

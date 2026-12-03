@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Summary of the changes": "変更の概要",
   "Document replaced: {dropped} fields dropped, {warnings} warnings — ⌘Z undoes": "ドキュメントを置き換えました: {dropped} 個のフィールドを破棄、警告 {warnings} 件 — ⌘Z で元に戻せます",
   "Warning": "警告",
   "Error": "エラー",

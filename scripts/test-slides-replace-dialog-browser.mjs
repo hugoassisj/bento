@@ -65,6 +65,13 @@
 //      tick, the kind and place of each finding and the toast after applying
 //      come from that language's catalog, and the toast points at undo, not
 //      at the console. (The finding's own sentence stays the validator's.)
+//  15. No key reaches the deck behind a kernel dialog (FU-49). Tab reaches
+//      the report, a named region; ArrowDown/Up, PageDown/Up and Space scroll
+//      it (scrollTop and the first line's getBoundingClientRect) while the
+//      deck stays on its slide; [ ] R ⌘A Delete ⌘D change nothing behind it.
+//      Export slides as images, open over a selection with focus on Cancel:
+//      arrows, PageDown, Delete, Backspace, ⌘D, [ and ⌘Z nudge, delete,
+//      duplicate, undo and walk nothing; closed, an arrow nudges again.
 // Also: a fresh summary shows Apply as not ready (aria-disabled) for half a
 // second; "Reviewing…" is on show for a painted frame before a slow parse;
 // applying uses the reviewed document instead of parsing the reply again.
@@ -834,6 +841,85 @@ try {
       })
     }
   }
+  console.log('\n15. No key reaches the deck behind a kernel dialog\n')
+  await run(async () => {
+    const kc = await browser.newContext({ viewport: { width: 1366, height: 650 } })
+    await kc.addInitScript(() => { try { localStorage.setItem('bento-slideshow-started', '1'); localStorage.setItem('bento-offline', 'on') } catch {} })
+    await kc.route(/^https?:/, (r) => r.abort())
+    if (kc.routeWebSocket) await kc.routeWebSocket(/.*/, (ws) => ws.close())
+    const k = await kc.newPage()
+    const kerrors = []
+    k.on('pageerror', (e) => kerrors.push(e.message))
+    await k.goto('file://' + SHELL)
+    await k.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-topbar'))
+    await k.waitForTimeout(400)
+    // what the deck behind shows: the current slide, the selection, the panels, the document
+    const behind = () => k.evaluate(() => ({
+      slide: Number(document.querySelector('.ed-thumb.active')?.dataset.index ?? -1),
+      sel: window.bento.selection.join(),
+      panels: [...document.querySelectorAll('.ed-sidebar, .ed-props')].map((e) => e.classList.contains('ed-collapsed')).join(),
+      doc: JSON.stringify(window.bento.doc),
+      focusIn: !!document.activeElement?.closest('[role=dialog]'),
+    }))
+    const d0 = await k.evaluate(() => JSON.parse(JSON.stringify(window.bento.doc)))
+    // a reply with a long report (forty misspelt fields), nothing removed: no tick
+    const r = JSON.parse(JSON.stringify(d0))
+    const el = r.slides[1].elements.find((e) => e.type === 'text')
+    for (let i = 0; i < 40; i++) el['fontSze' + i] = i
+    await k.click('.ed-logo'); await k.waitForTimeout(150)
+    await k.click('.ed-file-menu [data-cmd="replace-json"]')
+    await k.waitForSelector('[role=dialog] textarea')
+    await k.evaluate((v) => { const ta = document.querySelector('[role=dialog] textarea'); ta.focus(); ta.value = v; ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })) }, fenced(r))
+    await k.waitForFunction(() => { const b = document.querySelector('[role=dialog] .ed-btn-primary'); return b?.textContent === 'Apply changes' && !b.hasAttribute('aria-disabled') }, null, { timeout: 15000 })
+    // the keyboard reaches the report: Tab from the text box
+    let reached = false
+    for (let i = 0; i < 6 && !reached; i++) { await k.keyboard.press('Tab'); reached = await k.evaluate(() => document.activeElement?.classList.contains('ed-replace-scroll')) }
+    const region = await k.evaluate(() => { const s = document.querySelector('.ed-replace-scroll'); return { role: s.getAttribute('role'), name: s.getAttribute('aria-label') ?? '' } })
+    ok(reached && region.role === 'region' && region.name === 'Summary of the changes', `Tab reaches the report, a region named "${region.name}"`)
+    const at = await behind()
+    const pos = () => k.evaluate(() => { const s = document.querySelector('.ed-replace-scroll'); return { top: s.scrollTop, first: s.querySelector('li').getBoundingClientRect().top, max: s.scrollHeight - s.clientHeight } })
+    const p0 = await pos()
+    ok(at.slide === 0 && p0.top === 0 && p0.max > 200, `the deck is on slide 1, the report at its top with ${Math.round(p0.max)} px to scroll`)
+    const steps = [['ArrowDown', 1], ['ArrowDown', 1], ['PageDown', 1], ['Space', 1], ['ArrowUp', -1], ['PageUp', -1]]
+    for (const [key, dir] of steps) {
+      const before = await pos()
+      await k.keyboard.press(key === 'Space' ? ' ' : key); await k.waitForTimeout(250)
+      const after = await pos()
+      const now = await behind()
+      const moved = dir > 0 ? after.top > before.top && after.first < before.first : after.top < before.top && after.first > before.first
+      ok(moved && now.slide === at.slide && now.doc === at.doc, `${key} ${dir > 0 ? 'scrolls the report down' : 'scrolls it back up'} (${Math.round(before.top)} → ${Math.round(after.top)} px, first line ${Math.round(before.first)} → ${Math.round(after.first)}); the deck stays on slide ${now.slide + 1}`)
+    }
+    // the editor's own keys, pressed in the report: none of them acts behind it
+    for (const key of ['[', ']', 'r', 'Control+a', 'Delete', 'Control+d', 'End', 'Home']) await k.keyboard.press(key)
+    await k.waitForTimeout(200)
+    let now = await behind()
+    ok(now.slide === at.slide && now.sel === at.sel && now.panels === at.panels && now.doc === at.doc && now.focusIn, `[, ], R, ⌘A, Delete, ⌘D: the slide, the selection, the panels and the document behind are untouched; focus stays in the dialog`)
+    await k.keyboard.press('Escape'); await k.waitForTimeout(150)
+    ok(!(await k.$('[role=dialog]')) && (await behind()).doc === at.doc, 'Escape still closes it, applying nothing')
+    // another kernel dialog, over a selection: Export slides as images (FU-49)
+    await k.mouse.click(5, 300) // the page, not a field
+    await k.keyboard.press('Control+a'); await k.waitForTimeout(200)
+    const chosen = await behind()
+    ok(chosen.sel.split(',').filter(Boolean).length > 1, `⌘A on the slide selects its elements (${chosen.sel.split(',').length})`)
+    await k.click('.ed-logo'); await k.waitForTimeout(150)
+    await k.click('.ed-file-menu [data-cmd="export-images"]')
+    await k.waitForSelector('[role=dialog] select')
+    const cancel = k.locator('[role=dialog] .bkd-actions .ed-btn').first()
+    await cancel.focus()
+    const open = await behind()
+    ok(open.sel === chosen.sel && open.focusIn && await k.evaluate(() => document.activeElement?.textContent) === 'Cancel', 'Export slides as images is open over the selection, focus on its Cancel button')
+    for (const key of ['ArrowRight', 'ArrowDown', 'Shift+ArrowLeft', 'PageDown', 'Delete', 'Backspace', 'Control+d', '[', 'Control+z']) await k.keyboard.press(key)
+    await k.waitForTimeout(200)
+    now = await behind()
+    ok(now.slide === open.slide && now.sel === open.sel && now.panels === open.panels && now.doc === open.doc, 'arrows, PageDown, Delete, Backspace, ⌘D, [ and ⌘Z in it: nothing is nudged, deleted, duplicated, undone or walked behind it')
+    await k.keyboard.press('Escape'); await k.waitForTimeout(150)
+    // with no dialog the same keys are the editor's again: the rows above are not passing because the keys are dead
+    await k.keyboard.press('ArrowRight'); await k.waitForTimeout(150)
+    const free = await behind()
+    ok(!(await k.$('[role=dialog]')) && free.doc !== open.doc, 'with the dialog closed, an arrow nudges the selection again')
+    ok(kerrors.length === 0, `no page errors${kerrors.length ? ': ' + kerrors.join(' | ') : ''}`)
+    await kc.close()
+  })
 } finally {
   await browser.close()
 }

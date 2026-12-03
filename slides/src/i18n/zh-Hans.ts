@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Summary of the changes": "更改摘要",
   "Document replaced: {dropped} fields dropped, {warnings} warnings — ⌘Z undoes": "文档已替换：丢弃 {dropped} 个字段，{warnings} 条警告 — ⌘Z 可撤销",
   "Warning": "警告",
   "Error": "错误",

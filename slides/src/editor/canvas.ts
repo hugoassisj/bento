@@ -538,6 +538,9 @@ export class SlideCanvas {
    */
   private canGrabSpace(): boolean {
     if (this.editing || this.editingCell || this.isPathEditing) return false
+    // a kernel dialog (ui/dialog.ts) is open: Space is its — it presses a
+    // button or pages the report under focus — never the canvas's pan
+    if (document.querySelector('.bkd-overlay')) return false
     const el = document.activeElement as HTMLElement | null
     if (!el) return true
     if (el.isContentEditable) return false

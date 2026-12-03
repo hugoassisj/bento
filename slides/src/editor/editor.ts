@@ -82,10 +82,14 @@ const i18nT = t
 /** Per-BROWSER, not per-deck: whether the "this browser can't rewrite files"
  *  notice has been acknowledged. It is a property of the browser. */
 /** What owns the keyboard while it shows: the editor's sheets and dialogs,
- *  the return gate, a context menu or an open topbar menu. (The ⌘K palette
- *  keeps its keys to itself — its field stops them — and must still list
- *  the commands, so it is not one of these.) */
-const MODAL = '.ed-about-overlay, .ed-gate-overlay, .ed-ctxmenu, .ed-dropdown.open, dialog[open]'
+ *  the kernel's dialogs (ui/dialog.ts: Replace from JSON, Compress pictures,
+ *  Export images), the return gate, a context menu or an open topbar menu.
+ *  (The ⌘K palette keeps its keys to itself — its field stops them — and must
+ *  still list the commands, so it is not one of these.) */
+const MODAL = '.ed-about-overlay, .bkd-overlay, .ed-gate-overlay, .ed-ctxmenu, .ed-dropdown.open, dialog[open]'
+/** A kernel dialog's scrim (kernel/src/ui/dialog.ts createDialog). While one
+ *  is open every key is the dialog's: see wireKeyboard. */
+const KERNEL_DIALOG = '.bkd-overlay'
 
 const SAVE_NOTICE_KEY = 'bento-save-notice'
 
@@ -1519,12 +1523,14 @@ export class Editor {
     const body = div('ed-replace')
     const hint = document.createElement('p')
     hint.className = 'ed-hint'
+    hint.id = 'ed-replace-hint'
     hint.textContent = t('Paste the JSON a chatbot or tool gave back. A code fence or text around it is fine; nothing changes until you have reviewed the changes and applied them.')
     const ta = document.createElement('textarea')
     ta.className = 'ed-about-json'
     ta.rows = 8
     ta.placeholder = t('Paste document JSON here…')
     ta.setAttribute('aria-label', t('Replace from JSON'))
+    ta.setAttribute('aria-describedby', hint.id)
     const status = div('ed-replace-status')
     status.setAttribute('role', 'status')
     const list = document.createElement('ul')
@@ -1540,6 +1546,13 @@ export class Editor {
     // report or short the window (styles.css .ed-replace).
     const scroll = div('ed-replace-scroll')
     scroll.append(status, list)
+    // a named region a keyboard can reach and page with the arrows, PageDown
+    // and Space (no editor key acts behind a kernel dialog: wireKeyboard) —
+    // a tab stop only while it has something to read
+    scroll.setAttribute('role', 'region')
+    scroll.setAttribute('aria-label', t('Summary of the changes'))
+    const reachable = () => { if (status.childElementCount || list.childElementCount) scroll.tabIndex = 0; else scroll.removeAttribute('tabindex') }
+    new MutationObserver(reachable).observe(scroll, { childList: true, subtree: true })
     body.append(hint, ta, scroll, confirmRow)
     const btn = (label: string, cls = 'ed-btn') => { const b = document.createElement('button'); b.className = cls; b.textContent = label; return b }
     const copyB = btn(t('Copy report'))
@@ -4200,6 +4213,17 @@ export class Editor {
     document.addEventListener('keydown', (ev) => {
       if (this.presenting) return
       const mod = ev.metaKey || ev.ctrlKey
+      // A kernel dialog is modal: its own capture-phase handler has Escape and
+      // Tab, and every other key belongs to what has focus in it — arrows and
+      // PageDown scroll its report, Space and Enter press its buttons. None of
+      // them is a slide walk, a nudge, a Delete or an undo on the deck behind
+      // it (MODAL alone only stops the commands that check it). The keys the
+      // editor takes from the browser everywhere (⌘S, ⌘P, F5, zoom: the
+      // `inField` commands) are still kept from the browser, and do nothing.
+      if (document.querySelector(KERNEL_DIALOG)) {
+        if (this.commands.some((c) => c.inField && c.match?.(ev, mod))) ev.preventDefault()
+        return
+      }
       // a number field hands ⌘Z/⇧⌘Z back to the document (controls.ts numeric)
       const numUndo = mod && /^[zy]$/i.test(ev.key) && ev.target instanceof Element && !!ev.target.closest('.ed-num')
       const inField =
