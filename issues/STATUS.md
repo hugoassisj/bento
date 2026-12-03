@@ -84,6 +84,17 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 
 Every branch's added or changed rigs and upstream's quick check were run on the merged tips. 60 of 64 pass. Real failures, none caused by the merge: `F-11`, `F-01`, `DT-03`, `FU-28a` (see their rows). Timing-sensitive under load, pass when re-run alone: `test-slides-notes-pane-browser.mjs` (already FU-21) and the embed rig's "the allowed frame was actually requested".
 
+## Run queue (second run, started 2026-12-03)
+
+The owner's instruction on 2026-12-03: continue the original plan, solve every planned issue ruthlessly, **no bugs allowed** (any reproducible defect in a branch's own code fails its review). Rule-skipped issues (format change, needs upstream, kernel, proposal, parked) stay skipped unless named. Batches of about five agents; this list is the order.
+
+1. **In flight:** FU-39 final fix (round 3); FU-48 (carries AI-07); AI-09b merge + verify (then one review for AI-09 + AI-09b); FU-28a review round 2 (with AI-01); FU-42 (new branch, shipped bug).
+2. Reviews owed: MP-13 round 3, FU-35 round 1 (with DS-10), FU-36 round 1 (with AI-12). Confirmation reviews for the wave-1 "ready?" branches, grouped: FH-01 + FH-02 + FH-03; MP-03 + MP-07 + DS-08 + DS-09; DT-02 + MP-06 + FH-06.
+3. Reworks whose findings were lost (audit, fix, then review): F-01, DS-01, DS-11, MP-12, DT-03, DT-10.
+4. Revive dependents once parents pass: F-02, DS-02 (F-01); SC-04 (SC-01); DT-07 (DT-03); AI-15, AI-16, AI-18 (AI-07, FU-39, FU-36); AI-17 (AI-01, AI-04).
+5. Not started, in scope: DS-15; MP-16 (sections, owner-approved format); MP-18, MP-19; DT-01, DT-04, DT-06, DT-08, DT-12, DT-13, DT-14; FH-18, FH-07, FH-11 to FH-17, FH-19, FH-20.
+6. Follow-ups in FOLLOWUPS.md, small and shipped bugs first: FU-49 (folded into the FU-39 fix), FU-40, FU-46, FU-41, then the FU-01..FU-33 list (each written up as a proper issue before work), FU-28 b–m, FU-26, FU-27, FU-43..FU-47.
+
 ## Not started
 
 **In scope, by the owner's word during the first run**
