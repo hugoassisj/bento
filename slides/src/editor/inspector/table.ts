@@ -6,6 +6,26 @@ import { type TableElement, tableStyleFor, applyChartPalette, defaultChart } fro
 import { row, toggle, section, labeledSelect, mini, number } from './fields'
 import { t } from '../../i18n'
 import { colorAlpha } from './color'
+import { parseColor } from './colorvalue'
+
+/** A table colour's theme binding (`themeRefs['style.<key>']`) goes when the
+ *  person sets that colour here: left in place, the palette pass every open
+ *  runs would put the bound colour back, and on a key a preset removed it
+ *  would point at nothing. */
+function unbind(tb: TableElement, ...keys: string[]) {
+  const refs = tb.themeRefs
+  if (!refs) return
+  for (const k of keys) delete refs[`style.${k}`]
+  if (!Object.keys(refs).length) delete tb.themeRefs
+}
+
+/** A colour picked in the panel is the person's own; an opacity change alone
+ *  keeps the binding, as in every colour field (a reference names the hue,
+ *  and the field keeps its own alpha). */
+function setColour(tb: TableElement, key: 'headerBg' | 'headerColor' | 'color' | 'borderColor', v: string) {
+  if (parseColor(tb.style[key] ?? '').hex.toLowerCase() !== parseColor(v).hex.toLowerCase()) unbind(tb, key)
+  tb.style[key] = v
+}
 
 export function buildTableProps(p: PropsPanel, el: TableElement) {
   // a count is a number field like any other: typed, stepped with ↑↓, or
@@ -42,24 +62,27 @@ export function buildTableProps(p: PropsPanel, el: TableElement) {
   section(p, t('Style'))
   row(p, 'Preset', labeledSelect([['Lined', t('Lined')], ['Zebra', t('Striped')], ['Boxed', t('Boxed')], ['Minimal', t('Minimal')]], preset, (v) =>
     p.mutate(el.id, (e) => {
-      const s = (e as TableElement).style
+      const tb = e as TableElement
+      const s = tb.style
       s.borderWidth = v === 'Lined' || v === 'Boxed' ? Math.max(themed.borderWidth, 1) : 0
       s.zebra = v === 'Zebra' || v === 'Boxed' ? themed.zebra ?? 'rgba(30,42,58,0.05)' : undefined
-      if (v === 'Minimal') { s.headerBg = 'transparent'; s.headerColor = s.color }
+      unbind(tb, 'zebra')
+      if (v === 'Minimal') { s.headerBg = 'transparent'; s.headerColor = s.color; unbind(tb, 'headerBg', 'headerColor') }
       else if (s.headerBg === 'transparent') {
         s.headerBg = themed.headerBg
         s.headerColor = themed.headerColor
+        unbind(tb, 'headerBg', 'headerColor')
       }
     }, true)))
 
   row(p, 'Header fill', colorAlpha(p, st.headerBg, (v, fin) =>
-    p.mutate(el.id, (e) => { (e as TableElement).style.headerBg = v }, fin)))
+    p.mutate(el.id, (e) => setColour(e as TableElement, 'headerBg', v), fin)))
   row(p, 'Header text', colorAlpha(p, st.headerColor, (v, fin) =>
-    p.mutate(el.id, (e) => { (e as TableElement).style.headerColor = v }, fin)))
+    p.mutate(el.id, (e) => setColour(e as TableElement, 'headerColor', v), fin)))
   row(p, 'Text', colorAlpha(p, st.color, (v, fin) =>
-    p.mutate(el.id, (e) => { (e as TableElement).style.color = v }, fin)))
+    p.mutate(el.id, (e) => setColour(e as TableElement, 'color', v), fin)))
   row(p, 'Grid lines', colorAlpha(p, st.borderColor, (v, fin) =>
-    p.mutate(el.id, (e) => { (e as TableElement).style.borderColor = v }, fin)))
+    p.mutate(el.id, (e) => setColour(e as TableElement, 'borderColor', v), fin)))
 
   const grid = document.createElement('div')
   grid.className = 'ed-grid2'
