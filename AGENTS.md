@@ -124,10 +124,12 @@ You need not place anything. Give a slide a `layout` and its elements a
 `role`, leave out geometry and typography, and the layout's frames and type
 are used — the same matching the editor's *Apply layout* does, and slides born
 from the same layout share element ids, so their titles morph. An element that
-DOES carry `x y w h` is placed as given, on top. More `body` elements than the
-layout has body slots stack into the slot top-to-bottom, each sized to its
-text. A role the layout lacks stacks after the body slot's own content (or,
-with no body slot, keeps its own frame), and the load report says so:
+DOES carry `x y w h` is placed as given, on top. Each `body` element fills the
+next body slot no other role claimed (on `two-col` the second `body` is the
+right column); more `body` elements than the layout has body slots stack into
+the last one top-to-bottom, each sized to its text. A role the layout lacks
+stacks after the body slot's own content (or, with no body slot or an element
+the body slot cannot hold, keeps its own frame), and the load report says so:
 `dropped` carries a note with the path that starts `layout: ` and names the
 layout's roles. Nothing you wrote is ever dropped or swapped: an element that
 cannot sit in its slot keeps its own frame, with a note. An `image` role takes

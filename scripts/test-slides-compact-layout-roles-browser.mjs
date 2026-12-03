@@ -5,7 +5,8 @@
 // Compact input through window.bento.loadDoc: on the two-column layout an
 // unknown role written before the named columns keeps all four texts, LEFT in
 // the left column and RIGHT in the right one (measured on the canvas), and
-// `right` before `left` no longer swaps them.
+// `right` before `left` no longer swaps them. Two `body` elements fill both
+// columns; an image with an unknown role gets one truthful note.
 //
 // The network is closed: http(s) aborted, WebSockets answered by a closed mock.
 //
@@ -35,6 +36,8 @@ const deck = {
     { id: 'cols', layout: 'two-col', elements: [
       { role: 'title', html: 'TITLE' }, { role: 'kicker', html: 'KICKER' }, { role: 'left', html: 'LEFT' }, { role: 'right', html: 'RIGHT' }] },
     { id: 'swap', layout: 'two-col', elements: [{ role: 'right', html: 'RIGHT2' }, { role: 'left', html: 'LEFT2' }] },
+    { id: 'bodies', layout: 'two-col', elements: [{ role: 'title', html: 'T3' }, { role: 'body', html: 'BODY1' }, { role: 'body', html: 'BODY2' }] },
+    { id: 'pic', layout: 'title-body', elements: [{ role: 'title', html: 'T4' }, { type: 'image', role: 'aside', src: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' }] },
   ],
 }
 
@@ -59,7 +62,8 @@ try {
   await p.waitForTimeout(600)
   ok(!!report && report.compact, 'the compact deck loads')
   const notes = report.dropped.map((d) => d.reason)
-  ok(notes.length === 1 && /^layout: no `kicker` slot in layout `layout-two-col` \(its roles: title, body, left, right\)/.test(notes[0]), `the only note is the unknown kicker, naming the layout's roles (${notes.join(' | ')})`)
+  ok(notes.length === 2 && /^layout: no `kicker` slot in layout `layout-two-col` \(its roles: title, body, left, right\)/.test(notes[0]), `the first note is the unknown kicker, naming the layout's roles (${notes[0]})`)
+  ok(/^layout: no `aside` slot in layout `layout-title-content` \(its roles: title, body\), and an image element cannot fill the body slot; placed at the default frame$/.test(notes[1] ?? ''), `an image with an unknown role gets ONE note, and it says the default frame (${notes.slice(1).join(' | ')})`)
   const d0 = await doc()
   const texts = d0.slides[0].elements.filter((e) => e.type === 'text' && e.html).map((e) => e.html)
   ok(['TITLE', 'KICKER', 'LEFT', 'RIGHT'].every((h) => texts.filter((x) => x === h).length === 1), `all four texts are on the slide once each (${texts.join(', ')})`)
@@ -69,6 +73,11 @@ try {
   await thumb(1)
   const l2 = await rect('l2c-left'), r2 = await rect('l2c-right')
   ok(l2?.text === 'LEFT2' && r2?.text === 'RIGHT2', '`right` written before `left`: still RIGHT on the right')
+  await thumb(2)
+  const b1 = await rect('l2c-left'), b2 = await rect('l2c-right')
+  ok(b1?.text === 'BODY1' && b2?.text === 'BODY2' && b2.x > b1.r, `two \`body\` elements: the second is drawn in the right column (${b1?.text} | ${b2?.text})`)
+  const pic = (await doc()).slides[3].elements.find((e) => e.type === 'image')
+  ok(!!pic && !String(pic.id).startsWith('ltc-'), 'the image with an unknown role is on its slide, at its own frame')
 
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } finally {

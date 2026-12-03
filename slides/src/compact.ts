@@ -53,11 +53,13 @@
  *     role'd element's content is laid onto the layout's slot with that role
  *     through model.ts applyLayout — the same matching "Apply layout" in the
  *     editor uses. An element WITH explicit `x y w h` is placed as given, on
- *     top, role or not. A role the layout has no slot for falls back to the
- *     body slot (or, with no body either, to the editor's default frame) and
- *     the load report says so. `left`/`right` name the first and second
- *     `body` slot of a two-column layout. More `body` elements than body slots
- *     STACK into the slot top-to-bottom: an equal share of the slot's height
+ *     top, role or not. A role the layout has no slot for stacks after the
+ *     body slot's content (or, with no body slot or none that can hold it,
+ *     keeps the editor's default frame) and the load report says so.
+ *     `left`/`right` name the first and second `body` slot of a two-column
+ *     layout; each `body` element fills the next body slot nothing else has
+ *     claimed. More `body` elements than body slots STACK into the last one
+ *     top-to-bottom: an equal share of the slot's height
  *     each here (pure); compactload.ts then measures each and restacks with a
  *     gap so a title and three paragraphs lay out as a reader expects.
  *
@@ -432,6 +434,9 @@ export const LAYOUT_ALIASES: Record<string, string> = {
   'cards': 'layout-three-cards',
 }
 
+/** `a text`, `an image`: the article a note puts before an element type. */
+const an = (type: string) => `${/^[aeiou]/.test(type) ? 'an' : 'a'} ${type}`
+
 const hasFrame = (el: Obj) => ['x', 'y', 'w', 'h'].every((k) => typeof el[k] === 'number')
 
 /** The prefix of every placement note, so a reader of the load report (and
@@ -461,22 +466,37 @@ function layOut(layout: Slide, els: Obj[], raw: Obj[], slideId: string, si: numb
   const index = new Map<Obj, number>()
   const note = (d: Obj, reason: string) => stats.notes.push({ path: `/slides/${si}/elements/${index.get(d)}/role`, reason: LAYOUT_NOTE + reason })
   const aside = (d: Obj, reason: string) => { note(d, reason); extras.push(d) }
+  const fits = (slot: string, d: Obj) => slotTakes(layout.elements.find((e) => e.id === slot)!, d as unknown as SlideElement)
+  const bodySlots = layout.elements.filter((e) => e.role === 'body').map((e) => e.id)
+  const bodies: Obj[] = [] // `body` elements: placed once every named slot is known
   els.forEach((el, i) => {
     const role = typeof el.role === 'string' ? el.role : ''
     if (!role || hasFrame(raw[i])) { extras.push(el); return }
     if (el.type === 'text' && !textHasContent(el as unknown as SlideElement)) return // nothing to place
     index.set(el, i)
     const slot = roles[role]
-    if (slot) push(named, slot, el)
-    else if (roles.body) { note(el, `no \`${role}\` slot in layout \`${layout.id}\` (its roles: ${have}); placed after the body slot's content`); push(fallback, roles.body, el) }
-    else aside(el, `no \`${role}\` slot in layout \`${layout.id}\` (its roles: ${have}) and no body slot; placed at the default frame`)
+    const missing = `no \`${role}\` slot in layout \`${layout.id}\` (its roles: ${have})`
+    if (role === 'body' && slot) bodies.push(el)
+    else if (slot) push(named, slot, el)
+    else if (roles.body && fits(roles.body, el)) { note(el, `${missing}; placed after the body slot's content`); push(fallback, roles.body, el) }
+    else if (roles.body) aside(el, `${missing}, and ${an(String(el.type))} element cannot fill the body slot; placed at the default frame`)
+    else aside(el, `${missing} and no body slot; placed at the default frame`)
   })
+  // Each `body` fills the next body slot nothing has claimed (on Two columns
+  // the second body is the right column); more bodies than body slots stack
+  // into the last one, after what is already there.
+  for (const el of bodies) {
+    const free = bodySlots.find((s) => fits(s, el) && !(named.get(s) ?? []).some((d) => fits(s, d)))
+    push(named, free ?? (fits(bodySlots[bodySlots.length - 1], el) ? bodySlots[bodySlots.length - 1] : bodySlots[0]), el)
+  }
+  // within a slot, the author's order
+  for (const list of named.values()) list.sort((a, b) => index.get(a)! - index.get(b)!)
   const firsts: Obj[] = []
   const rests = new Map<string, Obj[]>()
   for (const slotEl of layout.elements) {
     const list = [...(named.get(slotEl.id) ?? []), ...(fallback.get(slotEl.id) ?? [])]
     const fit = list.filter((d) => slotTakes(slotEl, d as unknown as SlideElement))
-    for (const d of list) if (!fit.includes(d)) aside(d, `a ${d.type} element cannot fill the \`${slotEl.role}\` slot of \`${layout.id}\`; placed at the default frame`)
+    for (const d of list) if (!fit.includes(d)) aside(d, `${an(String(d.type))} element cannot fill the \`${slotEl.role}\` slot of \`${layout.id}\`; placed at the default frame`)
     if (!fit.length) continue
     firsts.push({ ...fit[0], id: slotEl.id, role: slotEl.role })
     rests.set(slotEl.id, fit.slice(1))
