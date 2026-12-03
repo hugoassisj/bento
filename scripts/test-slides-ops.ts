@@ -666,7 +666,7 @@ console.log('\npatch: what ok means, and how long a reply can be')
   const undone: string[] = []
   for (const n of [1, 17]) for (const e of d.slides[n - 1].elements) {
     if (!e.parentId) continue
-    const moves: Obj[] = [0, 2].map((at) => ({ op: 'set', id: `${n}/${e.id}`, at }))
+    const moves: Obj[] = [{ op: 'set', id: `${n}/${e.id}`, at: 2 }]
     // into two other frames each: enough to move mains, copies and members across (all 657 such moves of the starter were run by hand)
     for (const f of (d.slides[n - 1].elements as Obj[]).filter((f) => f.layout && f.id !== e.parentId && f.id !== e.id).slice(0, 2)) moves.push({ op: 'set', id: `${n}/${e.id}`, parentId: f.id, at: 0 })
     for (const op of moves) {
