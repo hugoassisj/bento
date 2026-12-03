@@ -11,6 +11,14 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **The uploadable skill zip carries the whole skill folder.** The download
+  at `bento.page/skills/bento-slides.zip` used to hold the skill's main file
+  alone. It now holds everything in the skill folder (whatever reference
+  pages and scripts it has), plus a copy of the app and of the document
+  schema, so an uploaded skill has the app file at hand. Any reference pages
+  are also published beside the agent guide, at
+  `bento.page/slides/agents/<topic>.md`.
+
 - **Speaker notes start folded, and fold out of the way.** A new editor
   opens with the whole canvas; folded, the notes take no room at all. A notes
   button beside Slideshow shows and hides them, and carries a dot when the

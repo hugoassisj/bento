@@ -773,3 +773,12 @@ runs:
       run: |
         slides/node_modules/.bin/esbuild scripts/test-skill-package.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-skill-package.mjs"
         node "$RUNNER_TEMP/test-skill-package.mjs"
+    - name: The skill zip carries the whole skill folder
+      # A slides release zipped bento-slides/SKILL.md alone, so a skill
+      # uploaded to a skill host had no references, scripts or app. The zip now
+      # carries the folder minus evals/, plus the signed shell and the schema
+      # in assets/; references/*.md are published at /slides/agents/. Rows: a
+      # fixture zips to the exact listing, the refusals, the real folder, the
+      # published references, and release.mjs wired to the module.
+      shell: bento-step {0}
+      run: node scripts/test-slides-skill-zip.ts
