@@ -765,3 +765,13 @@ runs:
       run: |
         slides/node_modules/.bin/esbuild scripts/test-slides-ops.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-ops.mjs"
         node "$RUNNER_TEMP/test-slides-ops.mjs"
+    - name: patch sweeps rig
+      # Hundreds of patches over the starter deck, each read back against the
+      # deck as the derive pass settles it: every move inside and between the
+      # frames of slides 1 and 17 stays put, and random geometry writes on
+      # every frame child are kept to the pixel or refused with what to write
+      # instead. Full tier (scripts/lib/test-tiers.mjs).
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-slides-ops-sweep.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-ops-sweep.mjs"
+        node "$RUNNER_TEMP/test-slides-ops-sweep.mjs"

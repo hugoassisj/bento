@@ -42,9 +42,11 @@
 //     a note is only said when true; ok means taken, ops are listed in
 //     applied or skipped by their index, and a reply is bounded;
 //   - a write the derive pass undoes (geometry an auto-layout frame owns) is
-//     refused with advice that works, or noted on an insert, and a sweep of
-//     random geometry writes over every frame child finds the reply equal
-//     to the settled deck every time.
+//     refused with advice that works, or noted on an insert or an add;
+//   - the reply is the deck at its fixed point (bindings it drops are noted,
+//     a deck that never settles is refused), a copy keeps the fields written
+//     on it, and unchanged is judged after the gate.
+// The sweeps (hundreds of patches each) are test-slides-ops-sweep.ts, full tier.
 // Ported cases from upstream PR #532's scripts/test-slides-assistant.ts
 // (its ops section and condition C payloads), on the live-document patch.
 
@@ -547,12 +549,7 @@ console.log('\npatch: nothing is cut or coerced in silence')
   ok(!nest.R.committed && /1\/sd-title fx\.step: the format keeps 2, not "2"/.test(nest.why), `inside an object too, by its path (${nest.why})`)
   const inAdd = one({ op: 'add', after: 1, id: 'nn', layout: 'blank', elements: [{ type: 'text', id: 'q', md: 'a', x: '12', y: 0, w: 100, opacity: 7, bogus: 1 }] })
   ok(!inAdd.R.committed && /nn\/q x: the format keeps 12, not "12"/.test(inAdd.why) && /opacity/.test(inAdd.why) && /bogus/.test(inAdd.why), `and in the elements of an add: a coerced x, an opacity out of range and an unknown key are each named (${inAdd.why})`)
-  // the check must not refuse what the deck already holds: every slide duplicates clean
-  const decks: Array<[string, BentoDoc]> = [['starter', starterDoc()], ['starter, opened', opened()]]
-  for (const f of readdirSync(join(process.cwd(), 'scripts/fixtures/compact-decks')).filter((f) => f.endsWith('.json')).sort()) decks.push([f, JSON.parse(readFileSync(join(process.cwd(), 'scripts/fixtures/compact-decks', f), 'utf8'))])
-  const refusedDup: string[] = []
-  for (const [name, deck] of decks) deck.slides.forEach((_, k) => { const x = rep(sweep(deck, [{ op: 'add', after: k + 1, from: k + 1 }])); if (!x.committed) refusedDup.push(`${name} ${k + 1}: ${x.skipped[0]?.reason}`) })
-  ok(refusedDup.length === 0, `every slide of the starter and the fixture decks duplicates with add … from (${decks.reduce((n, [, x]) => n + x.slides.length, 0)} slides; refused: ${refusedDup.slice(0, 2).join(' | ') || 'none'})`)
+  // (every slide of the starter and the fixtures duplicating clean is in test-slides-ops-sweep.ts, full tier)
   const crlf = runFmt(d, [{ op: 'edits', id: '1/sd-title', text: 'one\r\ntwo' }])
   ok(title(crlf.next!).html === 'one<br>two', `a CRLF line end is one line break, with no stray newline (${JSON.stringify(title(crlf.next!).html)})`)
 }
@@ -687,30 +684,7 @@ console.log('\npatch: what ok means, and how long a reply can be')
   ok(!fat.ok && fat.skipped.length === 2 && ob < 2500 && fat.skipped.every((x) => x.reason.length <= 601 && x.op.length <= 121), `an op naming a megabyte, and one with 3,000 unknown fields, are each answered in a few lines (${ob} B)`)
   const every = rep(run(d, d.slides.map((_, k) => ({ op: 'notes', slide: k + 1, text: 'n'.repeat(900) + k })), { outline: true }))
   ok(every.committed && (every.outline ?? '').length <= 34000 + 80 && (every.outline ?? '').split('\n').filter((l) => l.startsWith('## ')).length === 19, `{ outline: true } after touching every slide is the deck view of them all (${(every.outline ?? '').length} chars), capped at the outline's own limit`)
-  // every move a patch can make inside the frames of the two component slides
-  // is where the layout pass leaves it (so the "layout pass orders…" note is silent)
-  let tried = 0
-  const undone: string[] = []
-  for (const n of [1, 17]) for (const e of d.slides[n - 1].elements) {
-    if (!e.parentId) continue
-    const moves: Obj[] = [{ op: 'set', id: `${n}/${e.id}`, at: 2 }]
-    // into two other frames each: enough to move mains, copies and members across (all 657 such moves of the starter were run by hand)
-    for (const f of (d.slides[n - 1].elements as Obj[]).filter((f) => f.layout && f.id !== e.parentId && f.id !== e.id).slice(0, 2)) moves.push({ op: 'set', id: `${n}/${e.id}`, parentId: f.id, at: 0 })
-    for (const op of moves) {
-      const r = sweep(d, [op]); tried++
-      if (!r.next) continue
-      const fid = String(op.parentId ?? e.parentId)
-      const order = (x: BentoDoc) => frameChildren(x.slides[n - 1], x.slides[n - 1].elements.find((k) => k.id === fid) as any).map((k) => k.id).join()
-      if (order(settled(r.next)) !== order(r.next) || (rep(r).notes ?? []).some((x) => /orders its children/.test(x))) undone.push(JSON.stringify(op))
-    }
-  }
-  for (const at of [0, 1, 2, 3]) {
-    const r = sweep(d, [{ op: 'insert', slide: 17, type: 'shape', shape: 'rect', id: 'gap-card', w: 120, h: 120, fill: 'bg2', parentId: 'sd-cards', at }]); tried++
-    const kids = frameChildren(settled(r.next!).slides[16], settled(r.next!).slides[16].elements.find((k) => k.id === 'sd-cards') as any).map((k) => k.id)
-    // (the frame stretches the card to its height, which a note says; the order needs none)
-    if (kids.indexOf('gap-card') !== at || (rep(r).notes ?? []).some((x) => /orders its children/.test(x))) undone.push(`insert at ${at}: ${kids.join()}`)
-  }
-  ok(tried > 60 && undone.length === 0, `${tried} moves inside and between the frames of slides 1 and 17 (mains, copies, their members) all stay where the op put them after the derive pass (undone: ${undone.slice(0, 2).join(' ') || 'none'})`)
+  // (the sweep of every move inside the frames of slides 1 and 17 is in test-slides-ops-sweep.ts, full tier)
   const moved = rep(run(d, [{ op: 'set', id: '17/sd-card-0', at: 2 }]))
   ok(moved.committed && moved.notes === undefined, 'an order the layout pass keeps needs no note')
 }
@@ -759,49 +733,62 @@ console.log('\na write the deck does not keep is refused, with what to write ins
   const lineX = rep(sweep(cs, [{ op: 'set', id: '2/cl', x: 0 }]))
   const freed = sweep(cs, [{ op: 'set', id: '2/cl', from: null, to: null, x: 0 }])
   ok(!lineX.ok && /2\/cl x: it connects ca and cb, at 200, not 0; move those, or "from": null, "to": null frees it/.test(why(lineX, 0)) && rep(freed).committed && at(settled(freed.next!), 2, 'cl').x === 0, `a connector's x is refused, naming what it joins; with its ends let go it is kept (${why(lineX, 0)})`)
+  const rot = rep(sweep(cs, [{ op: 'set', id: '2/cl', rotation: 45 }]))
+  ok(!rot.ok && /2\/cl rotation: it connects ca and cb, at [^;]+; move those, or "from": null, "to": null frees it/.test(why(rot, 0)), `a connector's rotation, which its ends decide, is refused with the same way out (${why(rot, 0)})`)
 
-  // fuzz: random geometry writes on every frame child (and every frame) of
-  // the starter. Whatever the reply says is what the settled deck holds: an
-  // ok write is there to the pixel, a refusal changes nothing and names the
-  // key, and no committed patch leaves the deck as it was (no empty undo step).
-  // PATCH_FUZZ=<n> writes per element (1 by default; 4 was run by hand: 464 writes, no lie)
-  const ROUNDS = Math.max(1, Number(process.env.PATCH_FUZZ) || 1)
-  let seed = 48
-  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
-  const KEYS = ['x', 'y', 'w', 'h']
-  let n = 0, kept = 0, refusedN = 0, el = 0
-  const lies: string[] = []
-  d.slides.forEach((s, k) => {
-    const byId = new Map(s.elements.map((e) => [e.id, e]))
-    for (const e of s.elements as Obj[]) {
-      const inFrame = !!e.parentId && !!(byId.get(e.parentId) as Obj)?.layout
-      if (!inFrame && !e.layout) continue
-      el++
-      for (let t = 0; t < ROUNDS; t++) {
-        const f: Obj = {}
-        // each element gets x, y, w or h in turn, and each other key a chance
-        for (const key of KEYS) if ((el + t) % 4 === KEYS.indexOf(key) || rnd() < 0.3) f[key] = Math.round(rnd() * (key === 'x' || key === 'w' ? 1200 : 640)) + 1
-        const op = { op: 'set', id: `${k + 1}/${e.id}`, ...f }
-        const r = sweep(d, [op]); n++
-        const R = rep(r)
-        const dry = n % 8 ? R : rep(sweep(d, [op], { dryRun: true }))
-        if (dry.ok !== R.ok || JSON.stringify(dry.skipped) !== JSON.stringify(R.skipped)) lies.push(`dry run differs: ${JSON.stringify(op)}`)
-        if (R.ok && !R.committed) {
-          if (!R.applied.every((x) => x.unchanged)) lies.push(`ok, not committed, not unchanged: ${JSON.stringify(op)}`)
-        } else if (R.ok) {
-          kept++
-          const now = settled(r.next!), got = at(now, k + 1, e.id)
-          const off = Object.keys(f).filter((key) => got[key] !== f[key])
-          if (!R.committed || off.length) lies.push(`ok but ${off.join()} not kept: ${JSON.stringify(op)}`)
-          if (JSON.stringify(now.slides) === JSON.stringify(d.slides)) lies.push(`an undo step that changes nothing: ${JSON.stringify(op)}`)
-        } else {
-          refusedN++
-          if (r.next || R.committed || !Object.keys(f).some((key) => why(R, 0).includes(`${k + 1}/${e.id} ${key}: `))) lies.push(`refused without naming the key: ${JSON.stringify(op)} → ${why(R, 0)}`)
-        }
-      }
-    }
-  })
-  ok(n >= el && el > 100 && kept > 10 && refusedN > 10 && lies.length === 0, `${n} random geometry writes on all ${el} frame children and frames of the starter (${kept} kept, ${refusedN} refused): the reply equals the settled deck every time (${lies.slice(0, 2).join(' | ') || 'no lie'})`)
+  // (the random geometry sweep over every frame child is in test-slides-ops-sweep.ts, full tier)
+}
+
+console.log('\nthe reply is the deck once it settles, placements are read back, a copy keeps its own')
+{
+  const d = opened()
+  const at = (x: BentoDoc, n: number, id: string) => x.slides[n - 1].elements.find((e) => e.id === id) as Obj
+  // every derive pass, as the editor and patchstore run them, until nothing moves
+  const fixed = (x: BentoDoc): BentoDoc => { const c = JSON.parse(JSON.stringify(x)) as BentoDoc; const m = { palette: paletteSignature(c), tokens: tokenSignature(c) }; for (let p = 0; p < 8 && derive(c, m); p++); return c }
+  // a main's token: its copies settle over three passes and lose their own binding (the derive pass's, FU-60)
+  const rad = run(d, [{ op: 'set', id: '17/sd-tile-a', radius: '$radius.lg' }])
+  const rn = (rep(rad).notes ?? []).join(' | ')
+  ok(rep(rad).committed && /dropped 2 bindings no op wrote: 17\/sd-tile-b radius=\$radius\.md, 17\/sd-tile-c radius=\$radius\.md/.test(rn), `a main's radius bound to another token: the reply notes the bindings its copies lose as the deck settles (${rn})`)
+  const held = fixed(rad.next!)
+  ok(rep(rad).hash === deckHash(held), 'and its hash is the deck at its fixed point, not after one pass')
+  const after = run(held, [{ op: 'notes', slide: 1, text: 'next' }])
+  const moved = fixed(after.next!).slides.flatMap((s, k) => s.elements.filter((e) => JSON.stringify(e) !== JSON.stringify(held.slides[k].elements.find((x) => x.id === e.id))).map((e) => `${k + 1}/${e.id}`))
+  ok(rep(after).committed && moved.length === 0 && !(rep(after).notes ?? []).length, `the next, unrelated patch changes only what it names (moved: ${moved.slice(0, 4).join(', ') || 'nothing'})`)
+  // a connector laid out by a frame never settles: refused, with the way out
+  const s1 = d.slides[0]
+  const anchorEl = s1.elements.find((e: Obj) => !e.layout && !e.parentId && e.type !== 'text')!
+  const loop = rep(sweep(d, [{ op: 'insert', slide: 1, type: 'shape', shape: 'line', id: 'lx', x: 10, y: 10, w: 100, h: 4, fill: '#000000', from: { el: anchorEl.id }, parentId: 'sd-hints' }]))
+  ok(!loop.ok && !loop.committed && /the deck does not settle once laid out after it: 1\/lx \(a connector in frame sd-hints\) keeps moving; keep a connector out of frames \(leave out parentId\)/.test(why(loop, 0)), `a connector put in a hugging frame, which never settles, is refused with the way out (${why(loop, 0)})`)
+  const free = sweep(d, [{ op: 'insert', slide: 1, type: 'shape', shape: 'line', id: 'lx', x: 10, y: 10, w: 100, h: 4, fill: '#000000', from: { el: anchorEl.id } }])
+  ok(rep(free).committed, 'and outside the frame it is taken')
+
+  // placement in a frame is read back for every way an element arrives
+  const addF = sweep(d, [{ op: 'add', after: 1, layout: 'blank', id: 'nf', elements: [
+    { type: 'shape', shape: 'rect', id: 'nf-frame', x: 100, y: 100, w: 600, h: 300, fill: 'bg2', layout: { dir: 'row', gap: 10, pad: [20, 20, 20, 20] } },
+    { type: 'text', md: 'First', id: 'nf-a', x: 700, y: 400, w: 100, parentId: 'nf-frame' },
+    { type: 'text', md: 'Second', id: 'nf-b', x: 50, y: 400, w: 100, parentId: 'nf-frame' }] }])
+  const nf = fixed(addF.next!).slides.find((x) => x.id === 'nf')!
+  const an = (rep(addF).notes ?? []).join(' | ')
+  ok(rep(addF).committed && frameChildren(nf, nf.elements.find((e) => e.id === 'nf-frame') as any).map((e) => e.id).join() === 'nf-a,nf-b' && /nf\/nf-a x: frame nf-frame lays it out at 120, not 700/.test(an) && /nf\/nf-b y: frame nf-frame lays it out at 120, not 400/.test(an), `add … elements: a frame takes its children in the array's order, and notes say where it put them (${an})`)
+  const use = sweep(d, [{ op: 'insert', slide: 17, use: 'Feature card', parentId: '17/sd-cards', x: 5, y: 600 }])
+  const root = rep(use).applied[0]?.ids?.[0] ?? ''
+  const un = (rep(use).notes ?? []).join(' | ')
+  const placed = at(fixed(use.next!), 17, root.split('/')[1])
+  ok(rep(use).committed && un.includes(`${root} x: frame sd-cards lays it out at ${placed.x}, not 5`) && un.includes(`${root} y: frame sd-cards lays it out at ${placed.y}, not 600`), `insert … use into a frame: notes say where the frame put the copy (${un})`)
+
+  // a main and its copy's own words, or fills, in one patch
+  const both = sweep(d, [{ op: 'edits', id: '8/sd-btn-label', text: 'Main words' }, { op: 'edits', id: '9/sd-btn-label', text: 'Copy words' }, { op: 'set', id: '8/sd-btn-label', fontSize: 30, detach: true }, { op: 'set', id: '9/sd-btn-label', fontSize: 18, detach: true }])
+  const bd = both.next ? fixed(both.next) : d
+  ok(rep(both).committed && /Main words/.test(at(bd, 8, 'sd-btn-label').html) && /Copy words/.test(at(bd, 9, 'sd-btn-label').html) && at(bd, 8, 'sd-btn-label').fontSize === 30 && at(bd, 9, 'sd-btn-label').fontSize === 18, `a main's text and size and its copy's own, written in one patch, are all kept (${rep(both).skipped.map((x) => x.reason).join(' | ')})`)
+  const fills = sweep(d, [{ op: 'set', id: '8/sd-tile-b', fill: '#112233', detach: true }, { op: 'set', id: '9/sd-tile-b', fill: '#445566', detach: true }])
+  const fd = fills.next ? fixed(fills.next) : d
+  ok(rep(fills).committed && at(fd, 8, 'sd-tile-b').fill === '#112233' && at(fd, 9, 'sd-tile-b').fill === '#445566' && at(fd, 9, 'sd-tile-b').component.over.includes('fill') && at(fd, 10, 'sd-tile-b').fill === '#112233', `a main's fill and a copy's own fill in one patch: each kept, the copy's recorded as its own, the other copies follow the main (${why(rep(fills), 1)})`)
+
+  // unchanged is what the gate leaves: a write it normalises back to the stored value
+  const trimmed = (doc: BentoDoc, ops: unknown) => patchDoc(doc, ops, {}, { san: { ...env.san, html: (h: string) => h.trim() } })
+  const sp1 = trimmed(d, [{ op: 'edits', id: '3/sd-title', text: '  spaced  ' }])
+  const sp2 = rep(trimmed(fixed(sp1.next!), [{ op: 'edits', id: '3/sd-title', text: '  spaced  ' }]))
+  ok(sp2.ok && !sp2.committed && sp2.applied[0]?.unchanged === true, `the same edge-spaced text sent twice: the second is unchanged, as the deck already reads that way (${JSON.stringify(sp2.applied)})`)
 }
 
 console.log('\nwhat it costs an agent (bytes / 4 ≈ tokens)')
