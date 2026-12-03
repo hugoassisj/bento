@@ -193,6 +193,23 @@ try {
   const sp = pngs('shots-svg').length ? await sample(join(dir, 'shots-svg', 'slide-01.png'), [[200, 300], [600, 300]]) : { at: [] }
   ok(near(sp.at[0], [255, 0, 0]) && near(sp.at[1], [255, 255, 255]), `the bare key with raw markup draws, the prefixed key draws nothing (${JSON.stringify(sp.at)})`)
 
+  console.log('\nan accent changed in the JSON: the copies of the old one are listed (round 3, finding 4)\n')
+  const accentDeck = join(dir, 'Accent.bento.html')
+  copyFileSync(shell, accentDeck)
+  const OLD = '#E4572E', NEW = '#2E86E4'
+  const accentDoc = (accent) => ({ format: 'bento/slides', compact: true, theme: { background: '#FFFFFF', color: '#111111', accent, fontFamily: 'Georgia, serif', chartPalette: [OLD, '#5E7699'] },
+    slides: [{ id: 'a', background: '#FFFFFF', elements: [
+      { id: 'bound', type: 'shape', shape: 'rect', x: 96, y: 96, w: 100, h: 100, fill: accent, themeRefs: { fill: 'accent1' } },
+      { id: 'loose', type: 'shape', shape: 'rect', x: 296, y: 96, w: 100, h: 100, fill: OLD },
+      { id: 'c', type: 'chart', x: 496, y: 96, w: 600, h: 400, preset: 'bar', option: { color: [OLD], xAxis: { data: ['a'] }, series: [{ type: 'bar', data: [1] }] } }] }] })
+  writeFileSync(join(dir, 'accent-old.json'), JSON.stringify(accentDoc(OLD)))
+  const accent1st = report(run(accentDeck, 'accent-old.json'))
+  ok(!!accent1st && !(accent1st.findings ?? []).some((f) => f.code === 'stale-colour'), 'the first load changes no theme colour: no stale-colour')
+  writeFileSync(join(dir, 'accent-new.json'), JSON.stringify({ ...accentDoc(NEW), slides: accentDoc(OLD).slides.map((sl) => ({ ...sl, elements: sl.elements.map((e) => (e.id === 'bound' ? { ...e, fill: NEW } : e)) })) }))
+  const second = report(run(accentDeck, 'accent-new.json'))
+  const staleAt = (second?.findings ?? []).filter((f) => f.code === 'stale-colour').map((f) => `${f.element ?? ''}:${f.path}`).sort().join(' ')
+  ok(staleAt === ':theme.chartPalette[0] c:option.color[0] loose:fill', `the accent change lists chartPalette, the chart colour and the unbound fill, not the bound one (${staleAt})`)
+
   console.log('\na text child is measured at the width written, not the one the frame gives it (frames.md)\n')
   const narrowDeck = join(dir, 'Narrow.bento.html')
   copyFileSync(shell, narrowDeck)

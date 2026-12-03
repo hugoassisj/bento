@@ -937,7 +937,7 @@ console.log('\ndrive.cjs: every entry of its report names the fix (round 2, chec
   const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as {
     FIXES: Record<string, string>; fixFor: (c: string) => string; dropFix: (r: string) => string; roleLosses: (input: unknown, built: unknown[]) => Array<Record<string, any>>
   }
-  const OWN = ['role-element-removed', 'role-keys-replaced', 'svg-asset-prefixed', 'svg-asset-missing', 'svg-asset-not-markup', 'asset-ref-unprefixed']
+  const OWN = ['role-element-removed', 'role-keys-replaced', 'stale-colour', 'svg-asset-prefixed', 'svg-asset-missing', 'svg-asset-not-markup', 'asset-ref-unprefixed']
   const missing = [...CODES].filter((c) => !drive.FIXES[c])
   ok(!missing.length, `every code validate.ts emits has a one-line fix (${CODES.size} codes${missing.length ? `; missing: ${missing.join(', ')}` : ''})`)
   const extra = Object.keys(drive.FIXES).filter((c) => !CODES.has(c) && !OWN.includes(c))
@@ -1123,6 +1123,24 @@ console.log('\nevery script fails as JSON naming a fix, and changes nothing (rou
     ok(byId.n === 2, '…and takes the slide id too')
   } finally { rmSync(dir, { recursive: true, force: true }) }
   ok(/On failure each script prints one line of JSON, `\{ "error", "fix" \}`, to stderr and exits 1 \(2 for a usage error\), leaving the files as they were/.test(flat(ed)), 'editing.md says how the scripts fail')
+}
+
+console.log('\nchanging the accent leaves copies behind (round 3, finding 4)\n')
+{
+  const A = '#E4572E', C = '#2E86E4'
+  const accentDeck = (accent: string) => ({ format: 'bento/slides', theme: { background: '#FFFFFF', color: '#111111', accent, fontFamily: 'x', chartPalette: [A, '#5E7699'],
+    table: { headerBg: A, headerColor: '#FFFFFF', borderColor: '#DDDDDD', borderWidth: 1, cellPadX: 8, cellPadY: 8, fontSize: 18, color: '#111111', radius: 0 } },
+    slides: [{ id: 's', background: '#FFFFFF', transition: 'none', notes: '', elements: [R('bound', A, { themeRefs: { fill: 'accent1' } }), R('loose', A),
+      { id: 'c', type: 'chart', x: 0, y: 0, w: 100, h: 100, rotation: 0, opacity: 1, preset: 'bar', option: { color: [A], series: [{ type: 'bar', data: [1], itemStyle: { color: A } }] } }] }] })
+  const changed = loadOpen(accentDeck(C)).doc as unknown as Record<string, any>
+  const holds = (v: unknown) => JSON.stringify(v).toLowerCase().includes(A.toLowerCase())
+  ok(holds(changed.theme.chartPalette) && holds(changed.theme.table) && holds(changed.slides[0].elements[2].option) && holds(changed.slides[0].elements[1].fill) && !holds(changed.slides[0].elements[0].fill), 'after an accent change in the JSON, chartPalette, theme.table, chart colours and an unbound literal keep the old accent; only the bound fill follows')
+  ok(validateDoc(changed as never).findings.every((f) => f.severity === 'info' || f.code === 'unknown-key'), '…and validate() reports nothing about it')
+  ok(/Copies are not uses: when you change the accent or another theme colour, `theme\.chartPalette`, each chart's `option\.color` and series colours, `theme\.table` and every unbound literal keep the old colour, and `validate\(\)` stays clean, so change them in the same edit/.test(flat(gotchas)), 'gotcha 1 names the copies to update')
+  const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as { staleColours?: (t: unknown, d: unknown) => Array<Record<string, any>> }
+  const stale = (drive.staleColours ?? (() => []))(accentDeck(A).theme, changed).map((f) => `${f.element ?? ''}:${f.path}`).sort()
+  ok(stale.join(' ') === ':theme.chartPalette[0] :theme.table.headerBg c:option.color[0] c:option.series[0].itemStyle.color loose:fill', `drive.cjs's stale-colour finds exactly the copies (${stale.join(' ')})`)
+  ok((drive.staleColours ?? (() => [1]))(accentDeck(A).theme, loadOpen(accentDeck(A)).doc).length === 0, '…and nothing when no theme colour changed')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

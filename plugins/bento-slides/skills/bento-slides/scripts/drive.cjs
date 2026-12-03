@@ -54,6 +54,7 @@ const FIXES = {
   'svg-asset-missing': 'Add raw <svg>…</svg> markup under that key in `doc.assets`, or point "asset" at a key that exists.',
   'svg-asset-not-markup': 'Store raw <svg>…</svg> markup under the key (a data URI belongs to an image, as src "asset:<key>").',
   'asset-ref-unprefixed': 'Write "asset:<key>": an image or media src names an asset with the prefix.',
+  'stale-colour': 'Write the new colour there too (or bind the element to the slot with themeRefs), unless the old one is meant to stay.',
   // found by this script, not by validate(): what role placement did
   'role-element-removed': 'Give the element all of x y w h (its role is then ignored), or put it in a frame.',
   'role-keys-replaced': 'Those keys come from the layout\'s slot: give the element x y w h and no role, or put the style on the deck\'s own layout.',
@@ -147,6 +148,39 @@ function assetFindings(slides, heads) {
         }
       }
     }
+  }
+  return out
+}
+
+// ---- copies of a theme colour that changed -----------------------------------
+/** The theme's named colours: the palette slots and where they live. */
+function themeColours(theme) {
+  const t = theme || {}, out = { background: t.background, color: t.color, accent: t.accent }
+  for (const [k, v] of Object.entries(t.palette || {})) out[`palette.${k}`] = v
+  return out
+}
+/**
+ * After a load that changed a theme colour, every place in the new document
+ * still holding the old value: chartPalette, theme.table, chart option
+ * colours, unbound literals. Bound uses were recoloured by the app already.
+ */
+function staleColours(oldTheme, doc) {
+  const before = themeColours(oldTheme), after = themeColours(doc && doc.theme)
+  const changed = Object.entries(before).filter(([k, v]) => typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v) && typeof after[k] === 'string' && after[k].toLowerCase() !== v.toLowerCase())
+  if (!changed.length) return []
+  const out = []
+  const look = (value, path, at) => {
+    if (typeof value === 'string') {
+      for (const [k, v] of changed) if (value.toLowerCase() === v.toLowerCase()) out.push({ severity: 'warning', code: 'stale-colour', ...at, path,
+        message: `${path} is still ${v}, the old theme ${k}; the theme now says ${after[k]}.` })
+    } else if (Array.isArray(value)) value.forEach((x, i) => look(x, `${path}[${i}]`, at))
+    else if (value && typeof value === 'object') for (const [k, x] of Object.entries(value)) if (k !== 'themeRefs') look(x, path ? `${path}.${k}` : k, at)
+  }
+  const { background, color, accent, palette, tokens, ...rest } = (doc && doc.theme) || {}
+  look(rest, 'theme', {})
+  for (const s of (doc && doc.slides) || []) {
+    look(s.background, 'background', { slide: s.id })
+    for (const e of s.elements || []) { const { id, ...keys } = e; look(keys, '', { slide: s.id, element: id }) }
   }
   return out
 }
@@ -274,9 +308,10 @@ async function main() {
     await page.evaluate(() => document.fonts.ready)
     await page.waitForTimeout(300) // boxes measured before the fonts settled are fitted again
     const v = await page.evaluate((m) => window.bento.validate(undefined, m === null ? undefined : { margin: m }), margin ?? null)
-    const built = await page.evaluate(() => window.bento.read().slides)
+    const builtDoc = await page.evaluate(() => { const d = window.bento.read(); delete d.assets; return d })
+    const built = builtDoc.slides
     const heads = await page.evaluate(() => Object.fromEntries(Object.entries(window.bento.doc.assets || {}).map(([k, v]) => [k, String(v).slice(0, 200)])))
-    out.findings = [...roleLosses(doc, built), ...assetFindings(built, heads), ...v.findings.filter((f) => f.code !== 'collab-secrets-present')]
+    out.findings = [...roleLosses(doc, built), ...assetFindings(built, heads), ...(json && held ? staleColours(held.theme, builtDoc) : []), ...v.findings.filter((f) => f.code !== 'collab-secrets-present')]
       .map((f) => ({ severity: f.severity, code: f.code, slide: f.slide, element: f.element, path: f.path, message: f.message, fix: fixFor(f.code) }))
     out.counts = { error: 0, warning: 0, info: 0 }
     for (const f of out.findings) out.counts[f.severity] = (out.counts[f.severity] || 0) + 1
@@ -304,4 +339,4 @@ async function main() {
 if (require.main === module) {
   main().catch((e) => { console.error(JSON.stringify({ error: e.message, fix: e.fix || 'Check the arguments: node drive.cjs --help' })); process.exit(e.exit || 1) })
 }
-module.exports = { FIXES, fixFor, dropFix, roleLosses, assetFindings }
+module.exports = { FIXES, fixFor, dropFix, roleLosses, assetFindings, staleColours }

@@ -34,8 +34,10 @@ the command sets `validate()`'s side margin (in 1280-wide units).
     message), and four for asset references in the wrong form:
     `svg-asset-prefixed`, `svg-asset-missing` and `svg-asset-not-markup` (an
     svg element's `asset` must be a bare key holding raw `<svg>` markup) and
-    `asset-ref-unprefixed` (an image or media `src` must say `asset:<key>`).
-    `counts` totals them by severity.
+    `asset-ref-unprefixed` (an image or media `src` must say `asset:<key>`),
+    and, after a load that changed a theme colour, `stale-colour` for each
+    place still holding the old value (`theme.chartPalette`, chart colours,
+    `theme.table`, unbound literals). `counts` totals them by severity.
 - With a folder it writes `slide-01.png`, `slide-02.png`, … and
   `sheet.png`, all of them on one image: view the sheet, and open a single
   slide only to look closer. Each picture is a slide as the audience sees it
