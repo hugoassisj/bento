@@ -924,7 +924,8 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
   }
 
   // ---- gate and clean what changed; keep the original object for what did not
-  const before = remoteUrls(doc.slides)
+  // the addresses the deck already loads, read only when a changed element names one
+  let before: Set<string> | undefined
   const loads = new Set<string>()
   const refuseAll = (o: object, reason: string) => { for (const k of writers.get(o) ?? []) refuse(reason, k) }
   const next = work.map((s) => {
@@ -962,7 +963,7 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       }
       const cleaned = clean(result as El, was as El | undefined, san)
       if (cleaned.length) notes.push(`${label}/${el.id} ${cleaned.join(', ')}: markup the format does not keep was removed`)
-      for (const u of remoteUrls(result)) if (!before.has(u)) loads.add(u)
+      for (const u of remoteUrls(result)) if (!(before ??= remoteUrls(doc.slides)).has(u)) loads.add(u)
       els.push(result)
     }
     // slide-level fields, each through the slide gate
@@ -1220,15 +1221,16 @@ const findingKey = (f: Finding) => [f.code, f.slide ?? '', f.element ?? '', f.pa
  */
 export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: PatchEnv): { next: BentoDoc | null; report: PatchReport | PatchError; fit?: Pick<ExpandStats, 'autoHeight' | 'stacks'> } {
   try {
-    const now = deckHash(doc)
+    let h0: string | undefined
+    const now = () => (h0 ??= deckHash(doc))
     let ops = input
-    if (str(ops)) { try { ops = JSON.parse(ops) } catch (e) { return { next: null, report: { ok: false, err: 'bad-patch', detail: `the patch is not JSON (${(e as Error).message}); send a list of ops or an object of verbs`, hash: now } } } }
+    if (str(ops)) { try { ops = JSON.parse(ops) } catch (e) { return { next: null, report: { ok: false, err: 'bad-patch', detail: `the patch is not JSON (${(e as Error).message}); send a list of ops or an object of verbs`, hash: now() } } } }
     const list = normalizeOps(ops)
-    if (typeof list === 'string') return { next: null, report: { ok: false, err: 'bad-patch', detail: list, hash: now } }
+    if (typeof list === 'string') return { next: null, report: { ok: false, err: 'bad-patch', detail: list, hash: now() } }
     // refused whole and in one line: a reply per op would be as long as the patch
-    if (list.length > OPS_MAX) return { next: null, report: { ok: false, err: 'bad-patch', detail: `a patch carries ${OPS_MAX} ops at most and this one has ${list.length}; send it in parts`, hash: now } }
-    if (opts.base !== undefined && opts.base !== now) {
-      return { next: null, report: { ok: false, err: 'stale', detail: `the deck changed since base ${String(opts.base)} (now ${now}); read outline() again`, hash: now } }
+    if (list.length > OPS_MAX) return { next: null, report: { ok: false, err: 'bad-patch', detail: `a patch carries ${OPS_MAX} ops at most and this one has ${list.length}; send it in parts`, hash: now() } }
+    if (opts.base !== undefined && opts.base !== now()) {
+      return { next: null, report: { ok: false, err: 'stale', detail: `the deck changed since base ${String(opts.base)} (now ${now()}); read outline() again`, hash: now() } }
     }
     // Run, settle, read back. A refused op must leave nothing behind, not
     // even the fields it wrote before it was refused: with `partial` the
@@ -1317,7 +1319,7 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
       ...(r.notes.length && usable ? { notes: some(r.notes.map((n) => cut(n, REASON_MAX))) } : {}),
       ...(r.loads.length && usable ? { loads: some(r.loads) } : {}),
       slides: (commit ? r.slides : doc.slides).length,
-      hash: commit ? deckHash(cand) : now,
+      hash: commit ? deckHash(cand) : now(),
     }
     if (opts.outline && usable) {
       // every slide that reads differently, a copy that followed its main on another slide included
