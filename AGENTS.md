@@ -132,7 +132,11 @@ stacks after the body slot's own content (or, with no body slot or an element
 the body slot cannot hold, keeps its own frame), and the load report says so:
 `dropped` carries a note with the path that starts `layout: ` and names the
 layout's roles. Nothing you wrote is ever dropped or swapped: an element that
-cannot sit in its slot keeps its own frame, with a note. An `image` role takes
+cannot sit in its slot keeps its own frame, with a note. No two elements on a
+slide share an id: one whose id the slide already uses (a layout slot's, a
+stacked body's `<slot>-2`, or one you wrote twice) gets a fresh
+`<slideId>-<type>-<index>`, the first keeps its own, and `dropped` says so at
+the element's `/id`. An `image` role takes
 an image element and puts the picture in the slot; a `chart` role takes a chart
 or a table the same way. In `stats`, `big-number`, `timeline` and
 `chart-figures` the slots sit in auto-layout frames and follow the deck's

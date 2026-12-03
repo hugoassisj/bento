@@ -18434,3 +18434,33 @@ real input).
   figure's prompt is "Number" (one line at 200 px in DejaVu Serif, DejaVu
   Sans, Fraunces and Inter, at 16:9 and 4:3), measured on the canvas and in
   the picker by `scripts/test-slides-compact-layout-roles-browser.mjs`.
+
+## 2026-12-03 — slides: compact input never gives two elements one id
+
+- **Role, layout and id lookups on author input are own-key only.** The
+  role → slot map has no prototype and layout aliases are read with
+  `Object.hasOwn`, so a role named `constructor`, `toString` or `__proto__`
+  is an unknown role (kept, with the usual note), not a slot nothing fills.
+- **After expansion, the first element placed keeps an id; any later one on
+  the same slide gets a fresh `<slideId>-<type>-<index>`** (suffixed `-2`,
+  `-3` … if that is taken), with a note at its `/id`. A layout's slots and
+  stacked bodies come before the author's elements kept at their own frame,
+  so the layout keeps the ids its slides morph by and the author's element
+  is the one renamed. This covers every path: an element set aside, one with
+  no role or its own `x y w h`, a stack's `<slot>-2`, a `use` copy, an id
+  written twice, an id the minting scheme also produces.
+- **References follow a renamed element only when they can only mean it.**
+  A `parentId` or connector end written by the same author element (a
+  component copy's own members) follows it; a `parentId` follows it when it
+  is a frame and the element that kept the id is not. Every other reference
+  to the shared id (connector ends, frame children, comment anchors) stays
+  with the first, and the note counts them. Builds (`fx.step`, `fx.order`)
+  live on the element and move with it. Morph pairs by id: the renamed
+  element keeps its `morphId` if it has one, and otherwise the note says it
+  no longer morphs with that id on other slides.
+
+Guarded by `scripts/test-slides-compact-layouts.ts` (every path and each
+reference rule), `scripts/test-slides-agent-decks.ts` (5,000 seeded random
+slides through the loader: nothing lost, no `duplicate-id` from validate) and
+`scripts/test-slides-compact-layout-roles-browser.mjs` (deleting the renamed
+picture by real input leaves the column's text).

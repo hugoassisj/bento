@@ -94,6 +94,14 @@ pre-1.0.
   picker previews them in the deck's colours. Applying a layout also no
   longer leaves the slide's old background colour behind to come back when
   the deck is reopened.
+- **Every element an assistant places keeps its own identity.** In a deck an
+  assistant loads, a role named like `constructor` or `toString` no longer
+  makes its text vanish: it is treated as a role the layout does not have,
+  kept, and reported. And an element whose id is already taken on its slide
+  (a layout's column, a second paragraph stacked under the first, or the
+  same id written twice) gets a new one, with a line in the load report, so
+  selecting or deleting it no longer takes another element along: deleting
+  a picture beside a column no longer deletes the column's text.
 
 ## [1.3.0] — 2026-11-22
 
