@@ -4,8 +4,9 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
-  "This deck could not be opened": "無法開啟此簡報",
-  "The document stored in this file could not be read. The file has not been changed.": "無法讀取此檔案中儲存的文件。檔案未被變更。",
+  "This file could not be opened": "無法開啟此檔案",
+  "Nothing has been changed.": "未做任何變更。",
+  "Nothing has been changed. Close this tab rather than saving over it.": "未做任何變更。請關閉此分頁，不要覆寫儲存。",
   "The document text is not valid JSON (line {line}, column {column}).": "文件文字不是有效的 JSON（第 {line} 行，第 {column} 欄）。",
   "The document text is not valid JSON.": "文件文字不是有效的 JSON。",
   "This is not a bento/slides document — its format is “{format}”.": "這不是 bento/slides 文件 — 其格式為「{format}」。",
@@ -18,7 +19,6 @@ export const zhHant: Catalog = {
   "Copied to the clipboard": "已複製到剪貼簿",
   "Copying failed — download the text instead": "複製失敗 — 請改為下載文字",
   "Download the document text": "下載文件文字",
-  "Open the starter deck instead": "改為開啟入門簡報",
   "View": "檢視",
   "Current slide": "目前投影片",
   "Slide thumbnails": "投影片縮圖",

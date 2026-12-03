@@ -13,7 +13,7 @@ import { allowHostRelay, startNetGuard } from '../../kernel/src/net.ts'
 import {
   capturePristine, readEmbeddedDoc, serializeFile, serializeAuto, downloadFile,
   suggestedFileName, parseEnvelope, decryptEnvelope, setEncryptionPassword,
-  registerPreview, canWriteInPlace, hostCan, adoptFileHandle, openedFileName, fileBase,
+  registerPreview, canWriteInPlace, hostCan, openedFileName, fileBase,
 } from './save'
 import { maybeShowReturnGate } from './editor/returngate'
 import { buildSlidePreview } from './preview'
@@ -135,10 +135,15 @@ if (envelope) {
 }
 
 /**
- * The file's document block did not load. No editor, so nothing saves,
- * auto-saves or snapshots: the card says why, hands the text out untouched
- * (copy, download), and opens something only when asked — the compact form
- * expanded, or the starter, with the file's handle dropped first.
+ * The file's document block did not load: say why and stop. NEVER the starter
+ * in its place, not even on request: the starter booted in this page saves
+ * where this file's document would (the same name in the picker, the handle a
+ * host hands back for the open file, an auto-save through a launch handle), so
+ * the card offers no way into an editor that could save over the file. It
+ * hands the text out untouched (copy, download) and says to close the tab, as
+ * draw, form, mail and talk do. The one exception opens the same document:
+ * the compact form an agent wrote, expanded, which saving then writes out in
+ * full. No editor, so nothing saves, auto-saves or snapshots while it shows.
  */
 function unreadableCard(why: DocParseError) {
   // the block exactly as the file carries it (readEmbeddedDoc trims)
@@ -165,16 +170,20 @@ function unreadableCard(why: DocParseError) {
   gate.className = 'ed-unreadable'
   const card = document.createElement('div')
   card.className = 'ed-gate-card'
-  const h = document.createElement('h1')
-  h.className = 'ed-gate-h'
-  h.textContent = t('This deck could not be opened')
-  const p = document.createElement('p')
-  p.className = 'ed-gate-body'
-  p.textContent = t('The document stored in this file could not be read. The file has not been changed.')
-  const r = document.createElement('p')
-  r.className = 'ed-gate-body'
-  r.textContent = reason
-  card.append(h, p, r)
+  // read out whole when focus lands on its first button: heading, reason, what to do
+  card.setAttribute('role', 'alertdialog')
+  card.setAttribute('aria-modal', 'true')
+  card.setAttribute('aria-labelledby', 'ed-unreadable-h')
+  card.setAttribute('aria-describedby', 'ed-unreadable-why ed-unreadable-note')
+  const para = (tag: string, cls: string, id: string, words: string) => {
+    const n = document.createElement(tag)
+    n.className = cls
+    n.id = id
+    n.textContent = words // never markup: a reason can quote the file
+    card.append(n)
+  }
+  para('h1', 'ed-gate-h', 'ed-unreadable-h', t('This file could not be opened'))
+  para('p', 'ed-gate-body', 'ed-unreadable-why', reason)
   if (why.error === 'syntax') {
     // where it breaks: the text either side of the position, the engine's
     // own words when there is no position
@@ -187,6 +196,9 @@ function unreadableCard(why: DocParseError) {
     } else pre.textContent = why.detail
     card.append(pre)
   }
+  para('p', 'ed-gate-body', 'ed-unreadable-note', compact
+    ? t('Nothing has been changed.')
+    : t('Nothing has been changed. Close this tab rather than saving over it.'))
   const button = (label: string, secondary: boolean, fn: (b: HTMLButtonElement) => void) => {
     const b = document.createElement('button')
     b.className = secondary ? 'ed-btn ed-btn-block' : 'ed-btn ed-btn-primary'
@@ -220,19 +232,10 @@ function unreadableCard(why: DocParseError) {
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 5000)
   })
-  button(t('Open the starter deck instead'), true, () => {
-    // The starter is a NEW document in this page, never this file: a handle a
-    // host handed over for the file (launchQueue) is dropped, so ⌘S and
-    // auto-save cannot write through it; the starter's docId is fresh, so no
-    // remembered handle reconnects to it. The first save asks where to write.
-    adoptFileHandle(null)
-    gate.remove()
-    bootWith(starterDoc())
-  })
   gate.append(card)
   document.body.appendChild(gate)
   document.getElementById('bento-splash')?.remove()
-  card.querySelector('button')?.focus() // the primary action, as the password gate focuses its field
+  card.querySelector('button')?.focus() // the first action, as the password gate focuses its field
 }
 
 /** Encrypted file: ask for the password (looping on failure), then boot. */

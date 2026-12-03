@@ -7,8 +7,9 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
-  "This deck could not be opened": "Não foi possível abrir esta apresentação",
-  "The document stored in this file could not be read. The file has not been changed.": "O documento salvo neste arquivo não pôde ser lido. O arquivo não foi alterado.",
+  "This file could not be opened": "Não foi possível abrir este arquivo",
+  "Nothing has been changed.": "Nada foi alterado.",
+  "Nothing has been changed. Close this tab rather than saving over it.": "Nada foi alterado. Feche esta aba em vez de salvar por cima do arquivo.",
   "The document text is not valid JSON (line {line}, column {column}).": "O texto do documento não é um JSON válido (linha {line}, coluna {column}).",
   "The document text is not valid JSON.": "O texto do documento não é um JSON válido.",
   "This is not a bento/slides document — its format is “{format}”.": "Este não é um documento bento/slides — o formato dele é “{format}”.",
@@ -21,7 +22,6 @@ export const pt: Catalog = {
   "Copied to the clipboard": "Copiado para a área de transferência",
   "Copying failed — download the text instead": "Falha ao copiar — baixe o texto em vez disso",
   "Download the document text": "Baixar o texto do documento",
-  "Open the starter deck instead": "Abrir a apresentação inicial em vez disso",
   "View": "Exibir",
   "Current slide": "Slide atual",
   "Slide thumbnails": "Miniaturas dos slides",

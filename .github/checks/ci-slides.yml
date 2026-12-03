@@ -708,10 +708,11 @@ jobs:
         run: node scripts/test-slides-render-fixes-browser.mjs
       - name: An unreadable document block in Chromium
         if: ${{ !cancelled() }}
-        # A truncated block, a trailing comma, a compact document: a recovery
+        # A truncated block, a trailing comma, a compact document: a refusal
         # card naming the reason (line and column for bad JSON), never the
-        # starter in its place; nothing saved while it shows; copy and download
-        # hand out the exact text; Open it expands the compact form; the starter
-        # on request never writes through the file's launch handle.
+        # starter in its place, and no control on it that leads to a save; no
+        # picker, host bridge, launch-handle or IndexedDB write while it shows,
+        # Ctrl+S and the auto-save delay included; copy and download hand out
+        # the exact text; Open it expands the compact form.
         run: node scripts/test-slides-unreadable-doc-browser.mjs
 

@@ -4,8 +4,9 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
-  "This deck could not be opened": "このデッキを開けませんでした",
-  "The document stored in this file could not be read. The file has not been changed.": "このファイルに保存されたドキュメントを読み込めませんでした。ファイルは変更されていません。",
+  "This file could not be opened": "このファイルを開けませんでした",
+  "Nothing has been changed.": "何も変更されていません。",
+  "Nothing has been changed. Close this tab rather than saving over it.": "何も変更されていません。上書き保存せずに、このタブを閉じてください。",
   "The document text is not valid JSON (line {line}, column {column}).": "ドキュメントのテキストが有効な JSON ではありません（{line} 行 {column} 列）。",
   "The document text is not valid JSON.": "ドキュメントのテキストが有効な JSON ではありません。",
   "This is not a bento/slides document — its format is “{format}”.": "bento/slides のドキュメントではありません — 形式は「{format}」です。",
@@ -18,7 +19,6 @@ export const ja: Catalog = {
   "Copied to the clipboard": "クリップボードにコピーしました",
   "Copying failed — download the text instead": "コピーできませんでした — 代わりにテキストをダウンロードしてください",
   "Download the document text": "ドキュメントのテキストをダウンロード",
-  "Open the starter deck instead": "代わりにスターターデッキを開く",
   "View": "表示",
   "Current slide": "現在のスライド",
   "Slide thumbnails": "スライドのサムネイル",
