@@ -414,6 +414,22 @@ try {
   await p.evaluate(() => window.bento.undo()); await p.waitForTimeout(300)
   ok((await doc()).slides[0].elements.filter((e) => e.type === 'image' || e.html === 'LEFT TEXT').length === 2, 'undo brings the picture back beside the text')
 
+  console.log('\na title whose html is not text: loadDoc answers with a report, not a stack trace (FU-72)\n')
+  const odd = [null, 3, {}, true]
+  const oddDeck = { compact: true, slides: odd.map((v, k) => ({ id: `odd${k}`, layout: 'title-content', elements: [{ role: 'title', html: v }, { role: 'body', html: `BODY ${k}` }] })) }
+  const or = await p.evaluate((j) => { try { return window.bento.loadDoc(j) } catch (e) { return { threw: String(e) } } }, JSON.stringify(oddDeck))
+  await p.waitForTimeout(500)
+  const od = await doc()
+  const oddOk = []
+  for (let k = 0; k < odd.length; k++) {
+    await thumb(k)
+    const title = await rect('ltc-title'), body = await rect('ltc-body')
+    const want = k === 1 ? '3' : 'Click to add title'
+    oddOk.push(!!or?.ok && or.dropped.filter((d) => d.path === `/slides/${k}/elements/0/html`).length === 1 && od.slides[k].elements.find((e) => e.id === 'ltc-body')?.html === `BODY ${k}`
+      && title?.text === want && body?.text === `BODY ${k}`)
+  }
+  ok(oddOk.every(Boolean), `loadDoc with a title html of null, 3, {} and true: ok, one note each, the body drawn; the title drawn as "3" or with its prompt (${or?.threw ?? oddOk.join(', ')})`)
+
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } finally {
   await browser.close()

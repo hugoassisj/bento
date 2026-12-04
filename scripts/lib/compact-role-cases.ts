@@ -10,9 +10,11 @@
 // tables, svg, shapes, code), each with a slot role, `body`, an unknown role, a
 // role named after an Object.prototype member, a role plus its own frame, or no
 // role; ids minted, the author's own, a layout element's id, or a stack id
-// (`<slot>-2`), so every path an id can clash on is reached. Every element that
-// carries content carries a unique marker (`T12x` in its text, `M12x` as its
-// name) for the rig to find it by.
+// (`<slot>-2`), so every path an id can clash on is reached. A text's `html`
+// or `md` may be null, a number, an object, a list or a boolean, and a text may
+// carry a `text` key, which is not one of its keys. Every element that carries
+// content carries a unique marker (`T12x` in its text, `M12x` as its name, a
+// number written as `html` is its own marker, `N12`) for the rig to find it by.
 
 import { builtinLayouts, type Slide } from '../../slides/src/model.ts'
 import { layoutRoles } from '../../slides/src/compact.ts'
@@ -21,12 +23,14 @@ export type O = Record<string, any>
 export const PROTO_ROLES = ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']
 const UNKNOWN = ['kicker', 'subtitle', 'foo', 'stat4', 'step5', 'Title', 'BODY', 'label', 'caption2', 'figure2', 'notes', 'image', 'chart', 'figure', 'stat1', 'step1', 'left', 'right']
 const SIZES = [undefined, { width: 1600, height: 900 }, { width: 1024, height: 768 }, { width: 1920, height: 1080 }, { width: 1200, height: 900 }]
-const TYPES = ['text', 'text', 'text', 'text', 'text', 'md', 'empty', 'image', 'image', 'chart', 'chart', 'table', 'svg', 'shape', 'code']
+const TYPES = ['text', 'text', 'text', 'text', 'text', 'md', 'empty', 'odd', 'odd', 'image', 'image', 'chart', 'chart', 'table', 'svg', 'shape', 'code']
+/** Values a text's `html` or `md` should not be, but an author may write. */
+const ODD = [null, {}, [], true, false, { b: 'T0x' }]
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 
 /** The markers an output element carries. */
 export const markerOf = (e: O): string[] => {
-  if (e.type === 'text') return [...String(e.html ?? '').matchAll(/T\d+x/g)].map((x) => x[0])
+  if (e.type === 'text') return /^\d+$/.test(String(e.html)) ? [`N${e.html}`] : [...String(e.html ?? '').matchAll(/T\d+x/g)].map((x) => x[0])
   return typeof e.name === 'string' && /^M\d+x$/.test(e.name) ? [e.name] : []
 }
 
@@ -56,6 +60,18 @@ export function roleCases(seed: number): () => RoleCase {
       case 'text': return { type: 'text', html: rnd() < 0.15 ? `<b>T${m}x</b> more` : `T${m}x`, _m: `T${m}x` }
       case 'empty': return { type: 'text', html: pick(['', '<br>', '  ', '​']), _m: null }
       case 'md': return { md: `**T${m}x** md`, _m: `T${m}x` }
+      case 'odd': {
+        // a text whose html, md or text key is the wrong type; written with or without `type`
+        const typed = rnd() < 0.5 ? { type: 'text' } : {}
+        const r = rnd()
+        if (r < 0.25) return { ...typed, html: m, _m: `N${m}` }
+        if (r < 0.5) return { ...typed, html: pick(ODD), _m: null }
+        if (r < 0.6) return { ...typed, md: pick(ODD), _m: null }
+        if (r < 0.7) return { ...typed, html: pick(ODD), md: `T${m}x`, _m: `T${m}x` }
+        if (r < 0.8) return { ...typed, html: `T${m}x`, md: pick([...ODD, m]), _m: `T${m}x` }
+        if (r < 0.9) return { ...typed, html: `T${m}x`, text: pick([...ODD, m, 'words']), _m: `T${m}x` }
+        return { type: 'text', text: `T${m}x`, _m: null }
+      }
       case 'image': return { type: 'image', src: PNG, name: `M${m}x`, _m: `M${m}x` }
       case 'chart': return { type: 'chart', name: `M${m}x`, _m: `M${m}x`, option: { xAxis: { type: 'category', data: ['a', 'b'] }, yAxis: { type: 'value' }, series: [{ type: 'bar', data: [m, 2] }] } }
       case 'table': return { type: 'table', name: `M${m}x`, _m: `M${m}x`, rows: [{ cells: [{ html: 'h' }, { html: 'k' }] }, { cells: [{ html: '1' }, { html: '2' }] }] }

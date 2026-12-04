@@ -416,6 +416,52 @@ console.log('\nrole names and ids are the author\'s: a prototype name is a role 
 
 }
 
+console.log('\na text\'s html that is not text: a number is its digits, null is empty, anything else is left out, each with one note (FU-72)\n')
+{
+  // a role-placed text whose html was null, a number, an object or true threw
+  // (textHasContent read it as a string), and loadDoc answered with a stack trace
+  const run = (doc: Obj) => { try { return expandDocWithStats(doc) } catch (err) { return String(err) } }
+  const show = (s: Slide) => els(s).map((e) => `${e.id}=${JSON.stringify(e.html)}`).join(' ')
+  const want: [unknown, string, RegExp][] = [
+    [null, '', /^`html` is null: an empty text$/],
+    [3, '3', /^`html` is the number 3; it is written as the text "3"$/],
+    [{}, '', /^`html` must be text, not an object; it is left out \(an empty text\)$/],
+    [true, '', /^`html` must be text, not true; it is left out \(an empty text\)$/],
+  ]
+  for (const [v, html, reason] of want) {
+    const tc = run({ compact: true, slides: [{ layout: 'title-content', elements: [{ role: 'title', html: v }, { role: 'body', html: 'Body' }] }] })
+    ok(typeof tc !== 'string' && text(tc.doc.slides[0], 'ltc-title')?.html === html && text(tc.doc.slides[0], 'ltc-title')?.placeholder === 'Click to add title' && text(tc.doc.slides[0], 'ltc-body')?.html === 'Body'
+      && tc.stats.notes.length === 1 && tc.stats.notes[0].path === '/slides/0/elements/0/html' && reason.test(tc.stats.notes[0].reason),
+    `title-content, \`html: ${JSON.stringify(v)}\` on the title: expands, the title is ${JSON.stringify(html)} with its prompt, the body is intact, one note at the html (${typeof tc === 'string' ? tc : `${show(tc.doc.slides[0])} | ${tc.stats.notes.map((n) => `${n.path}: ${n.reason}`).join(' | ')}`})`)
+    const st = run({ compact: true, slides: [{ layout: 'stats', elements: [{ role: 'stat1', html: v }, { role: 'stat2', html: '12' }, { role: 'label2', html: 'Users' }] }] })
+    ok(typeof st !== 'string' && text(st.doc.slides[0], 'lst-stat2')?.html === '12' && text(st.doc.slides[0], 'lst-label2')?.html === 'Users' && (html ? text(st.doc.slides[0], 'lst-stat1')?.html === html : !text(st.doc.slides[0], 'lst-stat1'))
+      && st.stats.notes.filter((n) => n.path === '/slides/0/elements/0/html').length === 1,
+    `stats, \`html: ${JSON.stringify(v)}\` on stat1: expands, the second stat is intact, one note (${typeof st === 'string' ? st : show(st.doc.slides[0])})`)
+    const free = run({ compact: true, slides: [{ elements: [{ type: 'text', x: 0, y: 0, w: 300, h: 60, html: v }, { type: 'text', x: 0, y: 100, w: 300, h: 60, html: 'Kept' }] }] })
+    ok(typeof free !== 'string' && els(free.doc.slides[0]).map((e) => e.html).join('|') === `${html}|Kept` && free.stats.notes.length === 1 && free.stats.notes[0].path === '/slides/0/elements/0/html',
+      `a free text with \`html: ${JSON.stringify(v)}\` is ${JSON.stringify(html)}, with one note (${typeof free === 'string' ? free : show(free.doc.slides[0])})`)
+  }
+  for (const v of [null, 3, {}, true, [], false]) {
+    const md = run({ compact: true, slides: [{ layout: 'title-content', elements: [{ role: 'title', md: v }, { role: 'body', html: 'Body' }] }] })
+    ok(typeof md !== 'string' && text(md.doc.slides[0], 'ltc-title')?.html === (v === 3 ? '3' : '') && text(md.doc.slides[0], 'ltc-body')?.html === 'Body' && md.stats.notes.length === 1 && md.stats.notes[0].path === '/slides/0/elements/0/md',
+      `\`md: ${JSON.stringify(v)}\` on the title: one note at the md, the body intact (${typeof md === 'string' ? md : md.stats.notes.map((n) => n.reason).join(' | ')})`)
+    const tx = run({ compact: true, slides: [{ layout: 'title-content', elements: [{ role: 'title', html: 'T', text: v }, { role: 'body', html: 'Body' }] }] })
+    ok(typeof tx !== 'string' && text(tx.doc.slides[0], 'ltc-title')?.html === 'T' && !('text' in text(tx.doc.slides[0], 'ltc-title')!) && tx.stats.notes.length === 1 && tx.stats.notes[0].path === '/slides/0/elements/0/text',
+      `\`text: ${JSON.stringify(v)}\` beside the html is left out, with one note (it was dropped with none) (${typeof tx === 'string' ? tx : tx.stats.notes.map((n) => n.reason).join(' | ')})`)
+  }
+  // beside a string in the other key, the wrong-typed one gives way to it
+  const mix = run({ compact: true, slides: [{ layout: 'title-content', elements: [{ role: 'title', html: null, md: '**M**' }, { role: 'body', html: 'B', md: {} }] }] })
+  ok(typeof mix !== 'string' && text(mix.doc.slides[0], 'ltc-title')?.html === '<b>M</b>' && text(mix.doc.slides[0], 'ltc-body')?.html === 'B'
+    && mix.stats.notes.map((n) => `${n.path}: ${n.reason}`).join(' | ') === '/slides/0/elements/0/html: `html` is null, not text; the `md` beside it is used | /slides/0/elements/1/md: `md` is an object, not text; the `html` beside it is used',
+  `\`html: null\` beside an md string, and \`md: {}\` beside an html string: the string is used, one note each (${typeof mix === 'string' ? mix : mix.stats.notes.map((n) => n.reason).join(' | ')})`)
+  // a component copy's override: a number is its digits, null empties the member, an object leaves the component's text
+  const main = [{ id: 'cf', type: 'text', x: 0, y: 0, w: 300, h: 60, html: 'Card', component: { id: 'card', key: 'title', main: true } }]
+  const over = run({ compact: true, slides: [{ id: 'm', elements: main }, { id: 'u', elements: [3, null, {}].map((v, i) => ({ use: 'card', id: `k${i}`, x: 0, y: i * 100, over: { title: { html: v } } })) }] })
+  ok(typeof over !== 'string' && els(over.doc.slides[1]).map((e) => `${e.id}=${e.html}`).join() === 'k0-title=3,k1-title=,k2-title=Card'
+    && over.stats.notes.map((n) => n.path).join() === '/slides/1/elements/0/over/title/html,/slides/1/elements/1/over/title/html,/slides/1/elements/2/over/title/html' && /the component's own text stays/.test(over.stats.notes[2].reason),
+  `\`over: { title: { html } }\` with 3, null and {}: "3", empty, and the component's own text, one note each (${typeof over === 'string' ? over : show(over.doc.slides[1])})`)
+}
+
 console.log('\nlayouts decks are made of: stats, big number, timeline, chart + figures (AI-09)\n')
 {
   type X = Obj & { themeRefs?: Record<string, string> }

@@ -133,7 +133,8 @@ console.log('\nrandom slides on every built-in layout, expanded and through the 
     // nothing lost, duplicated or invented
     const want = ordered.filter((e) => e._m).map((e) => e._m).sort().join()
     if (want !== out.flatMap(markerOf).sort().join()) fail('content in != content out', ctx)
-    if (out.some((e) => e.type === 'text' && textHasContent(e as unknown as SlideElement) && !markerOf(e).length)) fail('a text no author wrote has content', ctx)
+    if (out.some((e) => e.type === 'text' && typeof e.html !== 'string')) fail('a text whose html is not text', ctx)
+    else if (out.some((e) => e.type === 'text' && textHasContent(e as unknown as SlideElement) && !markerOf(e).length)) fail('a text no author wrote has content', ctx)
     // one id, one element: always, whatever ids the author wrote
     if (!unique(out)) fail('two elements share an id', ctx)
     // every fourth case through the whole loader as well (gate, then validate)
@@ -165,7 +166,9 @@ console.log('\nrandom slides on every built-in layout, expanded and through the 
     })
     if (collide) continue // below, an element is found in its slot by id: an author id equal to a slot's would read as placed there
     // each element where the placement rules put it (named, then body, then unknown)
-    const expanded = (e: Obj) => ({ ...e, type: e.type ?? 'text', html: e.html ?? (e.md ? `<p>${e.md}</p>` : undefined) }) as unknown as SlideElement
+    // a text's html as the expander takes it: a string html, else a string md, else a number html as its digits, else empty (FU-72)
+    const htmlOf = (e: Obj) => typeof e.html === 'string' ? e.html : typeof e.md === 'string' ? `<p>${e.md}</p>` : typeof e.html === 'number' ? String(e.html) : ''
+    const expanded = (e: Obj) => ({ ...e, type: e.type ?? 'text', ...((e.type ?? 'text') === 'text' ? { html: htmlOf(e) } : {}) }) as unknown as SlideElement
     const slotOf = (id: string) => L.elements.find((x) => x.id === id)!
     const fitsSlot = (sid: string, e: Obj) => slotTakes(slotOf(sid), expanded(e))
     const placeable = ordered.filter((e) => typeof e.role === 'string' && e.role && !('x' in e) && (e._m || (e.type && e.type !== 'text')))
@@ -216,6 +219,22 @@ console.log('\nrandom slides on every built-in layout, expanded and through the 
     `${N} seeded random slides (${protoCases} prototype-named roles, ${collideCases} with ids that clash, ${renamed} renames, ${displaced} set aside; ${loaded} also through the whole loader): nothing lost or invented, one id per element and no duplicate-id from validate(), every rename and placement truthfully reported${[...fails].map(([k, v]) => `\n        FAIL ${v.n}× ${k}: ${v.ex}`).join('')}`)
 }
 
+
+console.log('\na text whose html is not text loads with a note, through the real loader (FU-72)\n')
+{
+  // it threw inside the expansion, and loadDoc answered with a stack trace instead of a report
+  for (const v of [null, 3, {}, true]) {
+    const deck = { compact: true, slides: [{ layout: 'title-content', elements: [{ role: 'title', html: v }, { role: 'body', html: 'Body' }] }, { layout: 'stats', elements: [{ role: 'stat1', html: v }, { role: 'stat2', html: '12' }] }] }
+    let r: ReturnType<typeof parseDocInputReport> = null, err = ''
+    try { r = parseDocInputReport(JSON.stringify(deck), false) } catch (e) { err = String(e) }
+    const els = (i: number) => (r?.doc.slides[i].elements ?? []) as unknown as Record<string, unknown>[]
+    const html = (i: number, id: string) => els(i).find((e) => e.id === id)?.html
+    const at = (p: string) => (r?.report.dropped ?? []).filter((d) => d.path === p).length
+    ok(!!r && r.report.ok && html(0, 'ltc-title') === (v === 3 ? '3' : '') && html(0, 'ltc-body') === 'Body' && html(1, 'lst-stat2') === '12'
+      && at('/slides/0/elements/0/html') === 1 && at('/slides/1/elements/0/html') === 1 && !r.report.findings.findings.some((f) => f.severity === 'error'),
+    `\`html: ${JSON.stringify(v)}\` on a title and on a stat: loads ok, one note each, the other elements intact (${err || r?.report.dropped.map((d) => `${d.path}: ${d.reason}`).join(' | ')})`)
+  }
+}
 
 console.log('\nnames that do not resolve, through the real loader\n')
 {
