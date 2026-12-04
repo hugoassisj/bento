@@ -22,7 +22,7 @@
 import { pointAt } from './listindent.ts'
 
 /** Private use, and not the maths renderer's own placeholder (U+E000). */
-const MARK = ''
+const MARK = '\uE001'
 /** Candidates rendered before giving up (each one is a render of the box). */
 const TRIES = 32
 
