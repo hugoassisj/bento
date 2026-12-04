@@ -100,9 +100,10 @@ console.log('\n3. Cut off anywhere is "cut off"\n')
   ok(!bad.length, `every one of ${small.length - 1} prefixes of a dense document is refused as cut off${bad.length ? ' — ' + bad.slice(0, 6).join(' ') : ''}`)
   // The starter deck, a real document (markup with escapes, deep nesting,
   // numbers), cut at a seeded sample: just before and just after the first
-  // place of every distinct character in each of the scanner's three contexts (between tokens, inside a string, right after a
-  // backslash), so a cut inside a number, a literal, a key, a value and an
-  // escape are all among them, and CUTS more places drawn from SEED. Each
+  // place of every distinct character in each of the scanner's three
+  // contexts (between tokens, inside a string, right after a backslash), so
+  // a cut inside a number, a literal, a key, a value and an escape are all
+  // among them, and CUTS more places drawn from SEED. Each
   // cut costs a parse of the prefix (a cut near the end costs the most), so
   // the quick check draws 200 (the loop then costs about a fifth of the 3000
   // even places it had); the sweep draws 3000 (scripts/lib/test-tiers.mjs
