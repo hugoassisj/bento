@@ -854,53 +854,54 @@ console.log('\na deck that keeps moving before the patch: no write to what moves
 {
   // two shapes and the connector between them, selected and wrapped with
   // Shift+A, exactly as real input leaves the slide: a hug frame that grows
-  // 32 px on every derive pass (the cycle itself is FU-60). Three starter
-  // slides beside it keep each patch cheap.
-  const st = opened()
+  // 32 px on every derive pass (the cycle itself is FU-60). One plain slide
+  // beside it, on the starter's theme, keeps each patch cheap.
+  const st = starterDoc()
   const cyc = { id: 'cx', background: '#FFFFFF', transition: 'fade', notes: '', elements: [
     { id: 'cf', type: 'shape', shape: 'rect', x: 184, y: 284, w: 824, h: 152, rotation: 0, opacity: 1, fill: 'transparent', stroke: 'transparent', strokeWidth: 0, radius: 0, layout: { dir: 'row', gap: 16, pad: [16, 16, 16, 16], hug: true } },
     { id: 'ra', type: 'shape', shape: 'rect', x: 200, y: 300, w: 160, h: 120, rotation: 0, opacity: 1, fill: '#888888', stroke: 'transparent', strokeWidth: 0, radius: 12, parentId: 'cf' },
     { id: 'rb', type: 'shape', shape: 'rect', x: 832, y: 300, w: 160, h: 120, rotation: 0, opacity: 1, fill: '#888888', stroke: 'transparent', strokeWidth: 0, radius: 12, parentId: 'cf' },
     { id: 'cl', type: 'shape', shape: 'line', x: 360, y: 358, w: 472, h: 4, rotation: 0, opacity: 1, fill: '#000000', stroke: 'transparent', strokeWidth: 0, radius: 0, from: { el: 'ra' }, to: { el: 'rb' }, parentId: 'cf' },
   ] }
-  const m: BentoDoc = { ...st, slides: [st.slides[0], st.slides[1], st.slides[2], cyc as any] }
-  const at = (x: BentoDoc, id: string) => x.slides[3].elements.find((e) => e.id === id) as Obj
+  const plain = { id: 'p1', background: '#FFFFFF', transition: 'fade', notes: '', elements: [{ id: 'pt', type: 'text', x: 96, y: 96, w: 600, h: 80, rotation: 0, opacity: 1, html: 'Title', fontSize: 40, color: '#111111' }] }
+  const m: BentoDoc = { ...st, slides: [plain as any, cyc as any] }
+  const at = (x: BentoDoc, id: string) => x.slides[1].elements.find((e) => e.id === id) as Obj
   const moving = (x: BentoDoc) => settleDeck(x).moving
   ok(moving(m).join() === 'cx/cl,cx/cf,cx/rb', `the wrapped slide keeps moving before any patch (${moving(m).join(', ')})`)
   const same = JSON.stringify(m)
   // the review's two repros: refused, naming the element, the cause and the way out
-  const fw = rep(sweep(m, [{ op: 'set', id: '4/cf', w: 900 }]))
-  ok(!fw.ok && !fw.committed && why(fw, 0) === '4/cf keeps moving before this patch (connector 4/cl in frame cf moves it), so a write to it cannot be confirmed: take 4/cl out with "parentId": null first' && JSON.stringify(m) === same, `the frame's width is refused (${why(fw, 0)})`)
-  const cw = rep(sweep(m, [{ op: 'set', id: '4/cl', w: 50 }]))
-  ok(!cw.ok && why(cw, 0) === '4/cl keeps moving before this patch (a connector in frame cf), so a write to it cannot be confirmed: take it out with "parentId": null first', `the connector's width is refused (${why(cw, 0)})`)
+  const fw = rep(sweep(m, [{ op: 'set', id: '2/cf', w: 900 }]))
+  ok(!fw.ok && !fw.committed && why(fw, 0) === '2/cf keeps moving before this patch (connector 2/cl in frame cf moves it), so a write to it cannot be confirmed: take 2/cl out with "parentId": null first' && JSON.stringify(m) === same, `the frame's width is refused (${why(fw, 0)})`)
+  const cw = rep(sweep(m, [{ op: 'set', id: '2/cl', w: 50 }]))
+  ok(!cw.ok && why(cw, 0) === '2/cl keeps moving before this patch (a connector in frame cf), so a write to it cannot be confirmed: take it out with "parentId": null first', `the connector's width is refused (${why(cw, 0)})`)
   // any op that writes it or places something in its frame, unchanged or not
   const writes: [string, unknown][] = [
-    ['a fill on a frame child that moves', { op: 'set', id: '4/rb', fill: '#ff0000' }],
-    ['a value it already has', { op: 'set', id: '4/cl', fill: '#000000' }],
-    ['an insert into the moving frame', { op: 'insert', slide: 4, type: 'shape', shape: 'rect', w: 40, h: 40, fill: '#00ff00', parentId: '4/cf' }],
-    ['a reorder in the moving frame (of a child that does not move)', { op: 'set', id: '4/ra', at: 2 }],
+    ['a fill on a frame child that moves', { op: 'set', id: '2/rb', fill: '#ff0000' }],
+    ['a value it already has', { op: 'set', id: '2/cl', fill: '#000000' }],
+    ['an insert into the moving frame', { op: 'insert', slide: 2, type: 'shape', shape: 'rect', w: 40, h: 40, fill: '#00ff00', parentId: '2/cf' }],
+    ['a reorder in the moving frame (of a child that does not move)', { op: 'set', id: '2/ra', at: 2 }],
   ]
-  for (const [what, op] of writes) { const R = rep(sweep(m, [op])); ok(!R.ok && /keeps moving before this patch \(.*\), so a write to it cannot be confirmed: take (4\/cl|it) out with "parentId": null first/.test(why(R, 0)), `${what} is refused (${why(R, 0)})`) }
+  for (const [what, op] of writes) { const R = rep(sweep(m, [op])); ok(!R.ok && /keeps moving before this patch \(.*\), so a write to it cannot be confirmed: take (2\/cl|it) out with "parentId": null first/.test(why(R, 0)), `${what} is refused (${why(R, 0)})`) }
   // a slide added from it would move as well: the way out is the original's
-  const dup = rep(sweep(m, [{ op: 'add', after: 4, from: 4, id: 'dupcx' }]))
-  ok(!dup.ok && /dupcx\/cl \(a connector in frame cf\) keeps moving; so does 4\/cl before this patch: take 4\/cl out with "parentId": null first/.test(why(dup, 0)), `add … from it is refused with the original's way out (${why(dup, 0)})`)
+  const dup = rep(sweep(m, [{ op: 'add', after: 2, from: 2, id: 'dupcx' }]))
+  ok(!dup.ok && /dupcx\/cl \(a connector in frame cf\) keeps moving; so does 2\/cl before this patch: take 2\/cl out with "parentId": null first/.test(why(dup, 0)), `add … from it is refused with the original's way out (${why(dup, 0)})`)
   // ops that write nothing that moves are taken; with partial, beside a refused one
-  const fine = sweep(m, [{ op: 'notes', slide: 4, text: 'still mine' }, { op: 'set', id: '4/ra', fill: '#123456' }, { op: 'edits', id: '1/sd-title', text: 'Kept' }])
+  const fine = sweep(m, [{ op: 'notes', slide: 2, text: 'still mine' }, { op: 'set', id: '2/ra', fill: '#123456' }, { op: 'edits', id: '1/pt', text: 'Kept' }])
   const fn = fine.next ? settleDeck(fine.next).doc : m
-  ok(rep(fine).committed && fn.slides[3].notes === 'still mine' && at(fn, 'ra').fill === '#123456', `notes on its slide and a fill on the child that stays put are taken (${rep(fine).skipped.map((x) => x.reason).join(' | ') || 'committed'})`)
-  const mixed = rep(sweep(m, [{ op: 'set', id: '4/cl', w: 50 }, { op: 'notes', slide: 1, text: 'x' }], { partial: true }))
+  ok(rep(fine).committed && fn.slides[1].notes === 'still mine' && at(fn, 'ra').fill === '#123456', `notes on its slide and a fill on the child that stays put are taken (${rep(fine).skipped.map((x) => x.reason).join(' | ') || 'committed'})`)
+  const mixed = rep(sweep(m, [{ op: 'set', id: '2/cl', w: 50 }, { op: 'notes', slide: 1, text: 'x' }], { partial: true }))
   ok(mixed.ok && mixed.applied.map((x) => x.i).join() === '1' && mixed.skipped.map((x) => x.i).join() === '0', 'with partial, the write to what moves is skipped and the rest applies')
   // the next patch moves nothing that did not move before
   const was = settleDeck(fine.next!)
-  const nx = sweep(fine.next!, [{ op: 'notes', slide: 2, text: 'next' }])
+  const nx = sweep(fine.next!, [{ op: 'notes', slide: 1, text: 'next' }])
   ok(rep(nx).committed && moving(nx.next!).every((x) => was.moving.includes(x)) && was.moving.every((x) => moving(nx.next!).includes(x)), `the next patch moves only what already moved (${moving(nx.next!).join(', ')})`)
   // the way out is taken, and the deck then settles and reads back as written
-  const out = sweep(m, [{ op: 'set', id: '4/cl', parentId: null }, { op: 'set', id: '4/cf', layout: { hug: false }, w: 900 }])
+  const out = sweep(m, [{ op: 'set', id: '2/cl', parentId: null }, { op: 'set', id: '2/cf', layout: { hug: false }, w: 900 }])
   const od = out.next ? settleDeck(out.next) : { doc: m, moving: ['?'] }
   ok(rep(out).committed && od.moving.length === 0 && !at(od.doc, 'cl').parentId && at(od.doc, 'cf').w === 900, `"parentId": null on the connector is taken, the deck settles, and the frame then keeps the width written (${od.moving.join(', ') || 'settled'})`)
-  const del = sweep(m, [{ op: 'delete', id: '4/cl' }])
+  const del = sweep(m, [{ op: 'delete', id: '2/cl' }])
   ok(rep(del).committed && moving(del.next!).length === 0, 'deleting the connector is taken and the deck settles')
-  const mv = sweep(m, [{ op: 'move', slide: 4, to: 1 }, { op: 'delete', id: '4/rb' }])
+  const mv = sweep(m, [{ op: 'move', slide: 2, to: 1 }, { op: 'delete', id: '2/rb' }])
   ok(rep(mv).committed && mv.next!.slides[0].id === 'cx' && !mv.next!.slides[0].elements.some((e) => e.id === 'rb'), 'moving its slide and deleting a moving element are taken: what they do is exact')
 }
 
