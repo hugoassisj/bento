@@ -992,7 +992,15 @@ export function expandDocWithStats(input: unknown): { doc: BentoDoc; stats: Expa
         els.splice(at, 1)
         continue
       }
-      const copies = useCopies(comp, u.raw, u.slide.id as string, u.i, path, bdoc, stats)
+      // a copy is one group: a group id another copy (or the author) already
+      // uses on this slide would join the two, and selecting one would take
+      // the other along, so this copy is grouped under a fresh one
+      const groups = new Set(els.map((e) => e.groupId).filter((g) => typeof g === 'string'))
+      const asked = typeof u.raw.id === 'string' && u.raw.id ? u.raw.id : `${u.slide.id}-use-${u.i}`
+      let gid = asked
+      for (let n = 2; groups.has(gid); n++) gid = `${u.slide.id}-use-${u.i}${n > 2 ? `-${n - 1}` : ''}`
+      if (gid !== asked) stats.notes.push({ path: `${path}/id`, reason: `\`${asked}\` already groups other elements on this slide, so this copy is grouped as \`${gid}\` and its members are named from it` })
+      const copies = useCopies(comp, { ...u.raw, id: gid }, u.slide.id as string, u.i, path, bdoc, stats)
       for (const c of copies) track.from.set(c, path)
       els.splice(at, 1, ...copies)
     }

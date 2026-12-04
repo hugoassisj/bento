@@ -379,15 +379,22 @@ console.log('\nrole names and ids are the author\'s: a prototype name is a role 
     { id: 'k', type: 'text', parentId: 'fr', x: 10, y: 10, w: 200, h: 40, html: 'K' }] }] })
   const bs = els(both.doc.slides[0])
   ok(unique(bs) && bs.find((e) => e.id === 'k')?.parentId === 'fr' && bs[1].id === 'c-shape-1', `two frames named \`fr\`: which one a child meant cannot be told, so it stays in the first (${show(bs)})`)
-  // two copies of one component under one id: the second copy's members are
-  // renamed, and its title stays in its own frame, not the first copy's
+  // two copies of one component under one id: the second is its own group
+  // (one group would select and move as one), its members named from it
   const main = [
     { id: 'cf', type: 'shape', shape: 'rect', x: 0, y: 0, w: 300, h: 200, groupId: 'gm', layout: { dir: 'col', gap: 8, pad: [8, 8, 8, 8] }, component: { id: 'card', key: 'frame', main: true } },
     { id: 'ct', type: 'text', parentId: 'cf', x: 8, y: 8, w: 284, h: 40, html: 'Card', groupId: 'gm', component: { id: 'card', key: 'title', main: true } }]
-  const uses = expandDocWithStats({ compact: true, slides: [{ id: 'm', elements: main }, { id: 'u', elements: [{ use: 'card', id: 'k', x: 0, y: 0 }, { use: 'card', id: 'k', x: 400, y: 0 }] }] })
+  const uses = expandDocWithStats({ compact: true, slides: [{ id: 'm', elements: main }, { id: 'u', elements: [{ use: 'card', id: 'k', x: 0, y: 0 }, { use: 'card', id: 'k', x: 400, y: 0 }, { type: 'shape', shape: 'rect', x: 0, y: 500, w: 50, h: 50, groupId: 'g' }, { use: 'card', id: 'g', x: 0, y: 300 }] }] })
   const us2 = els(uses.doc.slides[1])
-  ok(unique(us2) && us2.length === 4 && us2[1].parentId === 'k-frame' && us2[3].parentId === us2[2].id && us2[2].id !== 'k-frame' && uses.stats.notes.filter((n) => n.path === '/slides/1/elements/1/id').length === 2,
-    `two \`use\`s with one id: the second copy is renamed and its title stays in its own frame (${us2.map((e) => `${e.id}${e.parentId ? ' in ' + e.parentId : ''}`).join(', ')})`)
+  const groupOf = (id: string) => us2.filter((e) => e.groupId === us2.find((x) => x.id === id)?.groupId).map((e) => e.id).join()
+  ok(unique(us2) && us2.map((e) => e.id).join() === 'k-frame,k-title,u-use-1-frame,u-use-1-title,u-shape-2,u-use-3-frame,u-use-3-title' && groupOf('k-frame') === 'k-frame,k-title' && groupOf('u-use-1-frame') === 'u-use-1-frame,u-use-1-title'
+    && groupOf('u-shape-2') === 'u-shape-2' && us2[3].parentId === 'u-use-1-frame' && uses.stats.notes.filter((n) => n.path.endsWith('/id')).map((n) => n.reason).join(' | ') === '`k` already groups other elements on this slide, so this copy is grouped as `u-use-1` and its members are named from it | `g` already groups other elements on this slide, so this copy is grouped as `u-use-3` and its members are named from it',
+  `two \`use\`s with one id, and a \`use\` named like an author's group: each copy is its own group, reported (${us2.map((e) => `${e.id}/${e.groupId ?? '-'}`).join(', ')})`)
+  // a copy member renamed beside an author frame of that id: the copy's title follows its own frame
+  const besideFrame = expandDocWithStats({ compact: true, slides: [{ id: 'm', elements: main }, { id: 'v', elements: [{ id: 'k-frame', type: 'shape', shape: 'rect', x: 600, y: 0, w: 200, h: 200, layout: { dir: 'col', gap: 8, pad: [8, 8, 8, 8] } }, { use: 'card', id: 'k', x: 0, y: 0 }] }] })
+  const bf = els(besideFrame.doc.slides[1])
+  ok(unique(bf) && bf[0].id === 'k-frame' && bf[1].id === 'v-shape-1' && bf[2].id === 'k-title' && bf[2].parentId === 'v-shape-1',
+    `a copy's frame renamed beside an author frame of that id: the copy's title stays in the copy's frame (${bf.map((e) => `${e.id}${e.parentId ? ' in ' + e.parentId : ''}`).join(', ')})`)
   // a renamed text that asked to be fitted is fitted under its new id; a stack follows its renamed member
   const fitted = expandDocWithStats({ compact: true, slides: [{ layout: 'title-content', elements: [{ role: 'title', html: 'T' }, { id: 'ltc-title', type: 'text', x: 0, y: 600, w: 400, html: 'MINE' }] }] })
   const fo = els(fitted.doc.slides[0]), fm = fo.find((e) => e.html === 'MINE')!
