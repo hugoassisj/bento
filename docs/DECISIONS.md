@@ -18347,7 +18347,7 @@ section P of `scripts/test-draw-editor-browser.mjs`.
   `scripts/test-slides-bullet-indent-browser.mjs` asserts the new top-level
   Shift+Tab.
 
-## 2026-11-23 — slides: opening a text box puts the caret where you clicked; select-all only where it is the gesture
+## 2026-12-03 — slides: opening a text box puts the caret where you clicked; select-all only where it is the gesture
 
 Opening a text box used to select everything in it, from every entry, so one
 typed character after a double-click replaced the whole box. Every
