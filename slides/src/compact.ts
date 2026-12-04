@@ -800,6 +800,38 @@ function bindNames(given: Obj, out: Obj, plain: Obj, bound: Bound, doc: BentoDoc
   return held
 }
 
+/** What a value is, for a note: `null`, `true`, `a list`, `an object`. */
+const kindOf = (v: unknown): string => v === null || typeof v === 'boolean' ? String(v) : Array.isArray(v) ? 'a list' : typeof v === 'object' ? 'an object' : `a ${typeof v}`
+
+/**
+ * A text element's `html` and `md` as an author may write them. A string is
+ * kept; a number is its string form; `null` is an empty text (so a layout
+ * slot keeps its prompt, and a component copy's member is emptied); anything
+ * else (an object, a list, true or false) is left out, which `left` says the
+ * result of. Beside a string in the other of the two, a non-string gives way to
+ * it. `text` is not a key of a text element: it is left out too. Each is
+ * reported at its path. Returns `el` when there is nothing to say.
+ */
+function textKeys(el: Obj, base: string, stats: ExpandStats, left = 'an empty text'): Obj {
+  let out = el
+  const mine = () => (out === el ? (out = { ...el }) : out)
+  const note = (k: string, reason: string) => stats.notes.push({ path: `${base}/${k}`, reason })
+  let empty = false
+  for (const [k, other] of [['html', 'md'], ['md', 'html']]) {
+    const v = el[k]
+    if (!Object.hasOwn(el, k) || typeof v === 'string') continue
+    // the other key holds the text: this one gives way to it
+    if (typeof out[other] === 'string') { delete mine()[k]; note(k, `\`${k}\` is ${kindOf(v)}, not text; the \`${other}\` beside it is used`); continue }
+    if (typeof v === 'number') { mine()[k] = String(v); note(k, `\`${k}\` is the number ${v}; it is written as the text "${v}"`); continue }
+    delete mine()[k]
+    if (v === null) { empty = true; note(k, `\`${k}\` is null: an empty text`); continue }
+    note(k, `\`${k}\` must be text, not ${kindOf(v)}; it is left out (${left})`)
+  }
+  if (empty && typeof out.html !== 'string') out.html = ''
+  if (Object.hasOwn(el, 'text')) { delete mine().text; note('text', '`text` is not a key of a text element; write its content as `html` (or `md`); it is left out') }
+  return out
+}
+
 /** Keys a `use` override cannot set: they are the copy's identity. */
 const USE_OWN = new Set(['id', 'type', 'groupId', 'component', 'parentId'])
 
@@ -834,8 +866,9 @@ function useCopies(comp: ComponentInfo, raw: Obj, slideId: string, i: number, pa
     }
     const el = copies[j]
     const given: Obj = {}
-    for (const [p, v] of Object.entries(props)) {
-      if (p === 'md' && el.type === 'text' && typeof v === 'string') { if (typeof props.html !== 'string') given.html = markdownToHtml(v) }
+    const said = el.type === 'text' ? textKeys(props, `${path}/over/${k}`, stats, 'the component\'s own text stays') : props
+    for (const [p, v] of Object.entries(said)) {
+      if (p === 'md' && el.type === 'text' && typeof v === 'string') { if (typeof said.html !== 'string') given.html = markdownToHtml(v) }
       else if (USE_OWN.has(p)) stats.notes.push({ path: `${path}/over/${k}/${p}`, reason: `\`${p}\` belongs to the copy itself and cannot be overridden` })
       else if (p !== '__proto__') given[p] = v // a key JSON can carry, and an assignment would hang on the copy as its prototype
     }
@@ -937,10 +970,11 @@ export function expandDocWithStats(input: unknown): { doc: BentoDoc; stats: Expa
         return marker as unknown as SlideElement
       }
       // a role'd or text-bearing element with no `type` is a text box
-      const el: Obj = (!el0.type && (typeof el0.role === 'string' || typeof el0.md === 'string' || typeof el0.html === 'string')) ? { type: 'text', ...el0 } : el0
+      const typed: Obj = (!el0.type && (typeof el0.role === 'string' || Object.hasOwn(el0, 'md') || Object.hasOwn(el0, 'html'))) ? { type: 'text', ...el0 } : el0
+      const el = typed.type === 'text' ? textKeys(typed, `/slides/${si}/elements/${i}`, stats) : typed
       const defaults = elementDefaults(el, slide, doc) ?? {}
       const out: Obj = { ...defaults, ...el }
-      stats.expanded += Object.keys(defaults).filter((k) => !(k in el)).length + (el === el0 ? 0 : 1)
+      stats.expanded += Object.keys(defaults).filter((k) => !(k in el)).length + (typed === el0 ? 0 : 1)
       bindNames(el, out, defaults, elementBound(el, slide, doc), bdoc, `/slides/${si}/elements/${i}`, stats)
       track.from.set(out, `/slides/${si}/elements/${i}`)
       if (typeof out.id !== 'string' || !out.id) { out.id = mintId(slide, el, i); stats.minted++ }
