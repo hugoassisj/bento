@@ -1361,26 +1361,32 @@ console.log('\n--asset names every user, refuses what the app would drop, and re
         at('mark', { type: 'svg', asset: 'logo' })] }],
       layouts: [{ id: 'L', name: 'L', background: '#FFFFFF', transition: 'fade', notes: '', elements: [at('lmark', { type: 'svg', asset: 'logo' }), at('limg', { type: 'image', src: 'asset:k', fit: 'cover', radius: 0 })] }],
       fonts: [{ family: 'F', asset: 'k' }], assets: { k: 'data:image/png;base64,AAAA', logo: '<svg xmlns="http://www.w3.org/2000/svg"/>' } }
-    writeFileSync(join(dir, 'deck.bento.html'), `<html><script type="application/bento+json" id="bento-doc">\n${JSON.stringify(doc)}\n</script></html>`)
+    // each run on a deck of its own, all at once
+    const decks = ['k', 'logo', 'proto', 'fresh', 'first', 'mid', 'wrongA', 'wrongB', 'huge']
+    for (const n of decks) writeFileSync(join(dir, `${n}.bento.html`), `<html><script type="application/bento+json" id="bento-doc">\n${JSON.stringify(doc)}\n</script></html>`)
     writeFileSync(join(dir, 'p.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47])); writeFileSync(join(dir, 'l.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>')
-    const sp = (args: string[]) => spawnSync(process.execPath, [join(root, DIR, 'scripts/splice.mjs'), ...args], { cwd: dir, encoding: 'utf8' })
+    // a file whose stored form passes the app's limit: refused before it is read (a sparse file)
+    const big = join(dir, 'big.mp4'); writeFileSync(big, ''); truncateSync(big, 400 * 1024 * 1024)
+    const sp = (args: string[]) => new Promise<{ status: number | null; stdout: string; stderr: string }>((done) => {
+      const c = spawn(process.execPath, [join(root, DIR, 'scripts/splice.mjs'), ...args], { cwd: dir })
+      let stdout = '', stderr = ''; c.stdout.on('data', (d) => { stdout += d }); c.stderr.on('data', (d) => { stderr += d })
+      c.on('close', (status) => done({ status, stdout, stderr }))
+    })
     const js = (t: string) => { try { return JSON.parse(t) } catch { return null } }
     const appKeys = [...referencedAssetKeys(doc as unknown as Parameters<typeof referencedAssetKeys>[0])].sort()
-    const k = js(sp(['deck.bento.html', '--asset', 'k', 'p.png']).stdout), logo = js(sp(['deck.bento.html', '--asset', 'logo', 'l.svg']).stdout)
+    const [kRun, logoRun, proto, freshRun, firstRun, midRun, wrongA, wrongB, huge] = await Promise.all([
+      sp(['k.bento.html', '--asset', 'k', 'p.png']), sp(['logo.bento.html', '--asset', 'logo', 'l.svg']), sp(['proto.bento.html', '--asset', '__proto__', 'l.svg']),
+      sp(['fresh.bento.html', '--asset', 'toString', 'l.svg']), sp(['first.bento.html', '--data-uri', '--asset', 'pic', 'l.svg']), sp(['--asset', 'mid.bento.html', 'pic2', '--data-uri', 'l.svg']),
+      sp(['wrongA.bento.html', '--asset', 'k', 'l.svg']), sp(['wrongB.bento.html', '--asset', 'logo', 'p.png']), sp(['huge.bento.html', '--asset', 'clip', 'big.mp4'])])
+    const k = js(kRun.stdout), logo = js(logoRun.stdout), fresh = js(freshRun.stdout), first = js(firstRun.stdout), mid = js(midRun.stdout), herr = js(huge.stderr)
     ok(JSON.stringify(appKeys) === '["k","logo","other"]' && JSON.stringify(k?.usedBy) === '["s/img (image)","s/vid (media poster)","s/code (code grammarAssetId)","s/code (code themeAssetId)","s/emb (embed doc)","layout L/limg (image)","fonts/F"]',
       `usedBy names every form the app's save counts, layouts included (${JSON.stringify(k?.usedBy)})`)
     ok(JSON.stringify(logo?.usedBy) === '["s/mark (svg)","layout L/lmark (svg)"]' && logo.replaced === true, `a logo used in a layout is found there (${JSON.stringify(logo?.usedBy)})`)
-    const proto = sp(['deck.bento.html', '--asset', '__proto__', 'l.svg']), fresh = js(sp(['deck.bento.html', '--asset', 'toString', 'l.svg']).stdout)
     ok(proto.status === 1 && /"__proto__" is not usable as an asset key: the app drops it/.test(js(proto.stderr)?.error ?? '') && sanitizeAssets(JSON.parse('{"__proto__":"x","a":"y"}')).a === 'y' && !Object.prototype.hasOwnProperty.call(sanitizeAssets(JSON.parse('{"__proto__":"x"}')), '__proto__'),
       'the app drops an asset keyed __proto__, and --asset refuses it')
     ok(fresh?.replaced === false && /nothing in the deck names "toString" yet/.test(fresh.note ?? ''), `a key the map does not own (toString) is not "replaced", and an unused key gets the note (${JSON.stringify(fresh)})`)
-    const first = js(sp(['deck.bento.html', '--data-uri', '--asset', 'pic', 'l.svg']).stdout), mid = js(sp(['--asset', 'deck.bento.html', 'pic2', '--data-uri', 'l.svg']).stdout)
     ok(first?.asset === 'pic' && first.form === 'data URI' && mid?.asset === 'pic2' && mid.form === 'data URI', `--data-uri and --asset may come anywhere (${JSON.stringify(first)})`)
-    const wrongA = sp(['deck.bento.html', '--asset', 'k', 'l.svg']), wrongB = sp(['deck.bento.html', '--asset', 'logo', 'p.png'])
     ok(wrongA.status === 1 && /used by a picture, clip or font, which needs a data URI/.test(wrongA.stderr) && /--data-uri/.test(wrongA.stderr) && wrongB.status === 1 && /drawn by an svg element/.test(wrongB.stderr), 'a form the key\'s users cannot read is refused, with the flag that fixes it')
-    // a file whose stored form passes the app's limit: refused before it is read (a sparse file)
-    const big = join(dir, 'big.mp4'); writeFileSync(big, ''); truncateSync(big, 400 * 1024 * 1024)
-    const huge = sp(['deck.bento.html', '--asset', 'clip', 'big.mp4']), herr = js(huge.stderr)
     ok(huge.status === 1 && /big\.mp4 is too big to embed: it would be 559,240,558 characters in the deck/.test(herr?.error ?? '') && /33,554,432/.test(herr.error) && /smaller file/.test(herr.fix) && LIMITS.asset === 33554432
       && Object.keys(sanitizeAssets({ a: 'x'.repeat(LIMITS.asset + 1), b: 'x'.repeat(10) })).join() === 'b', `a 400 MB file is refused as too big to embed, at the limit past which the app drops an asset (${herr?.error?.slice(0, 120) ?? huge.stderr.slice(0, 120)})`)
     ok(/It refuses a file whose stored form would pass 32 MiB \(the app's document gate drops a longer asset\), a form the key's users cannot read/.test(flat(ed)) && /`--data-uri` may come before or after the key/.test(flat(ed)), 'editing.md documents what --asset names and refuses')
