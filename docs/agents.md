@@ -348,7 +348,13 @@ const r = window.bento.patch([
 //       applied: [{ i: 0, op: 'edit 3/sd-title' }, { i: 1, op: 'notes 3' },
 //                 { i: 2, op: 'add pricing after 3', ids: ['pricing'] },
 //                 { i: 3, op: 'insert pricing/price', ids: ['pricing/price'] }],
-//       skipped: [], findings: [ …only what this patch introduced ], fixed: 0, slides: 20, hash }
+//       skipped: [], fixed: 0, slides: 20, hash,
+//       findings: [ 12 of them, all on the new slide: 9 warnings overridden-enter-fx and
+//                   3 infos inert-countup ] }
+// The findings are true and this patch introduced them: the duplicate morphs in
+// from slide 3, so the entrance effects and count-ups of the elements it shares
+// with slide 3 will not play there. Read them; give those elements their own
+// ids, or drop the effects, if the new slide should animate in.
 
 window.bento.patch([{ op: 'edits', id: '3/nope', text: 'x' }])
 // → { ok: false, err: 'refused', detail: 'nothing was changed: 1 of 1 ops were refused (see skipped). …',
@@ -438,8 +444,16 @@ settled that no op wrote. The reply describes the deck once every derive
 pass has run (copies after their mains, frames laid out) and the live deck
 is left holding exactly that; a patch after which the deck would never
 settle (a connector inside some frames) is refused, naming what keeps
-moving; a deck that already kept moving before your patch is not held
-against it. A field you write on a
+moving. A deck can already keep moving before your patch (a connector
+wrapped into an auto-layout frame with the shapes it joins re-lays the frame
+on every edit). Your patch is not blamed for that, and ops that write
+nothing there are taken. But an op that writes an element that keeps
+moving, places something in its frame, or adds a slide copied from it is
+refused, even when the value is already there: nothing written there can be
+confirmed. The reason names the element, the connector that moves it and
+the way out, `{ op: 'set', id: '20/cl', parentId: null }` (or deleting that
+connector). That op is taken, and the slide then settles. `delete`,
+`remove` and `move` work there as anywhere, since what they do is exact. A field you write on a
 component copy becomes the copy's own, so a main and a copy can be changed
 in one patch. `loads` names the remote addresses it introduced (a picture the
 deck will fetch, a link). A patch carries 500 ops at most; over that it is

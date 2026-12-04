@@ -18395,3 +18395,25 @@ behind an ok. What follows from it:
   characters at most.
 Left to their own issues: on-system defaults for `add` and `insert` (AI-08,
 F-01), a note on editing a component main (AI-16), command-line verbs.
+
+## 2026-12-04 — slides: a patch on a deck that already keeps moving
+
+Refines "a deck already moving before the patch is not blamed on it" (the
+entry above). A derive cycle the deck already had (FU-60: Shift+A on two
+shapes and the connector between them) moves the same elements on every
+pass, so nothing written to them can be read back from a settled deck.
+- **Refused:** an op that writes an element that moved before the patch and
+  still moves after it, places something in such a frame (`insert …
+  parentId`, `set … parentId`/`at`), or adds a slide copied from one with
+  the cycle. This holds even when the value is already there. The reason
+  names the element, the connector in a frame that moves it, and the way
+  out (`"parentId": null` on that connector).
+- **Taken and read back:** an op that stops the cycle (the connector out of
+  its frame, or deleted). Nothing is stuck after it, so the deck settles
+  and every key is checked as usual. Taken too: `delete`, `remove`, `move`,
+  and anything that writes nothing that moves, since what they do is exact.
+- **Settling the rest:** patchstore's extra passes leave the moving elements
+  out of their comparison. A cycle on one slide no longer stops a patch's
+  own result from settling on another; it used to stop after one pass,
+  leaving the next edit or a redo to move it further.
+- Not done here: the cycle itself (FU-60, its own branch from `main`).

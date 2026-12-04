@@ -22,7 +22,10 @@ pre-1.0.
   reason for every refusal. Colours and fonts can be named from the deck's
   own palette and tokens, so new content keeps following your design, and a
   colleague's edits to other slides are kept. `window.bento.stats()` sums a
-  deck up. The verbs come from the in-editor Assistant proposed in #532.
+  deck up. If part of a slide keeps re-arranging itself on every edit (a
+  connector wrapped into an auto-layout frame with the shapes it joins), a
+  patch never reports a change there it cannot confirm: it is refused, with
+  the way out. The verbs come from the in-editor Assistant proposed in #532.
 
 - **Speaker notes start folded, and fold out of the way.** A new editor
   opens with the whole canvas; folded, the notes take no room at all. A notes
