@@ -18464,3 +18464,29 @@ reference rule), `scripts/test-slides-agent-decks.ts` (5,000 seeded random
 slides through the loader: nothing lost, no `duplicate-id` from validate) and
 `scripts/test-slides-compact-layout-roles-browser.mjs` (deleting the renamed
 picture by real input leaves the column's text).
+
+- **Each component copy is its own group** (FU-70 follow-up). A `use` whose
+  id already groups elements on the slide (another copy's, or an author
+  `groupId`) is grouped as `<slideId>-use-<index>` instead, its members
+  named from that, with a note at the use's `/id`.
+
+## 2026-12-04 — slides: a compact text's html is coerced or dropped, never thrown on (FU-72)
+
+- **The expander takes a text element's `html` and `md` as written, before
+  anything reads them as strings.** A string is kept; a number becomes its
+  string form; `null` becomes an empty text, so a layout slot keeps its
+  placeholder prompt (in a copy's `over`, the member is emptied); an object,
+  list or boolean is left out (an empty text, or in `over` the component's
+  own text stays). A wrong-typed key beside a string in the other one gives
+  way to it. `text` is not a key of a text element and is left out. Each
+  case is one note at its path (`…/elements/N/html`, `…/over/<key>/html`),
+  uncatalogued like every compact load note.
+- **Not an alias:** a string `text` is not read as content. A text's content
+  keys stay `html` and `md`; widening them is a format change.
+
+Guarded by `scripts/test-slides-compact-layouts.ts` (each type on a slot, a
+stat, a free text, beside the other key, in `over`),
+`scripts/test-slides-agent-decks.ts` (the four values through the loader;
+the 5,000 seeded random slides vary the types of `html`, `md` and `text`)
+and `scripts/test-slides-compact-layout-roles-browser.mjs` (loadDoc in the
+editor).

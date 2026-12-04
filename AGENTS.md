@@ -136,7 +136,10 @@ cannot sit in its slot keeps its own frame, with a note. No two elements on a
 slide share an id: one whose id the slide already uses (a layout slot's, a
 stacked body's `<slot>-2`, or one you wrote twice) gets a fresh
 `<slideId>-<type>-<index>`, the first keeps its own, and `dropped` says so at
-the element's `/id`. An `image` role takes
+the element's `/id`. A text's `html` (or `md`) is a string: a number is taken
+as its digits, `null` as an empty text (the slot keeps its prompt), and an
+object, list or boolean is left out, each with a note at its path; `text` is
+not a key of a text element (write `html` or `md`). An `image` role takes
 an image element and puts the picture in the slot; a `chart` role takes a chart
 or a table the same way. In `stats`, `big-number`, `timeline` and
 `chart-figures` the slots sit in auto-layout frames and follow the deck's

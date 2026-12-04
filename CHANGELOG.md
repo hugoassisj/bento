@@ -102,6 +102,13 @@ pre-1.0.
   same id written twice) gets a new one, with a line in the load report, so
   selecting or deleting it no longer takes another element along: deleting
   a picture beside a column no longer deletes the column's text.
+  Two copies of one component placed under the same name are two groups, so
+  selecting one no longer selects the other.
+- **A deck whose text is not quite text still loads.** When an assistant
+  wrote a title or a stat as a number, as nothing (`null`), or as something
+  that is not text at all, loading the deck failed outright. A number now
+  shows as written, an empty value leaves the slot's prompt, anything else
+  is left out, and the load report says which element and why.
 
 ## [1.3.0] — 2026-11-22
 
