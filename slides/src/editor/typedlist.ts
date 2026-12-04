@@ -156,7 +156,10 @@ const isBlock = (n: Node | null): n is HTMLElement => n instanceof HTMLElement &
 const isList = (n: Node | null): n is HTMLElement => n instanceof HTMLElement && (n.tagName === 'UL' || n.tagName === 'OL')
 const breaksLine = (n: Node) => n.nodeName === 'BR' || isBlock(n)
 /** Shows nothing: a comment (the selection pins below) or empty / caret-spacer text. */
-const blank = (n: Node | null) => !!n && (n.nodeType === Node.COMMENT_NODE || isZw(n))
+/** Collapsible white space and caret spacers: html source newlines between
+ *  blocks, say, which show nothing. (A no-break space shows, so it is not.) */
+const unseen = (s: string) => /^[ \t\n\r\f​]*$/.test(s)
+const blank = (n: Node | null) => !!n && (n.nodeType === Node.COMMENT_NODE || (n.nodeType === Node.TEXT_NODE && unseen((n as Text).data)))
 const indexIn = (n: Node) => Array.prototype.indexOf.call(n.parentNode!.childNodes, n) as number
 
 function itemOf(root: HTMLElement, n: Node): HTMLLIElement | null {
@@ -361,7 +364,7 @@ function textEdge(node: Node, off: number, texts: Text[], start: boolean): { nod
 }
 
 /** Does the item have a line of its own with something to read on it? */
-const hasOwnText = (li: HTMLElement) => [...li.childNodes].some((c) => !isList(c) && (c.textContent ?? '').replace(/​/g, '') !== '')
+const hasOwnText = (li: HTMLElement) => [...li.childNodes].some((c) => !isList(c) && !unseen(c.textContent ?? ''))
 
 /**
  * Tab / Shift+Tab with text selected, or Tab with the caret on a plain line
@@ -407,7 +410,8 @@ export function shiftLines(root: HTMLElement, dir: 1 | -1): boolean {
       for (let i = texts.indexOf(a.node), end = texts.indexOf(b.node); i >= 0 && i <= end; i++) {
         const t = texts[i]
         const picked = t.data.slice(t === a.node ? a.off : 0, t === b.node ? b.off : t.data.length)
-        if (!picked.replace(/​/g, '')) continue
+        // a newline in the html source shows nothing and selects nothing
+        if (!picked.replace(/[\t\n\r\f​]/g, '')) continue
         const li = itemOf(root, t)
         if (li) { if (!items.includes(li)) items.push(li) } else plain.push(t)
       }
@@ -446,7 +450,10 @@ export function shiftLines(root: HTMLElement, dir: 1 | -1): boolean {
     const firsts = new Set<Node>()
     for (const n of plain) {
       if (!n.isConnected || itemOf(root, n)) continue
-      const first = lineAt(root, n).nodes[0]
+      const line = lineAt(root, n)
+      // a line that shows nothing (white space between blocks) stays as it is
+      if (!caretMode && unseen(line.nodes.map((c) => c.textContent ?? '').join(''))) continue
+      const first = line.nodes[0]
       if (firsts.has(first)) continue
       firsts.add(first)
       fill.push(lineToItem(root, n))
