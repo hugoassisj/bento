@@ -135,8 +135,10 @@ export function touchesGlyphs(root: HTMLElement, range: Range): boolean {
   return glyphsIn(root, range).length > 0
 }
 
-/** `caret` (and `end`, for a selection) are text offsets to put back on ⌘Z. */
-let last: { root: HTMLElement; before: string; after: string; caret: number; end?: number } | null = null
+/** `caret` (and `end`, for a selection) are text offsets to put back on ⌘Z;
+ *  `spots`, when given, the exact selection as child-index paths. */
+type Spots = { anchor: number[]; focus: number[] }
+let last: { root: HTMLElement; before: string; after: string; caret: number; end?: number; spots?: Spots | null } | null = null
 
 /**
  * Indent (+1) or outdent (−1) what `range` touches inside `root`. Returns
@@ -151,6 +153,7 @@ export function shiftList(root: HTMLElement, range: Range, dir: 1 | -1, keepCare
   const sel = document.getSelection()
   const a = sel && sel.rangeCount ? { node: sel.anchorNode!, off: sel.anchorOffset, focus: sel.focusNode!, foff: sel.focusOffset } : null
   const caret = a && root.contains(a.node) ? offsetOf(root, a.node, a.off) : 0
+  const spots = keepCaret && sel ? spotsOf(root, before, sel) : null
   let moved = false
   if (items.length) {
     // indent in document order (each joins the list its predecessor opened);
@@ -174,16 +177,46 @@ export function shiftList(root: HTMLElement, range: Range, dir: 1 | -1, keepCare
   if (keepCaret && a && sel) {
     // the moved text nodes are the same nodes, only re-parented
     try { sel.setBaseAndExtent(a.node, a.off, a.focus, a.foff) } catch { placeAt(root, caret) }
-    last = { root, before, after: root.innerHTML, caret }
+    last = { root, before, after: root.innerHTML, caret, spots }
   }
   return true
 }
 
+/** The selection as child-index paths from root, for an exact ⌘Z; null when
+ *  the box would not parse back to the same nodes (adjacent text nodes, say),
+ *  and ⌘Z then falls back to text offsets. */
+export function spotsOf(root: HTMLElement, before: string, sel: Selection): { anchor: number[]; focus: number[] } | null {
+  const path = (n: Node | null, off: number): number[] | null => {
+    const out = [off]
+    for (; n && n !== root; n = n.parentNode) out.unshift(Array.prototype.indexOf.call(n.parentNode?.childNodes ?? [], n))
+    return n === root ? out : null
+  }
+  const anchor = path(sel.anchorNode, sel.anchorOffset)
+  const focus = path(sel.focusNode, sel.focusOffset)
+  if (!anchor || !focus) return null
+  const copy = document.createElement('div')
+  copy.innerHTML = before
+  const same = (p: number[], n: Node) => {
+    const m = nodeAtPath(copy, p)
+    return !!m && m.nodeType === n.nodeType && m.nodeName === n.nodeName && (m.textContent ?? '') === (n.textContent ?? '')
+  }
+  return same(anchor, sel.anchorNode!) && same(focus, sel.focusNode!) ? { anchor, focus } : null
+}
+
 /** Let ⌘Z take back a list step made elsewhere (Tab on a plain line or on a
  *  selection, typedlist.ts), on the same one-shot terms as an indent. With
- *  `end`, ⌘Z selects caret…end again rather than placing a caret. */
-export function rememberStep(root: HTMLElement, before: string, caret: number, end?: number) {
-  last = { root, before, after: root.innerHTML, caret, end }
+ *  `spots` ⌘Z puts that exact selection back; else, with `end`, it selects
+ *  caret…end again rather than placing a caret. */
+export function rememberStep(root: HTMLElement, before: string, caret: number, end?: number, spots?: Spots | null) {
+  last = { root, before, after: root.innerHTML, caret, end, spots }
+}
+
+/** The node a child-index path from root leads to (the path's last entry is
+ *  the offset in that node, and is not followed). */
+export function nodeAtPath(root: Node, path: number[]): Node | null {
+  let n: Node | null = root
+  for (let i = 0; i < path.length - 1 && n; i++) n = n.childNodes[path[i]] ?? null
+  return n
 }
 
 /** ⌘Z straight after an indent/outdent: put the box back. One-shot — it only
@@ -191,6 +224,14 @@ export function rememberStep(root: HTMLElement, before: string, caret: number, e
 export function undoIndent(root: HTMLElement): boolean {
   if (!last || last.root !== root || root.innerHTML !== last.after) return false
   root.innerHTML = last.before
+  const sa = last.spots && nodeAtPath(root, last.spots.anchor)
+  const sf = last.spots && nodeAtPath(root, last.spots.focus)
+  if (sa && sf && last.spots) {
+    const { anchor, focus } = last.spots
+    document.getSelection()?.setBaseAndExtent(sa, anchor[anchor.length - 1], sf, focus[focus.length - 1])
+    last = null
+    return true
+  }
   const a = last.end !== undefined ? pointAt(root, last.caret, true) : null
   const b = last.end !== undefined ? pointAt(root, last.end) : null
   if (a && b) document.getSelection()?.setBaseAndExtent(a.node, a.off, b.node, b.off)

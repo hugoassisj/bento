@@ -23,7 +23,12 @@
 //      T and a click (the starter text), a double-click, a partial selection
 //      over several lines made with Shift+arrows (either direction), and one
 //      inside an existing list. ⌘Z straight after brings the lines and the
-//      selection back.
+//      selection back;
+//   7. every line shape is a line: paragraph and heading lines (a heading
+//      keeps its size inside the bullet), a numbered list beside the lines
+//      (joined like a bulleted one), an empty item inside the selection
+//      (moves with the rest), a <br> inside bold (each visual line is its
+//      own bullet, bold on both sides). Tab never makes an empty bullet.
 import { fileURLToPath } from 'node:url'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const SHELL = process.env.SHELL_HTML || fileURLToPath(new URL('../slides/dist-single/Bento_Slides.bento.html', import.meta.url))
@@ -341,6 +346,238 @@ try {
     await p.keyboard.press('Shift+Tab')
     ok(norm(await live()) === '<div>Intro</div><ul><li>One</li></ul>', `Shift+Tab takes each one level back out (${norm(await live())})`)
     ok((await selText()) === 'Intro One', `the selection stays on both ("${await selText()}")`)
+    await commit()
+  }
+
+  // ── 7. every line shape is a line ──────────────────────────────────────
+  // One box per case, opened with right-click › Edit text (everything
+  // selected) or a click on a word (a caret there), then real keys.
+  const oneBox = async (h) => {
+    await p.evaluate((h) => {
+      const d = JSON.parse(JSON.stringify(window.bento.doc))
+      d.slides = [{ id: 's1', background: '#ffffff', elements: [{ id: 'x', type: 'text', x: 120, y: 80, w: 800, h: 520, rotation: 0, opacity: 1, html: h, fontSize: 28, color: '#1E2A3A', align: 'left' }] }]
+      window.bento.loadDoc(JSON.stringify(d))
+    }, h)
+    await p.waitForTimeout(300)
+  }
+  const editAll = async () => {
+    const b = await p.locator('.ed-stage-scale [data-el-id="x"]').boundingBox()
+    await p.mouse.click(b.x + 10, b.y + 10, { button: 'right' })
+    await p.waitForTimeout(150)
+    await p.locator('.ed-ctxmenu .ed-ctxmenu-item').filter({ hasText: /Edit text/ }).first().click()
+    await p.waitForTimeout(150)
+  }
+  // a real click on character k of the first text that holds `word`
+  const clickIn = async (word, k = 1) => {
+    const at = await p.evaluate(([s, w, k]) => {
+      const walk = document.createTreeWalker(document.querySelector(s), NodeFilter.SHOW_TEXT)
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const i = n.data.indexOf(w)
+        if (i < 0) continue
+        const r = document.createRange(); r.setStart(n, i + k); r.setEnd(n, i + k + 1)
+        const b = r.getBoundingClientRect()
+        return { x: b.left + 1, y: b.top + b.height / 2 }
+      }
+      return null
+    }, [editingInner, word, k])
+    await p.mouse.click(at.x, at.y)
+    await p.waitForTimeout(80)
+  }
+  const noEmptyBullet = (h) => !/<li>(<br>)?<\/li>/.test(h)
+
+  console.log('\nparagraph and heading lines are lines\n')
+  {
+    // the formatting bar's Body text turns three lines into one <p> with <br>s
+    await oneBox('Revenue<div>Costs</div><div>Margin</div>')
+    await editAll()
+    await p.locator('.ed-fmtbar [data-block="P"]').click()
+    await p.waitForTimeout(150)
+    ok(norm(await live()) === '<p>Revenue<br>Costs<br>Margin</p>', `Body text makes the lines one paragraph (${norm(await live())})`)
+    await commit()
+    await editAll()
+    const before = await live()
+    await p.keyboard.press('Tab')
+    const after = norm(await live())
+    ok(await focusIn() && after === '<ul><li>Revenue</li><li>Costs</li><li>Margin</li></ul>', `Tab makes every line of the paragraph a bullet, no empty bullet (${after})`)
+    ok((await selText()) === 'Revenue Costs Margin', `and all three stay selected ("${await selText()}")`)
+    await p.keyboard.press(`${MOD}+z`)
+    ok((await live()) === before && (await selText()) === 'Revenue Costs Margin', `⌘Z straight after restores the paragraph and the selection (${norm(await live())})`)
+    await p.keyboard.press('Tab')
+    await p.keyboard.type('New')
+    ok(norm(await live()) === '<ul><li>New</li></ul>', `typing replaces the selection (${norm(await live())})`)
+    await commit()
+
+    await oneBox('<h1>One</h1><h2>Two</h2>')
+    await editAll()
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === '<ul><li><h1>One</h1></li><li><h2>Two</h2></li></ul>' && (await selText()) === 'One Two', `Tab bullets both headings, each keeping its size (${norm(await live())}, "${await selText()}")`)
+    await p.keyboard.press('Shift+Tab')
+    ok(norm(await live()) === '<h1>One</h1><h2>Two</h2>' && (await selText()) === 'One Two', `Shift+Tab gives the two headings back (${norm(await live())})`)
+    await commit()
+
+    await oneBox('<p>One</p><div>Two</div>')
+    await editAll()
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === '<ul><li>One</li><li>Two</li></ul>', `a paragraph and a line selected together both become bullets (${norm(await live())})`)
+    await commit()
+
+    await oneBox('<p>One</p><p>Two</p>')
+    await editAll()
+    await clickIn('Two')
+    await p.keyboard.press('Tab')
+    const tabbed = norm(await live())
+    ok(await focusIn() && tabbed === '<p>One</p><ul><li>Two</li></ul>' && noEmptyBullet(tabbed), `Tab with the caret in a paragraph makes that paragraph a bullet (${tabbed})`)
+    await p.keyboard.type('!')
+    ok(norm(await live()) === '<p>One</p><ul><li>T!wo</li></ul>', `the caret stayed where it was clicked (${norm(await live())})`)
+    await commit()
+
+    await oneBox('Intro<h2>Head</h2>')
+    await editAll()
+    await clickIn('Head')
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === 'Intro<ul><li><h2>Head</h2></li></ul>', `Tab with the caret in a heading bullets it as a heading (${norm(await live())})`)
+    await p.keyboard.press('Shift+Tab')
+    ok(norm(await live()) === 'Intro<h2>Head</h2>', `Shift+Tab makes it the plain heading again (${norm(await live())})`)
+    await commit()
+  }
+
+  console.log('\na numbered list next to the lines\n')
+  {
+    await oneBox('Lead<ol><li>One</li><li>Two</li></ol>')
+    await editAll()
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === '<ol><li>Lead<ol><li>One</li><li>Two</li></ol></li></ol>' && (await selText()) === 'Lead One Two', `every line goes one level deeper: Lead joins the numbered list, One and Two nest under it (${norm(await live())})`)
+    await p.keyboard.press('Shift+Tab')
+    ok(norm(await live()) === '<div>Lead</div><ol><li>One</li><li>Two</li></ol>' && (await selText()) === 'Lead One Two', `Shift+Tab takes every line one level back out (${norm(await live())})`)
+    await commit()
+
+    await oneBox('<ol><li>A</li></ol><div>B</div>')
+    await editAll()
+    await clickIn('B', 0)
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === '<ol><li>A</li><li>B</li></ol>', `a line below a numbered list joins it (${norm(await live())})`)
+    await commit()
+
+    await oneBox('<ul><li>A</li></ul><div>B</div><ul><li>C</li></ul>')
+    await editAll()
+    await clickIn('B', 0)
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === '<ul><li>A</li><li>B</li><li>C</li></ul>', `a line between two lists joins them into one (${norm(await live())})`)
+    await commit()
+  }
+
+  console.log('\nan empty item inside the selection\n')
+  {
+    await oneBox('<ul><li>Alpha</li><li><br></li><li>Gamma</li></ul>')
+    await editAll()
+    await p.keyboard.press('Shift+Tab')
+    ok(norm(await live()) === '<div>Alpha</div><div><br></div><div>Gamma</div>', `Shift+Tab moves the empty item out with the others, no stray bullet (${norm(await live())})`)
+    ok((await selText()).replace(/\s+/g, ' ') === 'Alpha Gamma', `the selection is kept ("${await selText()}")`)
+    await p.keyboard.press(`${MOD}+z`)
+    ok(norm(await live()) === '<ul><li>Alpha</li><li></li><li>Gamma</li></ul>', `⌘Z puts the list back (${norm(await live())})`)
+    await p.keyboard.press(`${MOD}+a`)
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === '<ul><li>Alpha<ul><li></li><li>Gamma</li></ul></li></ul>', `Tab nests the empty item and Gamma side by side, not Gamma under the empty one (${norm(await live())})`)
+    await commit()
+  }
+
+  console.log('\na line break inside bold\n')
+  {
+    await oneBox('<b>One<br>Two</b><div>Three</div>')
+    await editAll()
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === '<ul><li><b>One</b></li><li><b>Two</b></li><li>Three</li></ul>' && (await selText()) === 'One Two Three', `each visual line becomes its own bullet and keeps its bold (${norm(await live())}, "${await selText()}")`)
+    await p.keyboard.press(`${MOD}+z`)
+    ok(norm(await live()) === '<b>One<br>Two</b><div>Three</div>', `⌘Z restores the bold run (${norm(await live())})`)
+    await clickIn('Two')
+    await p.keyboard.press('Tab')
+    const h = norm(await live())
+    const inItem = (w) => p.evaluate(([s, w]) => {
+      const walk = document.createTreeWalker(document.querySelector(s), NodeFilter.SHOW_TEXT)
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n.data === w) return !!n.parentElement.closest('li') && !!n.parentElement.closest('b')
+      return null
+    }, [editingInner, w])
+    ok(await inItem('Two') === true && await inItem('One') === false && !/<li>Three/.test(h), `with the caret in "Two" only that line becomes a bullet, still bold (${h})`)
+    await commit()
+
+    // the break is in an italic run AFTER the caret's text on the same line
+    await oneBox('Lead <i>it<br>al</i> tail<br>Last')
+    await editAll()
+    await clickIn('Lead')
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === '<ul><li>Lead <i>it</i></li></ul><i>al</i> tail<br>Last', `with the caret before an italic run that holds a break, only the caret's visual line moves (${norm(await live())})`)
+    await commit()
+  }
+
+  console.log('\na selection that only reaches the next line\n')
+  {
+    // Home, Shift+Down: the first item and the line break after it
+    await oneBox('<ul><li>One</li><li>Two</li></ul>')
+    await editAll()
+    await clickIn('One')
+    await p.keyboard.press('Home')
+    await p.keyboard.press('Shift+ArrowDown')
+    ok((await selText()).trim() === 'One', `Home, Shift+Down selects the first item up to the start of the next ("${await selText()}")`)
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === '<ul><li>One</li><li>Two</li></ul>', `Tab leaves both: the first item cannot nest, and Two has no selected character (${norm(await live())})`)
+    await commit()
+
+    // End, Shift+Right: only the break between two items
+    await oneBox('<ul><li>One</li><li>Two</li></ul>')
+    await editAll()
+    await clickIn('One')
+    await p.keyboard.press('End')
+    await p.keyboard.press('Shift+ArrowRight')
+    const onlyBreak = await p.evaluate(() => !getSelection().isCollapsed && getSelection().toString().trim() === '')
+    ok(onlyBreak, `End, Shift+Right selects only the break after One`)
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === '<ul><li>One</li><li>Two</li></ul>', `Tab on it moves neither line (${norm(await live())})`)
+    await p.keyboard.press('Shift+Tab')
+    ok(norm(await live()) === '<ul><li>One</li><li>Two</li></ul>', `nor does Shift+Tab (${norm(await live())})`)
+    await commit()
+  }
+
+  console.log('\nline breaks in the saved html between blocks are not lines\n')
+  {
+    // html written by hand or by a tool often has newlines between blocks;
+    // they show nothing, so they must not become bullets
+    await oneBox('One\n<div>Two</div>\n<ul>\n<li>A</li>\n</ul>\n<div>Three</div>')
+    await editAll()
+    await p.keyboard.press('Tab')
+    const levels = () => p.evaluate((s) => {
+      const out = {}
+      const walk = document.createTreeWalker(document.querySelector(s), NodeFilter.SHOW_TEXT)
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const w = n.data.trim()
+        if (!w) { if (n.parentElement.closest('li') && !n.parentElement.closest('li').textContent.trim()) out['(blank bullet)'] = 1; continue }
+        let d = 0
+        for (let e = n.parentElement; e && !e.matches(s); e = e.parentElement) if (e.tagName === 'LI') d++
+        out[w] = d
+      }
+      return out
+    }, editingInner)
+    const lv = await levels()
+    ok(JSON.stringify(lv) === JSON.stringify({ One: 1, Two: 1, A: 2, Three: 1 }), `every visible line went one level deeper and no blank bullet appeared (${JSON.stringify(lv)}; ${norm(await live())})`)
+    await commit()
+
+    await oneBox('<ul><li>A</li></ul>\n<div>B</div>')
+    await editAll()
+    await clickIn('B', 0)
+    await p.keyboard.press('Tab')
+    ok(norm(await live()).replace(/ /g, '') === '<ul><li>A</li><li>B</li></ul>', `a line under a list joins it across a newline in the html (${norm(await live())})`)
+    await commit()
+  }
+
+  console.log('\n⌘Z after Tab in a list puts the caret back on its own line\n')
+  {
+    await oneBox('<ul><li>One</li><li>Two</li></ul>')
+    await editAll()
+    await clickIn('Two')
+    await p.keyboard.press('Home')
+    await p.keyboard.press('Tab')
+    await p.keyboard.press(`${MOD}+z`)
+    await p.keyboard.type('X')
+    ok(norm(await live()) === '<ul><li>One</li><li>XTwo</li></ul>', `the caret is at the start of Two again, not the end of One (${norm(await live())})`)
     await commit()
   }
 
