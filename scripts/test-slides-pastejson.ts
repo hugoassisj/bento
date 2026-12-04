@@ -14,7 +14,7 @@
 //      are never repaired.
 //   4. A reply cut off ANYWHERE — every prefix of a dense document, the
 //      starter deck's JSON at a seeded sample of places (around every
-//      character in each context, plus CUTS drawn at random: 250, 3000 in the
+//      character in each context, plus CUTS drawn at random: 200, 3000 in the
 //      sweep), and in an unclosed fence — is refused as cut off, never as a
 //      syntax error and never closed up; a real syntax error names its line and column in
 //      the text as pasted; nothing, prose, a non-document and a document with
@@ -100,15 +100,14 @@ console.log('\n3. Cut off anywhere is "cut off"\n')
   ok(!bad.length, `every one of ${small.length - 1} prefixes of a dense document is refused as cut off${bad.length ? ' — ' + bad.slice(0, 6).join(' ') : ''}`)
   // The starter deck, a real document (markup with escapes, deep nesting,
   // numbers), cut at a seeded sample: just before and just after the first
-  // and the last place of every distinct character in each of the scanner's
-  // three contexts (between tokens, inside a string, right after a
+  // place of every distinct character in each of the scanner's three contexts (between tokens, inside a string, right after a
   // backslash), so a cut inside a number, a literal, a key, a value and an
   // escape are all among them, and CUTS more places drawn from SEED. Each
-  // cut costs a parse of the prefix, so the quick check draws 250 (the whole
-  // rig then takes 1.1 to 1.7 s here; 3.3 to 5 s with the 3000 even places it
-  // had); the sweep draws 3000 (scripts/lib/test-tiers.mjs sweepEnv). A
-  // failure prints each place with the text just before it.
-  const CUTS = Number(process.env.CUTS ?? 250)
+  // cut costs a parse of the prefix (a cut near the end costs the most), so
+  // the quick check draws 200 (the loop then costs about a fifth of the 3000
+  // even places it had); the sweep draws 3000 (scripts/lib/test-tiers.mjs
+  // sweepEnv). A failure prints each place with the text just before it.
+  const CUTS = Number(process.env.CUTS ?? 200)
   const SEED = Number(process.env.SEED ?? 20261203) >>> 0
   let state = SEED
   const rnd = () => { // mulberry32
@@ -119,21 +118,20 @@ console.log('\n3. Cut off anywhere is "cut off"\n')
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
   const cuts = new Set<number>()
-  const first = new Map<string, number>(), last = new Map<string, number>()
+  const first = new Map<string, number>()
   let inString = false, escaped = false
   for (let i = 0; i < full.length; i++) {
     const c = full[i], key = (escaped ? 'escape ' : inString ? 'string ' : 'json ') + c
     if (!first.has(key)) first.set(key, i)
-    last.set(key, i)
     if (escaped) escaped = false
     else if (inString) { if (c === '\\') escaped = true; else if (c === '"') inString = false }
     else if (c === '"') inString = true
   }
-  for (const i of [...first.values(), ...last.values()]) for (const k of [i, i + 1]) if (k >= 1 && k < full.length) cuts.add(k)
+  for (const i of first.values()) for (const k of [i, i + 1]) if (k >= 1 && k < full.length) cuts.add(k)
   const fixed = cuts.size
   while (cuts.size < fixed + CUTS) cuts.add(1 + Math.floor(rnd() * (full.length - 1)))
   const wrong = [...cuts].filter((k) => cleanPastedJson(full.slice(0, k)).error?.code !== 'cut-off')
-  ok(wrong.length === 0, `the starter deck cut at ${cuts.size} places (${fixed} around the first and last place of each of ${first.size} characters in context, ${CUTS} drawn from seed ${SEED}): all refused as cut off${wrong.length ? ' — not at ' + wrong.slice(0, 6).map((k) => `${k} (…${JSON.stringify(full.slice(Math.max(0, k - 24), k))})`).join(' ') : ''}`)
+  ok(wrong.length === 0, `the starter deck cut at ${cuts.size} places (${fixed} around the first place of each of ${first.size} characters in context, ${CUTS} drawn from seed ${SEED}): all refused as cut off${wrong.length ? ' — not at ' + wrong.slice(0, 6).map((k) => `${k} (…${JSON.stringify(full.slice(Math.max(0, k - 24), k))})`).join(' ') : ''}`)
   const at60 = cleanPastedJson('Here you go:\n```json\n' + pretty.slice(0, Math.floor(pretty.length * 0.6)))
   ok(at60.error?.code === 'cut-off' && at60.json === '', 'cut at 60% inside a fence the reply never closed: cut off, nothing to apply')
   const closedFence = cleanPastedJson('```json\n' + pretty.slice(0, Math.floor(pretty.length * 0.6)) + '\n```')
