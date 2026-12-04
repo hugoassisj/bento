@@ -49,9 +49,18 @@ To replace or add one asset without writing the whole map, run
 `node scripts/splice.mjs deck.bento.html --asset logo logo.svg`. A `.svg`
 file is stored as raw markup (what an svg element's `asset` draws); any
 other file, or a `.svg` with `--data-uri`, as a data URI (what an image or
-media `src` names as `asset:logo`). It keeps the rest of the document as it
-is and prints `{ written, asset, replaced, form, bytes, usedBy }`, where
-`usedBy` lists the elements and fonts that name the key.
+media `src` names as `asset:logo`); `--data-uri` may come before or after
+the key. It keeps the rest of the document as it is and prints
+`{ written, asset, replaced, form, bytes, usedBy }`, where `replaced` says
+whether the map already held that key and `usedBy` lists what names it in
+every form the app counts: elements on slides and in `layouts` (image and
+media `src` and `poster`, svg `asset`, code `grammarAssetId` and
+`themeAssetId`, embed `view` and `doc`) and fonts. With nothing naming the
+key it adds a `note`: the app's next save drops an asset nothing uses, so
+point an element at it. It refuses a file whose stored form would pass 32 MiB
+(the app's document gate drops a longer asset), a form the key's users cannot
+read (svg markup for a picture, a data URI for an svg element), and
+`__proto__` as a key.
 
 It refuses a compact document, a password-protected deck and anything that
 is not a bento/slides document, and splices by position, so a `$` in the text

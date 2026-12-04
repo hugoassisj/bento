@@ -6,9 +6,18 @@
 // it prints {"error", "fix"} to stderr and exits 1 (2 for a usage error).
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 const fail = (error, fix, code = 1) => { console.error(JSON.stringify({ error, fix })); process.exit(code) }
+// whatever is left unforeseen still ends in one line of JSON, never a stack trace
+process.on('uncaughtException', (e) => fail(`inspect.mjs could not read this deck (${String(e && e.message).split('\n')[0]}); some value in it has a shape the app's format does not have`, 'Open the deck in the app (or run drive.cjs on it) to see whether it opens; then ask the user for the deck as the app saved it.'))
+/** A file's text, or {error, fix} naming why not: missing, a directory, unreadable. */
+const readText = (f, fix) => {
+  let st
+  try { st = statSync(f) } catch { fail(`${f} does not exist`, fix) }
+  if (st.isDirectory()) fail(`${f} is a directory, not a file`, fix)
+  try { return readFileSync(f, 'utf8') } catch (e) { fail(`${f} could not be read (${e.code || String(e.message).split('\n')[0]})`, 'Check that the file is readable (its permissions and size), then run inspect.mjs again.') }
+}
 const args = process.argv.slice(2)
 if (args.includes('-h') || args.includes('--help')) {
   console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('// SPDX')[0].trim())
@@ -19,8 +28,7 @@ const wanted = at >= 0 ? args[at + 1] : undefined
 const file = args.find((a, i) => !a.startsWith('--') && (at < 0 || i !== at + 1))
 if (!file) fail('no deck given', 'Run: node inspect.mjs deck.bento.html [--slide <number or id>]', 2)
 if (at >= 0 && !wanted) fail('--slide needs a slide number (1-based) or id', 'Run: node inspect.mjs deck.bento.html --slide 3', 2)
-if (!existsSync(file)) fail(`${file} does not exist`, 'Pass the path of the deck\'s .bento.html.')
-const html = readFileSync(file, 'utf8')
+const html = readText(file, 'Pass the path of the deck\'s .bento.html file.')
 const block = /<script[^>]*\bid="bento-doc"[^>]*>([\s\S]*?)<\/script>/.exec(html)
 if (!block) fail(`${file} has no #bento-doc block: it is not a bento file`, 'Pass a .bento.html deck, or copy the app the skill bundles (assets/Bento_Slides.bento.html).')
 if (!block[1].trim()) { console.log('{"empty": true}'); process.exit(0) }
@@ -29,6 +37,7 @@ try { parsed = JSON.parse(block[1]) } catch (e) { fail(`the #bento-doc block is 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 if (!isObj(parsed)) fail(`the #bento-doc block holds ${JSON.stringify(parsed)}, not a document; the app opens its starter deck in its place`, 'Write a whole document into the block (splice.mjs, or drive.cjs with a doc.json), as into the empty app.')
 const { collab, assets, ...raw } = parsed
+if (raw.format !== undefined && typeof raw.format !== 'string') fail(`the deck's "format" is ${JSON.stringify(raw.format)}, not a string: the app does not read it as a bento/slides document`, 'Ask the user for the deck as the app saved it ("format": "bento/slides").')
 if (raw.format === 'bento/enc') fail('the deck is password-protected: its document cannot be read as JSON', 'Ask the user to open it and remove the password, or to give you its JSON (Copy document JSON).')
 if (raw.format !== undefined && raw.format !== 'bento/slides') fail(`the deck is a ${String(raw.format)} document, not bento/slides`, 'This skill is for bento/slides decks only.')
 if (raw.compact) fail('the block holds a compact document, which the file never should: the app reads it as the full form and drops or misplaces what it lacks', 'Copy the block\'s JSON to doc.json, copy the empty app (assets/Bento_Slides.bento.html) to a new name and run node drive.cjs that-copy.bento.html doc.json, so the deck is saved in full form.')

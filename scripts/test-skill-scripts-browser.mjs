@@ -263,6 +263,18 @@ try {
     { id: 't', type: 'text', w: 600, parentId: 'col', html: 'A long sentence that fits on one line at six hundred pixels wide.', fontSize: 20, align: 'left', valign: 'top' }] }] }))
   const nr = report(run(narrowDeck, 'narrow.json'))
   ok((nr?.findings ?? []).some((f) => f.code === 'text-overflow' && f.element === 't'), `a text child drafted at 600 px in a 260 px column overflows, as frames.md says (${(nr?.findings ?? []).map((f) => f.code).join(', ')})`)
+
+  console.log('\na doc.json the app\'s loadDoc stops on, named in one line (FU-63 round 2, finding 2)\n')
+  // the app throws on role-placed text whose html is not a string (FU-72); drive.cjs names the elements, without the page's stack
+  const stopDeck = join(dir, 'Stops.bento.html')
+  copyFileSync(shell, stopDeck)
+  const shellBefore = readFileSync(stopDeck, 'utf8')
+  writeFileSync(join(dir, 'stops.json'), JSON.stringify({ format: 'bento/slides', compact: true, slides: [{ layout: 'title', elements: [{ role: 'title', html: null }, { id: 'sub', role: 'subtitle', html: 7 }] }] }))
+  const stop = run(stopDeck, 'stops.json')
+  let stopE = null
+  try { stopE = JSON.parse(stop.stderr.trim()) } catch { /* below */ }
+  ok(stop.status === 1 && stop.stderr.trim().split('\n').length === 1 && !/\s+at /.test(stop.stderr) && /slides\[0\]\.elements\[0\] \(role "title"\) has "html": null, not a string; slides\[0\]\.elements\[1\] \("sub", role "subtitle"\) has "html": 7, not a string/.test(stopE?.error ?? '')
+    && /Write "html" \(and "md"\) as a string/.test(stopE?.fix ?? '') && readFileSync(stopDeck, 'utf8') === shellBefore, `one {error, fix} line naming each element and path, no stack, the deck unchanged (${(stopE?.error ?? stop.stderr).slice(0, 160)})`)
 } finally {
   if (browser) await browser.close()
   rmSync(dir, { recursive: true, force: true })

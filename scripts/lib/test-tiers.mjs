@@ -61,6 +61,9 @@ export const ENTRIES = [
   { rig: 'test-ci-registered.ts', tier: 'fast', why: 'every rig is run by CI and in one tier; it imports the planner, whose text names Playwright' },
   { rig: 'test-check.mjs', tier: 'fast', why: 'the planner, tiers, cache and sweep gate, against a scratch repository' },
 
+  // ---- fuzzers: a shallow pass in the quick check, the deep one in the sweep
+  { rig: 'test-skill-scripts-fuzz.mjs', tier: 'fast', why: 'the skill scripts never answer with a stack trace: 4 fuzzed decks per script and every named case here (about a second idle, under 5 s on a machine loaded four times over), 200 in the sweep', sweepEnv: { FUZZ_COUNT: '200' } },
+
   // ---- the headless loads: one browser boot per app, when its shell is built
   { rig: 'test-slides-save-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for slides: boots the built shell and saves (4 s)' },
   { rig: 'test-spaces-save-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for spaces: boots and saves (4 s)' },

@@ -13,13 +13,14 @@
 // the document, a .html file the deck, anything else the folder for pictures.
 // Needs the playwright package (looked up from the current folder first) and
 // its Chromium. MARGIN=64 sets validate()'s side margin (1280-wide units);
-// TIMEOUT=90 gives the app 90 s instead of 30 to open the deck.
-// On failure it prints {"error", "fix"} to stderr and exits 1 (2 for a usage
-// error), leaving the deck as it was.
+// TIMEOUT=90 gives the app 90 s instead of 30 to open the deck, for the check
+// and again for the pictures. On failure it prints {"error", "fix"} to stderr
+// and exits 1 (2 for a usage error), leaving the deck as it was; only a show
+// that does not open for the pictures fails after the save, and says so.
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
 'use strict'
-const { readFileSync, writeFileSync, mkdirSync, existsSync } = require('node:fs')
+const { readFileSync, writeFileSync, mkdirSync, existsSync, statSync } = require('node:fs')
 const { resolve, join } = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { createRequire } = require('node:module')
@@ -80,21 +81,39 @@ function dropFix(reason) {
 }
 
 // ---- what role placement lost, read from the result -------------------------
-const text = (h) => String(h == null ? '' : h).replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]*>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/[*_`~#>•]|^\s*[-+] /gm, '').replace(/\s+/g, ' ').trim()
+/** A value as text when it is text (or a number); anything else, an object with its own toString included, reads as empty. */
+const str = (v) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '')
+const text = (h) => str(h).replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]*>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/[*_`~#>•]|^\s*[-+] /gm, '').replace(/\s+/g, ' ').trim()
 const same = (a, b) => String(JSON.stringify(a)).toLowerCase() === String(JSON.stringify(b)).toLowerCase()
 const flatEls = (els) => (Array.isArray(els) ? els.flatMap((e) => (Array.isArray(e) ? flatEls(e) : [e])) : [])
+/** Text that is not a string, where doc.json names it: the app's loadDoc can stop on it (FU-72). */
+function textShapes(doc) {
+  const out = []
+  for (const where of ['slides', 'layouts']) {
+    const list = doc && Array.isArray(doc[where]) ? doc[where] : []
+    list.forEach((s, si) => flatEls(s && s.elements).forEach((e, ei) => {
+      if (!e || typeof e !== 'object') return
+      for (const k of ['html', 'md']) if (k in e && typeof e[k] !== 'string') {
+        out.push(`${where}[${si}].elements[${ei}]${e.id !== undefined ? ` (${JSON.stringify(e.id)}${typeof e.role === 'string' ? `, role "${e.role}"` : ''})` : typeof e.role === 'string' ? ` (role "${e.role}")` : ''} has "${k}": ${JSON.stringify(e[k])}, not a string`)
+      }
+    }))
+  }
+  return out
+}
+/** The first line of an error from the page, without the call site or the stack. */
+const firstLine = (m) => String(m).replace(/^(?:page|locator|frame)\.\w+: /, '').split('\n')[0].slice(0, 300)
 const hasBox = (e) => ['x', 'y', 'w', 'h'].every((k) => typeof e[k] === 'number')
 /** A string that stays the same from what was written to what was built. */
 function content(e) {
   switch (e.type) {
-    case 'image': return String(e.src || '')
+    case 'image': return str(e.src)
     case 'chart': return JSON.stringify((e.option && Array.isArray(e.option.series) ? e.option.series : []).map((s) => s && s.data))
-    case 'table': return text((e.rows || []).map((r) => (r.cells || []).map((c) => c.html).join(' ')).join(' '))
-    case 'code': return String(e.content || '')
-    case 'media': return String(e.src || '')
-    case 'svg': return String(e.markup || e.asset || '')
-    case 'embed': return String(e.view || '')
-    case 'shape': return `${e.shape} ${String(e.fill || '').toLowerCase()}`
+    case 'table': return text((Array.isArray(e.rows) ? e.rows : []).map((r) => (r && Array.isArray(r.cells) ? r.cells : []).map((c) => str(c && c.html)).join(' ')).join(' '))
+    case 'code': return str(e.content)
+    case 'media': return str(e.src)
+    case 'svg': return str(e.markup) || str(e.asset)
+    case 'embed': return str(e.view)
+    case 'shape': return `${str(e.shape)} ${str(e.fill).toLowerCase()}`
     default: return text(e.html != null ? e.html : e.md)
   }
 }
@@ -110,6 +129,7 @@ function roleLosses(input, built) {
     const used = new Set()
     flatEls(s.elements).forEach((e, ei) => {
       if (!e || typeof e !== 'object' || typeof e.role !== 'string' || hasBox(e)) return
+      if (e.type !== undefined && typeof e.type !== 'string') return // the document gate drops it, and dropped says so
       const type = e.type || 'text'
       const want = content({ ...e, type })
       if (type === 'text' && !want) return // empty text is skipped on purpose
@@ -291,10 +311,13 @@ async function newPage(browser, opts) {
 
 /** Every slide of the show, as the audience sees it: open the deck at
  *  #present, reveal each slide's build steps, photograph the slide itself. */
-async function photographShow(browser, file, size) {
+async function photographShow(browser, file, size, bootSeconds = 30) {
   const page = await newPage(browser, { viewport: { width: size.width, height: size.height }, reducedMotion: 'reduce' })
   await page.goto(pathToFileURL(resolve(file)).href + '#present')
-  await page.waitForSelector('.bento-present-overlay .reveal .slides > section.present', { timeout: 30000 })
+  // the second page open: TIMEOUT holds here as it does for the first
+  await page.waitForSelector('.bento-present-overlay .reveal .slides > section.present', { timeout: bootSeconds * 1000 }).catch(() => {
+    throw Object.assign(new Error(`the show did not open ${file} within ${bootSeconds} s for the pictures (the deck was checked and saved before this)`), { fix: 'Run drive.cjs again with more time (TIMEOUT=90), since a busy machine can be slow; if it repeats, open the deck in a browser and press the play button to see whether the show starts.' })
+  })
   await page.addStyleTag({ content: '.reveal .slide-number, .reveal .progress, .reveal .controls, .bento-present-toast { display: none !important; }' })
   await page.evaluate(() => document.fonts.ready)
   // each slide of the show (no hidden or state slide), by its index in the
@@ -361,6 +384,8 @@ async function main() {
   if (margin !== undefined && !(margin >= 0)) throw usage(`MARGIN must be a number of 0 or more, not "${process.env.MARGIN}"`, 'Set MARGIN to the side margin in 1280-wide units (MARGIN=64), 0 to turn the check off, or leave it unset.')
   if (!existsSync(deck)) throw Object.assign(new Error(`${deck} does not exist`), { fix: 'Pass the path of the deck\'s .bento.html, or copy the app the skill bundles (assets/Bento_Slides.bento.html) to it first.' })
   if (json && !existsSync(json)) throw Object.assign(new Error(`${json} does not exist`), { fix: 'Write the document to that file first, or leave it out to check the deck as it is.' })
+  for (const f of [deck, json]) if (f && statSync(f).isDirectory()) throw Object.assign(new Error(`${f} is a directory, not a file`), { fix: 'Pass the deck\'s .bento.html (and doc.json), each a file.' })
+  if (shots && existsSync(shots) && !statSync(shots).isDirectory()) throw Object.assign(new Error(`${shots} is a file, so the pictures cannot go in it`), { fix: 'Pass a folder name for the pictures (it is made if missing), or leave it out.' })
   // what the app would refuse to open in its editor, said before a browser starts
   const block = /<script[^>]*\bid="bento-doc"[^>]*>([\s\S]*?)<\/script>/.exec(readFileSync(deck, 'utf8'))
   if (!block) throw Object.assign(new Error(`${deck} has no #bento-doc block: it is not a bento file`), { fix: 'Pass the deck\'s .bento.html, or copy the app the skill bundles (assets/Bento_Slides.bento.html).' })
@@ -372,6 +397,7 @@ async function main() {
   const badLayout = held && Array.isArray(held.layouts) ? held.layouts.findIndex((l) => !l || typeof l !== 'object' || !Array.isArray(l.elements)) : -1
   if (badLayout >= 0) throw Object.assign(new Error(`the deck's layouts[${badLayout}] has no "elements" array: the app does not open a deck like this`), { fix: 'Give that layouts entry "elements": [] (write the deck\'s full JSON back with splice.mjs), then run drive.cjs again.' })
   if (held && held.compact) throw Object.assign(new Error('the deck\'s block holds a compact document, which the file never should: the app reads it as the full form'), { fix: 'Copy the block\'s JSON to doc.json, copy the empty app (assets/Bento_Slides.bento.html) and run node drive.cjs app-copy.bento.html doc.json, so the deck is saved in full form.' })
+  if (held && held.format !== undefined && typeof held.format !== 'string') throw Object.assign(new Error(`the deck's "format" is ${JSON.stringify(held.format)}, not a string: the app does not read it as a bento/slides document`), { fix: 'Ask the user for the deck as the app saved it ("format": "bento/slides").' })
   if (held && held.format === 'bento/enc') throw Object.assign(new Error('the deck is password-protected'), { fix: 'Ask the user to open it and remove the password, or to give you its JSON (Copy document JSON).' })
   if (held && held.format && held.format !== 'bento/slides') throw Object.assign(new Error(`the deck is a ${held.format} document, not bento/slides`), { fix: 'This script and skill are for bento/slides decks only.' })
   if (held && held.readonly) throw Object.assign(new Error('the deck is a read-only player file: it opens in the show, not the editor'), { fix: 'Edit its full JSON with splice.mjs, leaving "readonly" as it is.' })
@@ -421,7 +447,14 @@ async function main() {
       out.load = await page.evaluate((j) => {
         const r = window.bento.loadDoc(j)
         return r && { dropped: r.dropped, expanded: r.expanded, fitted: r.fitted, laidOut: r.laidOut }
-      }, JSON.stringify(doc))
+      }, JSON.stringify(doc)).catch((e) => {
+        const bad = textShapes(doc)
+        throw Object.assign(new Error(bad.length
+          ? `the app could not load ${json}: ${bad.slice(0, 3).join('; ')}${bad.length > 3 ? ` (and ${bad.length - 3} more)` : ''}; it stopped with "${firstLine(e.message)}", and the deck is unchanged`
+          : `the app could not load ${json}: it stopped with "${firstLine(e.message)}", and the deck is unchanged`),
+        { fix: bad.length ? 'Write "html" (and "md") as a string, "" for an empty box, then run drive.cjs again.'
+          : 'Some value in doc.json has a type its key does not take (a number, null or an object where a string belongs): check it against window.bento.schema(), fix it and run drive.cjs again.' })
+      })
       if (!out.load) throw Object.assign(new Error(`${json} is not a bento/slides document: nothing was loaded, the deck is unchanged`), { fix: 'Write an object with "format": "bento/slides" and a non-empty "slides" array (the compact form adds "compact": true).' })
       out.load.dropped = out.load.dropped.map((d) => ({ ...d, fix: dropFix(d.reason) }))
     }
@@ -447,7 +480,7 @@ async function main() {
         return (await Promise.all(await window.bento.renderAll())).map((r, k) => ({ url: r && r.ok ? r.dataUrl : `failed: ${r ? r.err : 'no result'}`, slide: shown[k] && shown[k].slide, n: shown[k] && shown[k].n }))
       })
       out.shots = shotsOf ? 'renderAll' : 'show'
-      if (!shotsOf) shotsOf = await photographShow(browser, deck, await page.evaluate(() => window.bento.doc.size))
+      if (!shotsOf) shotsOf = await photographShow(browser, deck, await page.evaluate(() => window.bento.doc.size), bootSeconds)
       const failed = shotsOf.map((p, k) => (p.url.startsWith('failed') ? `picture ${k + 1} (slide ${p.n}, ${p.slide}): ${p.url}` : null)).filter(Boolean)
       if (failed.length) out.renderFailed = failed
       out.pictures = []
@@ -468,6 +501,12 @@ async function main() {
 }
 
 if (require.main === module) {
-  main().catch((e) => { console.error(JSON.stringify({ error: e.message, fix: e.fix || 'Check the arguments: node drive.cjs --help' })); process.exit(e.exit || 1) })
+  // one line of JSON whatever stopped it: never a stack, never the page's call log
+  main().catch((e) => {
+    const known = !!e.fix
+    console.error(JSON.stringify({ error: known ? String(e.message) : `drive.cjs stopped: ${firstLine(e && e.message)}`,
+      fix: e.fix || 'This error has no advice of its own. Check the arguments (node drive.cjs --help), open the deck in a browser to see whether it opens, check doc.json against window.bento.schema(), and run drive.cjs again.' }))
+    process.exit(e.exit || 1)
+  })
 }
-module.exports = { FIXES, fixFor, dropFix, roleLosses, assetFindings, staleColours, frameSpills, rgbOf, coloursIn }
+module.exports = { FIXES, fixFor, dropFix, roleLosses, assetFindings, staleColours, frameSpills, rgbOf, coloursIn, textShapes, firstLine }

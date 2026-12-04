@@ -55,7 +55,7 @@
 //   browser). Every complete JSON example in the skill loads through the
 //   real loader with nothing dropped and no error finding.
 
-import { readFileSync, readdirSync, statSync, mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync, mkdtempSync, writeFileSync, rmSync, existsSync, truncateSync } from 'node:fs'
 import { join, dirname, basename } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync, spawn } from 'node:child_process'
@@ -73,6 +73,8 @@ import { TOKEN_TYPES, tokenValue } from '../slides/src/tokens.ts'
 import { codeFontStack } from '../slides/src/render.ts'
 import { validateDoc } from '../slides/src/validate.ts'
 import { PALETTE_SLOTS, paletteOf } from '../slides/src/palette.ts'
+import { referencedAssetKeys } from '../slides/src/assets.ts'
+import { LIMITS, sanitizeAssets } from '../slides/src/untrusted.ts'
 import { starterDoc } from '../slides/src/starterdeck.ts'
 import { CHART_PRESETS } from '../kernel/src/charts.ts'
 import { LANGS } from '../kernel/src/tokenize.ts'
@@ -1239,7 +1241,7 @@ console.log('\nstale-colour reads every notation, gradients and tokens (FU-63 ro
 console.log('\nthe scripts name what they cannot read (FU-63 round 1, findings 3 and 4)\n')
 {
   ok(/Shapes the app tolerates and drops when it opens the deck \(a `null` element, a `null` token\) are listed under `problems`/.test(flat(ed)) && /For a compact block the fix is to copy the app the skill bundles \(`assets\/Bento_Slides\.bento\.html`\) to a new name and load the block's JSON into that copy with `drive\.cjs`/.test(flat(ed)), 'editing.md documents problems and the compact-block fix (scripts/test-skill-scripts-fuzz.mjs runs them)')
-  ok(/`TIMEOUT=90` gives the app 90 s instead of 30 to open the deck/.test(flat(app)) && /an app that did not finish opening the deck in time/.test(flat(app)), 'app.md documents TIMEOUT and the boot failure')
+  ok(/`TIMEOUT=90` gives the app 90 s instead of 30 to open the deck, both times it opens it: in the editor to load and check, and in the show for the pictures/.test(flat(app)) && /an app that did not finish opening the deck in time/.test(flat(app)), 'app.md documents TIMEOUT and the boot failure')
 }
 
 console.log('\na picture placed by role keeps what applyLayout keeps (FU-63 round 1, finding 1)\n')
@@ -1345,6 +1347,56 @@ console.log('\nthe review notes: fresh decks bind, layout-only frames, light and
   } finally { rmSync(dir, { recursive: true, force: true }) }
   ok(/node scripts\/splice\.mjs deck\.bento\.html --asset logo logo\.svg/.test(flat(ed)), 'editing.md documents --asset')
   ok(/`findings`: `\{ severity, code, message, fix \}`, plus `slide`, `element` and `path` where the finding has one/.test(flat(app)), 'app.md says slide, element and path appear only where they apply')
+}
+
+console.log('\n--asset names every user, refuses what the app would drop, and reads its flags anywhere (FU-63 round 2, finding 3)\n')
+{
+  const dir = mkdtempSync(join(tmpdir(), 'skill-asset2-'))
+  try {
+    const at = (id: string, o: Record<string, unknown>) => ({ id, x: 0, y: 0, w: 10, h: 10, rotation: 0, opacity: 1, ...o })
+    // one key named in every form the app's save counts (slides/src/assets.ts referencedAssetKeys)
+    const doc = { format: 'bento/slides', docId: 'keep', slides: [{ id: 's', background: '#FFFFFF', transition: 'none', notes: '', elements: [
+        at('img', { type: 'image', src: 'asset:k', fit: 'cover', radius: 0 }), at('vid', { type: 'media', kind: 'video', src: 'https://x.test/v.mp4', poster: 'asset:k' }),
+        at('code', { type: 'code', lang: 'js', content: 'x', grammarAssetId: 'k', themeAssetId: 'k' }), at('emb', { type: 'embed', doc: 'asset:k', view: 'asset:other' }),
+        at('mark', { type: 'svg', asset: 'logo' })] }],
+      layouts: [{ id: 'L', name: 'L', background: '#FFFFFF', transition: 'fade', notes: '', elements: [at('lmark', { type: 'svg', asset: 'logo' }), at('limg', { type: 'image', src: 'asset:k', fit: 'cover', radius: 0 })] }],
+      fonts: [{ family: 'F', asset: 'k' }], assets: { k: 'data:image/png;base64,AAAA', logo: '<svg xmlns="http://www.w3.org/2000/svg"/>' } }
+    writeFileSync(join(dir, 'deck.bento.html'), `<html><script type="application/bento+json" id="bento-doc">\n${JSON.stringify(doc)}\n</script></html>`)
+    writeFileSync(join(dir, 'p.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47])); writeFileSync(join(dir, 'l.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>')
+    const sp = (args: string[]) => spawnSync(process.execPath, [join(root, DIR, 'scripts/splice.mjs'), ...args], { cwd: dir, encoding: 'utf8' })
+    const js = (t: string) => { try { return JSON.parse(t) } catch { return null } }
+    const appKeys = [...referencedAssetKeys(doc as unknown as Parameters<typeof referencedAssetKeys>[0])].sort()
+    const k = js(sp(['deck.bento.html', '--asset', 'k', 'p.png']).stdout), logo = js(sp(['deck.bento.html', '--asset', 'logo', 'l.svg']).stdout)
+    ok(JSON.stringify(appKeys) === '["k","logo","other"]' && JSON.stringify(k?.usedBy) === '["s/img (image)","s/vid (media poster)","s/code (code grammarAssetId)","s/code (code themeAssetId)","s/emb (embed doc)","layout L/limg (image)","fonts/F"]',
+      `usedBy names every form the app's save counts, layouts included (${JSON.stringify(k?.usedBy)})`)
+    ok(JSON.stringify(logo?.usedBy) === '["s/mark (svg)","layout L/lmark (svg)"]' && logo.replaced === true, `a logo used in a layout is found there (${JSON.stringify(logo?.usedBy)})`)
+    const proto = sp(['deck.bento.html', '--asset', '__proto__', 'l.svg']), fresh = js(sp(['deck.bento.html', '--asset', 'toString', 'l.svg']).stdout)
+    ok(proto.status === 1 && /"__proto__" is not usable as an asset key: the app drops it/.test(js(proto.stderr)?.error ?? '') && sanitizeAssets(JSON.parse('{"__proto__":"x","a":"y"}')).a === 'y' && !Object.prototype.hasOwnProperty.call(sanitizeAssets(JSON.parse('{"__proto__":"x"}')), '__proto__'),
+      'the app drops an asset keyed __proto__, and --asset refuses it')
+    ok(fresh?.replaced === false && /nothing in the deck names "toString" yet/.test(fresh.note ?? ''), `a key the map does not own (toString) is not "replaced", and an unused key gets the note (${JSON.stringify(fresh)})`)
+    const first = js(sp(['deck.bento.html', '--data-uri', '--asset', 'pic', 'l.svg']).stdout), mid = js(sp(['--asset', 'deck.bento.html', 'pic2', '--data-uri', 'l.svg']).stdout)
+    ok(first?.asset === 'pic' && first.form === 'data URI' && mid?.asset === 'pic2' && mid.form === 'data URI', `--data-uri and --asset may come anywhere (${JSON.stringify(first)})`)
+    const wrongA = sp(['deck.bento.html', '--asset', 'k', 'l.svg']), wrongB = sp(['deck.bento.html', '--asset', 'logo', 'p.png'])
+    ok(wrongA.status === 1 && /used by a picture, clip or font, which needs a data URI/.test(wrongA.stderr) && /--data-uri/.test(wrongA.stderr) && wrongB.status === 1 && /drawn by an svg element/.test(wrongB.stderr), 'a form the key\'s users cannot read is refused, with the flag that fixes it')
+    // a file whose stored form passes the app's limit: refused before it is read (a sparse file)
+    const big = join(dir, 'big.mp4'); writeFileSync(big, ''); truncateSync(big, 400 * 1024 * 1024)
+    const huge = sp(['deck.bento.html', '--asset', 'clip', 'big.mp4']), herr = js(huge.stderr)
+    ok(huge.status === 1 && /big\.mp4 is too big to embed: it would be 559,240,558 characters in the deck/.test(herr?.error ?? '') && /33,554,432/.test(herr.error) && /smaller file/.test(herr.fix) && LIMITS.asset === 33554432
+      && Object.keys(sanitizeAssets({ a: 'x'.repeat(LIMITS.asset + 1), b: 'x'.repeat(10) })).join() === 'b', `a 400 MB file is refused as too big to embed, at the limit past which the app drops an asset (${herr?.error?.slice(0, 120) ?? huge.stderr.slice(0, 120)})`)
+    ok(/It refuses a file whose stored form would pass 32 MiB \(the app's document gate drops a longer asset\), a form the key's users cannot read/.test(flat(ed)) && /`--data-uri` may come before or after the key/.test(flat(ed)), 'editing.md documents what --asset names and refuses')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+}
+
+console.log('\ndrive.cjs: one line for a load the app stops on, and TIMEOUT for both page opens (FU-63 round 2, findings 2 and 4)\n')
+{
+  const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as { textShapes?: (d: unknown) => string[]; firstLine?: (m: string) => string }
+  const shapes = (drive.textShapes ?? (() => []))({ compact: true, slides: [{ layout: 'title', elements: [{ role: 'title', html: null }, { id: 'b', role: 'body', html: 3 }, { id: 'ok', html: 'x' }] }], layouts: [{ elements: [{ id: 'l', md: { a: 1 } }] }] })
+  ok(JSON.stringify(shapes) === JSON.stringify(['slides[0].elements[0] (role "title") has "html": null, not a string', 'slides[0].elements[1] ("b", role "body") has "html": 3, not a string', 'layouts[0].elements[0] ("l") has "md": {"a":1}, not a string']), `drive.cjs names each text whose html or md is not a string, with its path (${JSON.stringify(shapes)})`)
+  ok((drive.firstLine ?? String)('page.evaluate: TypeError: e.html.replace is not a function\n    at ve (bento-slides.js:1:14953)') === 'TypeError: e.html.replace is not a function', 'the page\'s error comes as its first line, without the stack')
+  const src = readFileSync(join(root, DIR, 'scripts/drive.cjs'), 'utf8')
+  const show = /async function photographShow\(browser, file, size, bootSeconds = 30\) \{[\s\S]*?\n\}/.exec(src)?.[0] ?? ''
+  ok(/waitForSelector\([^)]*\{ timeout: bootSeconds \* 1000 \}\)/.test(show) && !/30000/.test(show) && /photographShow\(browser, deck, [^\n]*, bootSeconds\)/.test(src), 'photographShow waits as long as TIMEOUT says, and is handed it')
+  ok(/still comes as one line: `drive\.cjs stopped:` and the error's first line, without the stack/.test(flat(app)) && /it names each element whose `html` or `md` is not a string/.test(flat(app)), 'app.md says what a load the app stops on and an unforeseen error look like')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
