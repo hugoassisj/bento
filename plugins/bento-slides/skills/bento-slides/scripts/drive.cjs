@@ -241,6 +241,8 @@ function staleColours(oldTheme, doc, drawings = {}) {
     .filter(([, , o, n]) => o && n && !sameRgb(o.rgb, n.rgb))
   if (!changed.length) return []
   const out = []
+  // a theme colour's palette slot, as themeRefs names it
+  const slotOf = (k) => ({ background: 'bg1', color: 'tx1', accent: 'accent1' })[k] || k.replace(/^palette\./, '')
   // where the old colour lives in the new theme, if anywhere (an accent moved to accent2, a light and dark swap)
   const nowIn = (rgb) => Object.entries(after).filter(([, v]) => typeof v === 'string' && coloursIn(v).some((c) => sameRgb(c.rgb, rgb))).map(([k]) => k)
   const hits = (text) => { const found = []; for (const c of coloursIn(text)) for (const [k, v, o] of changed) if (sameRgb(c.rgb, o.rgb)) found.push([k, v, c.text, o.rgb]); return found }
@@ -257,7 +259,7 @@ function staleColours(oldTheme, doc, drawings = {}) {
       for (const [k, v, as, rgb] of hits(value)) {
         const moved = nowIn(rgb)
         out.push({ severity: 'warning', code: 'stale-colour', ...at, path,
-          message: `${path} is still ${as}${as.toLowerCase() === v.toLowerCase() ? '' : ` (the colour of ${v})`}, the old theme ${k}; the theme now says ${after[k]}${moved.length ? `, and ${moved.join(' and ')} now holds the old colour: if this copy is meant to follow ${moved.join(' or ')}, bind it there with themeRefs` : ''}.` })
+          message: `${path} is still ${as}${as.toLowerCase() === v.toLowerCase() ? '' : ` (the colour of ${v})`}, the old theme ${k}; the theme now says ${after[k]} (slot ${slotOf(k)})${moved.length ? `. ${moved.map(slotOf).join(' and ')} now ${moved.length > 1 ? 'hold' : 'holds'} the old colour: bind this copy to ${moved.map(slotOf).join(' or ')} only if it is meant to keep that colour` : ''}.` })
       }
     } else if (Array.isArray(value)) value.forEach((x, i) => look(x, `${path}[${i}]`, at, refs))
     else if (value && typeof value === 'object') for (const [k, x] of Object.entries(value)) if (k !== 'themeRefs') look(x, path ? `${path}.${k}` : k, at, refs)

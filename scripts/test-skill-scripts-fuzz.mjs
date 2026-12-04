@@ -141,6 +141,12 @@ try {
   ]
   const namedRuns = await Promise.all(named.map(([s, a]) => run(s, a)))
   named.forEach(([s, a, want], i) => { const r = namedRuns[i]; ok(r.status === 1 && verdict(r) === '' && want.test(parsed(r.err)?.error ?? ''), `${s} ${a.join(' ')}: one {error, fix} naming it (${(parsed(r.err)?.error ?? r.err).slice(0, 90)})`) })
+  // an object with its own "toString" key where a string or number belongs, at every spot inspect writes into text
+  const odd = base(), O = { toString: 1 }
+  odd.slides[0].elements[0].themeRefs.color = O; odd.slides[0].elements[2].component.id = O; odd.slides[0].elements[2].groupId = [O]; odd.slides[0].elements[2].x = O; odd.size.width = O
+  put('to-string.bento.html', wrap(odd))
+  const [o1, o2] = await Promise.all([run('inspect.mjs', ['to-string.bento.html']), run('inspect.mjs', ['to-string.bento.html', '--slide', '1'])])
+  ok(o1.status === 0 && o2.status === 0 && verdict(o1) === '' && verdict(o2) === '' && /"component":"\{\\"toString\\":1\} main"/.test(o2.out), `inspect reads {"toString": 1} in a ref, a component id, a group, a box and the size as data, not as text to convert (${(o2.out || o2.err).slice(0, 80)})`)
   const [before, after] = await Promise.all([run('splice.mjs', ['asset-target.bento.html', '--data-uri', '--asset', 'pic', 'mark.svg']), run('splice.mjs', ['target.bento.html', '--asset', 'pic', 'mark.svg', '--data-uri'])])
   const rb = parsed(before.out), ra = parsed(after.out)
   ok(before.status === 0 && after.status === 0 && rb?.asset === 'pic' && ra?.asset === 'pic' && rb.form === 'data URI' && ra.form === 'data URI' && rb.replaced === false && /the app's next save drops it/.test(rb.note ?? ''), `--data-uri before or after the key; a key the map lacks is not "replaced", and an unused one gets the note (${before.out.slice(0, 80) || before.err.slice(0, 80)})`)

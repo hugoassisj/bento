@@ -35,6 +35,8 @@ if (!block[1].trim()) { console.log('{"empty": true}'); process.exit(0) }
 let parsed
 try { parsed = JSON.parse(block[1]) } catch (e) { fail(`the #bento-doc block is not JSON (${e.message}); the app would open its starter deck instead`, 'Do not write into this file: ask the user for an intact copy of the deck, or for its JSON (Copy document JSON).') }
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
+// a value written into text: an object (one with its own "toString" key included) is shown as its JSON, never converted
+const txt = (v) => (typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : v == null ? '' : JSON.stringify(v))
 if (!isObj(parsed)) fail(`the #bento-doc block holds ${JSON.stringify(parsed)}, not a document; the app opens its starter deck in its place`, 'Write a whole document into the block (splice.mjs, or drive.cjs with a doc.json), as into the empty app.')
 const { collab, assets, ...raw } = parsed
 if (raw.format !== undefined && typeof raw.format !== 'string') fail(`the deck's "format" is ${JSON.stringify(raw.format)}, not a string: the app does not read it as a bento/slides document`, 'Ask the user for the deck as the app saved it ("format": "bento/slides").')
@@ -65,12 +67,12 @@ if (wanted !== undefined) {
   const n = /^\d+$/.test(wanted) ? Number(wanted) - 1 : doc.slides.findIndex((s) => s.id === wanted)
   const s = doc.slides[n]
   if (!s) fail(`no slide ${wanted}: the deck has ${doc.slides.length} slides`, 'Pass a 1-based slide number or a slide id from the outline (node inspect.mjs deck.bento.html).')
-  const plain = (h) => String(h ?? '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
+  const plain = (h) => txt(h).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
   console.log(JSON.stringify({ ...(problems.length ? { problems } : {}), n: n + 1, id: s.id, layout: s.layout, transition: s.transition, background: s.background, ...(s.themeRefs?.background ? { backgroundBound: s.themeRefs.background } : {}), ...(s.stateOf ? { stateOf: s.stateOf } : {}), ...(s.hidden ? { hidden: true } : {}),
     elements: s.elements.map((e) => ({ id: e.id, type: e.type, box: [e.x, e.y, e.w, e.h],
       ...(e.type === 'text' ? { text: plain(e.html) } : {}), ...(e.type === 'code' ? { text: plain(e.content) } : {}),
       ...(e.layout ? { frame: e.layout.dir } : {}), ...(e.parentId ? { parent: e.parentId } : {}), ...(e.sizing ? { sizing: e.sizing } : {}),
-      ...(e.component ? { component: `${e.component.id} ${e.component.main ? 'main' : 'copy'}${e.component.over?.length ? ` over ${e.component.over.join(',')}` : ''}` } : {}),
+      ...(e.component ? { component: `${txt(e.component.id)} ${e.component.main ? 'main' : 'copy'}${Array.isArray(e.component.over) && e.component.over.length ? ` over ${e.component.over.map(txt).join(',')}` : ''}` } : {}),
       ...(e.groupId ? { group: e.groupId } : {}), ...(e.role ? { role: e.role } : {}), ...(e.fx?.step ? { step: e.fx.step } : {}),
       ...(e.themeRefs ? { bound: Object.keys(e.themeRefs) } : {}), ...(e.source ? { source: e.source } : {}), ...(e.type === 'svg' ? { asset: e.asset ?? null } : {}),
       ...(typeof e.src === 'string' ? { src: e.src.startsWith('data:') ? 'data URI' : e.src.slice(0, 60) } : {}) })) }))
@@ -88,17 +90,17 @@ for (const s of doc.slides) {
     const keys = h === s ? ['background'] : BINDABLE
     const tops = new Set(Object.keys(h.themeRefs ?? {}).map((p) => p.split('.')[0]))
     for (const k of keys) if (h[k] !== undefined) { values++; if (tops.has(k)) bound++ }
-    for (const r of Object.values(h.themeRefs ?? {})) refs.set(r, (refs.get(r) ?? 0) + 1)
+    for (const r of Object.values(h.themeRefs ?? {})) if (typeof r === 'string') refs.set(r, (refs.get(r) ?? 0) + 1) // a ref that is not a string binds nothing
   }
   for (const e of s.elements) {
     if (!e.component) continue
-    const c = (components[e.component.id] ??= { main: null, copies: new Set() })
+    const c = (components[txt(e.component.id)] ??= { main: null, copies: new Set() })
     if (e.component.main) (c.main ??= { slide: s.id, name: e.groupName ?? e.name ?? '', ids: [] }).ids.push(e.id)
-    else c.copies.add(`${s.id}/${e.groupId ?? e.id}`)
+    else c.copies.add(`${txt(s.id)}/${txt(e.groupId ?? e.id)}`)
   }
 }
-const W = doc.size?.width ?? 1280
-const boxes = doc.slides.flatMap((s) => s.elements).filter((e) => e.type === 'text' && e.w < W * 0.9)
+const W = typeof doc.size?.width === 'number' ? doc.size.width : 1280
+const boxes = doc.slides.flatMap((s) => s.elements).filter((e) => e.type === 'text' && typeof e.x === 'number' && typeof e.w === 'number' && e.w < W * 0.9)
 const modes = (Array.isArray(tk?.modes) ? tk.modes : []).filter((m) => typeof m === 'string')
 if (!modes.length) modes.push('default')
 const mode = modes.includes(tk?.mode) ? tk.mode : modes[0] // as the app picks it

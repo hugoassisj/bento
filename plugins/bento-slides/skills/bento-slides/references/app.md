@@ -48,8 +48,8 @@ pictures.
     deck's `layouts`. A key bound by `themeRefs` (the element's or the
     slide's) is skipped, since the app recoloured it; an unbound copy is
     reported even when another slot now holds the old colour (a light and
-    dark swap, an accent moved to `accent2`), and the message names that
-    slot. An svg drawing that paints in it is noted at `info`, since a logo
+    dark swap, an accent moved to `accent2`): the message names the slot the
+    copy follows and the slot that holds the old colour now. An svg drawing that paints in it is noted at `info`, since a logo
     may be meant to keep it). `counts` totals them by severity.
   - After a load, `findings` lists only what the load added: the deck's own
     findings from before it are counted under `before` (`stillThere`,
