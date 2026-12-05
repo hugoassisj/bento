@@ -15,7 +15,7 @@
  * null and keep the glyph path in markdown.ts, which commit still converts
  * (bullets.ts), as it does pasted text and decks saved before this.
  */
-import { indentItem, nodeAtPath, offsetOf, outdentItem, placeAt, pointAt, rememberStep, shiftList, spotsOf, touchesGlyphs } from './listindent.ts'
+import { indentItem, keepUnsettled, nodeAtPath, offsetOf, outdentItem, placeAt, pointAt, rememberStep, shiftList, spotsOf, touchesGlyphs } from './listindent.ts'
 
 const BLOCK = new Set(['DIV', 'P', 'UL', 'OL', 'LI', 'H1', 'H2', 'H3', 'PRE', 'TABLE'])
 const isZw = (n: Node) => n.nodeType === Node.TEXT_NODE && /^[​]*$/.test((n as Text).data)
@@ -160,7 +160,7 @@ const breaksLine = (n: Node) => n.nodeName === 'BR' || isBlock(n)
  *  not: between two lists it is a line of its own.) */
 const unseen = (s: string) => /^[ \t\n\r\f\u200b]*$/.test(s)
 /** Nothing to read: any white space, the no-break space included (Chrome
- *  types one for a space next to a letter), and caret spacers. A selection
+ *  types one for a space next to a letter), and caret spacers. A text node
  *  of only such characters does not make its line count. */
 const unread = (s: string) => /^[\s\u200b]*$/.test(s)
 /** Takes no room: a comment (the selection pins below) or unseen text. */
@@ -361,6 +361,7 @@ function settle(node: Node, off: number, forward: boolean): { node: Node; off: n
 /** Put the selection's edges into the text beside them (settle), keeping
  *  its direction, before Tab moves anything (canvas.ts). It looks the same. */
 export function settleSelection(root: HTMLElement) {
+  keepUnsettled(null)
   const sel = document.getSelection()
   if (!sel?.rangeCount) return
   const range = sel.getRangeAt(0)
@@ -373,8 +374,10 @@ export function settleSelection(root: HTMLElement) {
   const probe = document.createRange()
   probe.setStart(a.node, a.off)
   if (probe.comparePoint(b.node, b.off) < 0) return
-  if (backward) sel.setBaseAndExtent(b.node, b.off, a.node, a.off)
-  else sel.setBaseAndExtent(a.node, a.off, b.node, b.off)
+  keepUnsettled(root, () => {
+    if (backward) sel.setBaseAndExtent(b.node, b.off, a.node, a.off)
+    else sel.setBaseAndExtent(a.node, a.off, b.node, b.off)
+  })
 }
 
 function pinAt(node: Node, off: number): Pin {
@@ -462,9 +465,10 @@ export function shiftLines(root: HTMLElement, dir: 1 | -1): boolean {
       for (let i = texts.indexOf(a.node), end = texts.indexOf(b.node); i >= 0 && i <= end; i++) {
         const t = texts[i]
         const picked = t.data.slice(t === a.node ? a.off : 0, t === b.node ? b.off : t.data.length)
-        // white space alone (a space after a break, a source newline) is
-        // nothing to read, so it does not make its line count
-        if (unread(picked)) continue
+        // a source newline selects nothing; a text node of white space alone
+        // (a space after a break) is nothing to read, so it does not make its
+        // line count. A space selected in a line of words does.
+        if (!picked.replace(/[\t\n\r\f\u200b]/g, '') || unread(t.data)) continue
         const li = itemOf(root, t)
         if (li) { if (!items.includes(li)) items.push(li) } else plain.push(t)
       }

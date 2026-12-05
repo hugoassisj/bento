@@ -194,6 +194,11 @@ export function spotsOf(root: HTMLElement, before: string, sel: Selection): { an
   const anchor = path(sel.anchorNode, sel.anchorOffset)
   const focus = path(sel.focusNode, sel.focusOffset)
   if (!anchor || !focus) return null
+  // the selection as it was before settleSelection (typedlist.ts) moved its
+  // edges into the text, while the box and the settled selection are as
+  // that left them
+  const u = unsettled
+  if (u && u.root === root && u.html === before && u.settled === `${anchor}|${focus}`) return u.spots
   const copy = document.createElement('div')
   copy.innerHTML = before
   const same = (p: number[], n: Node) => {
@@ -201,6 +206,22 @@ export function spotsOf(root: HTMLElement, before: string, sel: Selection): { an
     return !!m && m.nodeType === n.nodeType && m.nodeName === n.nodeName && (m.textContent ?? '') === (n.textContent ?? '')
   }
   return same(anchor, sel.anchorNode!) && same(focus, sel.focusNode!) ? { anchor, focus } : null
+}
+
+let unsettled: { root: HTMLElement; html: string; spots: Spots | null; settled: string } | null = null
+
+/** Remember the selection as it was before its edges were moved into the
+ *  text beside them, so ⌘Z after the step gives that exact selection back;
+ *  null forgets it. */
+export function keepUnsettled(root: HTMLElement | null, settle?: () => void) {
+  const sel = document.getSelection()
+  unsettled = null
+  if (!root || !sel?.rangeCount) return
+  const html = root.innerHTML
+  const spots = spotsOf(root, html, sel)
+  settle?.()
+  const now = spotsOf(root, html, sel)
+  if (spots && now) unsettled = { root, html, spots, settled: `${now.anchor}|${now.focus}` }
 }
 
 /** Let ⌘Z take back a list step made elsewhere (Tab on a plain line or on a

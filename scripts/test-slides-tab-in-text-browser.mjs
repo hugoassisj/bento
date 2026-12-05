@@ -597,6 +597,15 @@ try {
     ok(squash(await selText()) === squash(before), `and the selection is the same text ("${await selText()}")`)
     await commit()
   }
+  // but a space selected inside a line of words is on that line
+  for (const [label, h, want] of [['a space', '<div>One two</div>', '<ul><li>One two</li></ul>'], ['a no-break space', '<div>One&nbsp;two</div>', '<ul><li>One&nbsp;two</li></ul>']]) {
+    await oneBox(h)
+    await editAll()
+    await selectPaths([0, 0, 3], [0, 0, 4])
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === want, `${label} selected between two words: Tab makes its line an item (${norm(await live())})`)
+    await commit()
+  }
 
   console.log('\na selection edge between nodes keeps the selection\n')
   {
