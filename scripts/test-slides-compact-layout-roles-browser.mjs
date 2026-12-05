@@ -414,6 +414,28 @@ try {
   await p.evaluate(() => window.bento.undo()); await p.waitForTimeout(300)
   ok((await doc()).slides[0].elements.filter((e) => e.type === 'image' || e.html === 'LEFT TEXT').length === 2, 'undo brings the picture back beside the text')
 
+  console.log('\nan author frame named like the layout\'s Statistics row keeps its children (FU-70 round 1)\n')
+  const statsOnly = { compact: true, slides: [{ id: 'fa', layout: 'stats', elements: [{ role: 'title', html: 'Stats' }, { role: 'stat1', html: '12%' }, { role: 'label1', html: 'growth' }, { role: 'stat2', html: '4' }, { role: 'label2', html: 'regions' }] }] }
+  const mineFrame = { type: 'shape', id: 'lst-row', name: 'MY FRAME', layout: { dir: 'row', gap: 10, pad: [8, 8, 8, 8] }, fill: '#FFE9A8', x: 60, y: 420, w: 600, h: 120 }
+  const myKids = [{ type: 'text', parentId: 'lst-row', html: 'MY CHILD A', x: 60, y: 420, w: 180, h: 40 }, { type: 'text', parentId: 'lst-row', html: 'MY CHILD B', x: 260, y: 420, w: 180, h: 40 }]
+  await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify(statsOnly)); await p.waitForTimeout(500); await thumb(0)
+  const alone = { s1: await rect('lst-stat1'), s2: await rect('lst-stat2') }
+  const withMine = JSON.parse(JSON.stringify(statsOnly)); withMine.slides[0].elements.push(mineFrame, ...myKids)
+  const fr2 = await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify(withMine)); await p.waitForTimeout(500); await thumb(0)
+  await p.mouse.click(5, 500); await p.waitForTimeout(150)
+  const fdoc = (await doc()).slides[0].elements
+  const myF = fdoc.find((e) => e.name === 'MY FRAME')
+  const box = myF && await rect(myF.id)
+  const kidRects = []
+  for (const k of fdoc.filter((e) => /MY CHILD/.test(e.html ?? ''))) kidRects.push({ ...(await rect(k.id)), in: k.parentId, ...(await p.evaluate((id) => { const r = document.querySelector(`.ed-stage-scale [data-el-id="${id}"]`)?.getBoundingClientRect(); return r ? { b: r.bottom } : {} }, k.id)) })
+  const fb = myF && await p.evaluate((id) => { const r = document.querySelector(`.ed-stage-scale [data-el-id="${id}"]`)?.getBoundingClientRect(); return r ? { l: r.left, t: r.top, r: r.right, b: r.bottom } : null }, myF.id)
+  const after = { s1: await rect('lst-stat1'), s2: await rect('lst-stat2') }
+  await p.screenshot({ path: process.env.BENTO_SHOTS ? `${process.env.BENTO_SHOTS}/fu70-r1-stats-author-frame.png` : '/dev/null' }).catch(() => {})
+  const inside = kidRects.length === 2 && !!fb && kidRects.every((k) => k.in === myF.id && k.x >= fb.l - 1 && k.r <= fb.r + 1 && k.y >= fb.t - 1 && k.b <= fb.b + 1)
+  const still = ['s1', 's2'].every((k) => alone[k] && after[k] && Math.abs(alone[k].x - after[k].x) < 1 && Math.abs(alone[k].y - after[k].y) < 1)
+  ok(!!box && myF.id !== 'lst-row' && inside && still && fr2.dropped.some((d) => d.path.endsWith('/id') && /follows it/.test(d.reason) && !/still mean/.test(d.reason)),
+    `stats + an author frame \`lst-row\` with two children: the children are drawn inside the author's frame (renamed ${myF?.id}), the stat columns do not move (stat1 x ${Math.round(alone.s1?.x)} → ${Math.round(after.s1?.x)}, stat2 x ${Math.round(alone.s2?.x)} → ${Math.round(after.s2?.x)}; children in ${kidRects.map((k) => k.in).join(', ')})`)
+
   console.log('\na title whose html is not text: loadDoc answers with a report, not a stack trace (FU-72)\n')
   const odd = [null, 3, {}, true]
   const oddDeck = { compact: true, slides: odd.map((v, k) => ({ id: `odd${k}`, layout: 'title-content', elements: [{ role: 'title', html: v }, { role: 'body', html: `BODY ${k}` }] })) }

@@ -18,7 +18,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseDocInputReport } from '../slides/src/compactload.ts'
 import { isCompact, provisionalHeight, layoutRoles, expandDocWithStats } from '../slides/src/compact.ts'
-import { slotTakes, textHasContent, type SlideElement } from '../slides/src/model.ts'
+import { slotTakes, textHasContent, builtinLayouts, type SlideElement } from '../slides/src/model.ts'
 import { roleCases, markerOf, PROTO_ROLES } from './lib/compact-role-cases.ts'
 
 let failures = 0
@@ -220,6 +220,75 @@ console.log('\nrandom slides on every built-in layout, expanded and through the 
     `${N} seeded random slides (${protoCases} prototype-named roles, ${collideCases} with ids that clash, ${renamed} renames, ${displaced} set aside; ${loaded} also through the whole loader): nothing lost or invented, one id per element and no duplicate-id from validate(), every rename and placement truthfully reported${[...fails].map(([k, v]) => `\n        FAIL ${v.n}× ${k}: ${v.ex}`).join('')}`)
 }
 
+console.log('\nan author\'s frame, picture or shape named like a layout element: what the author wrote naming it follows it (FU-70 round 1)\n')
+{
+  // seeded: a random layout, its slots partly filled; one or two author
+  // elements (a frame, a picture, a shape) carrying the id of one of its
+  // elements (a slot, a frame, a stat column, a stack's `-2`); frame children,
+  // a connector and a comment naming that id. What the author wrote must land
+  // on the author's element (a child on the first that is a frame), never on
+  // the layout's, and the layout's own elements stay where the layout put them
+  type Obj = Record<string, any>
+  let s = 20261205
+  const rnd = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x80000000 }
+  const pick = <T>(a: T[]): T => a[Math.floor(rnd() * a.length)]
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+  const layouts = builtinLayouts().filter((l) => l.elements.length)
+  const M = Math.max(50, Math.floor((parseInt(process.env.CASES ?? '400', 10) || 400) / 4))
+  const fails = new Map<string, { n: number; ex: string }>()
+  const fail = (k: string, ex: unknown) => { const f = fails.get(k); if (f) f.n++; else fails.set(k, { n: 1, ex: JSON.stringify(ex).slice(0, 700) }) }
+  let followed = 0, viaLoader = 0
+  for (let c = 0; c < M; c++) {
+    const L = pick(layouts)
+    const roles = Object.keys(layoutRoles(L))
+    const T = rnd() < 0.85 ? pick(L.elements).id : `${pick(L.elements).id}-2`
+    const holder = (n: number): Obj => {
+      const r = rnd(), base = { id: T, name: `H${n}`, x: 40 + n * 300, y: 420, w: 260, h: 160 }
+      return r < 0.55 ? { ...base, type: 'shape', shape: 'rect', layout: { dir: pick(['row', 'col']), gap: 8, pad: [8, 8, 8, 8] } } : r < 0.8 ? { ...base, type: 'image', src: PNG } : { ...base, type: 'shape', shape: 'rect' }
+    }
+    const holders = rnd() < 0.7 ? [holder(1)] : [holder(1), holder(2)]
+    const kids = Array.from({ length: Math.floor(rnd() * 3) }, (_, k) => ({ type: 'text', name: `K${k}`, parentId: T, x: 50, y: 430 + k * 50, w: 200, h: 40, html: `KID ${k}` }))
+    const wire = rnd() < 0.6 ? [{ type: 'shape', shape: 'line', name: 'W', x: 100, y: 300, w: 200, h: 1, from: { el: T }, to: { el: rnd() < 0.3 ? T : pick(L.elements).id } }] : []
+    const content = roles.filter(() => rnd() < 0.6).map((r) => ({ role: r, html: `C ${r}` }))
+    const order = [...content, ...holders, ...kids, ...wire].sort(() => rnd() - 0.5)
+    const comments = rnd() < 0.3 ? [{ id: 'c1', elementId: T, text: 'note', author: 'a', ts: 1 }] : []
+    const input = { compact: true, slides: [{ id: 's', layout: L.id, ...(comments.length ? { comments } : {}), elements: order }] }
+    const check = (out: Obj[], cs: Obj[] | undefined, where: string, notes: { path: string; reason: string }[]) => {
+      const by = (n: string) => out.find((e) => e.name === n)
+      const mine = order.filter((e) => holders.includes(e as Obj)).map((h) => by((h as Obj).name)).filter(Boolean) as Obj[] // in the order written
+      if (mine.length !== holders.length) return fail(`${where}: an author element is lost`, { input })
+      const parent = (mine.find((e) => e.type === 'shape' && e.layout) ?? mine[0]).id
+      const end = mine[0].id
+      const ctx = { L: L.id, T, out: out.map((e) => `${e.id}${e.name ? '(' + e.name + ')' : ''}${e.parentId ? ' in ' + e.parentId : ''}`).join(', ') }
+      if (new Set(out.map((e) => e.id)).size !== out.length) fail(`${where}: two elements share an id`, ctx)
+      for (const k of kids) { const o = by(k.name); if (o && o.parentId !== parent) fail(`${where}: an author child is not in the author's frame`, { ...ctx, kid: k.name, in: o.parentId, want: parent }) }
+      for (const w of wire) {
+        const o = by('W')
+        if (!o) fail(`${where}: the author's connector is lost`, ctx)
+        if (o && o.from?.el !== end) fail(`${where}: the author's connector does not start on the author's element`, { ...ctx, from: o.from?.el, want: end })
+        if (o && w.to.el === T && o.to?.el !== end) fail(`${where}: the author's connector does not end on the author's element`, { ...ctx, to: o.to?.el, want: end })
+      }
+      if (comments.length && cs?.[0]?.elementId !== end) fail(`${where}: the author's comment is not on the author's element`, { ...ctx, on: cs?.[0]?.elementId, want: end })
+      // the layout's own elements keep the frame the layout gave them
+      for (const e of out) { const le = L.elements.find((x) => x.id === e.id); if (le && !e.name && (e.parentId ?? null) !== (le.parentId ?? null)) fail(`${where}: a layout element changed frame`, { ...ctx, e: e.id, in: e.parentId, was: le.parentId }) }
+      // every rename note is true: when a layout's element kept the id, nothing the author wrote is said to stay on it
+      if (out.some((e) => e.id === T && !e.name) && notes.some((n) => /still mean/.test(n.reason))) fail(`${where}: a note says an author reference stayed on another element`, { ...ctx, notes: notes.map((n) => n.reason) })
+      if (end !== T) followed++
+    }
+    let r: ReturnType<typeof expandDocWithStats>
+    try { r = expandDocWithStats(JSON.parse(JSON.stringify(input))) } catch (err) { fail('expansion throws', { input, err: String(err) }); continue }
+    check(r.doc.slides[0].elements as unknown as Obj[], (r.doc.slides[0] as unknown as Obj).comments, 'expanded', r.stats.notes)
+    if (c % 4 === 0) {
+      viaLoader++
+      let lr: ReturnType<typeof parseDocInputReport> = null
+      try { lr = parseDocInputReport(JSON.stringify(input), false) } catch (err) { fail('loading throws', { input, err: String(err) }); continue }
+      if (!lr) { fail('does not load', { input }); continue }
+      if (lr.report.findings.findings.some((f) => f.code === 'duplicate-id')) fail('validate() reports a duplicate id', { input })
+      check(lr.doc.slides[0].elements as unknown as Obj[], (lr.doc.slides[0] as unknown as Obj).comments, 'loaded', lr.report.dropped)
+    }
+  }
+  ok(!fails.size && followed > M / 3, `${M} seeded slides with author elements named like a layout's (${followed} renamed with what names them, ${viaLoader} also through the loader): every child, connector end and comment the author wrote is on the author's element, no layout element changes frame, no note says otherwise${[...fails].map(([k, v]) => `\n        FAIL ${v.n}× ${k}: ${v.ex}`).join('')}`)
+}
 
 console.log('\na text whose html is not text loads with a note, through the real loader (FU-72)\n')
 {

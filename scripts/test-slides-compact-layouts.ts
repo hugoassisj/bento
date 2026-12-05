@@ -379,6 +379,39 @@ console.log('\nrole names and ids are the author\'s: a prototype name is a role 
     { id: 'k', type: 'text', parentId: 'fr', x: 10, y: 10, w: 200, h: 40, html: 'K' }] }] })
   const bs = els(both.doc.slides[0])
   ok(unique(bs) && bs.find((e) => e.id === 'k')?.parentId === 'fr' && bs[1].id === 'c-shape-1', `two frames named \`fr\`: which one a child meant cannot be told, so it stays in the first (${show(bs)})`)
+  // the element that kept an id was placed by the layout: what the author
+  // wrote naming that id means the author's own element, never the layout's
+  const row = { type: 'shape', shape: 'rect', id: 'lst-row', x: 60, y: 520, w: 600, h: 120, layout: { dir: 'row', gap: 10, pad: [10, 10, 10, 10] } }
+  const kids = [{ type: 'text', parentId: 'lst-row', x: 70, y: 530, w: 200, h: 40, html: 'KID A' }, { type: 'text', parentId: 'lst-row', x: 280, y: 530, w: 200, h: 40, html: 'KID B' }]
+  const sr = expandDocWithStats({ compact: true, slides: [{ layout: 'stats', elements: [{ role: 'stat1', html: '40%' }, { role: 'stat2', html: '12' }, row, ...kids] }] })
+  const so2 = els(sr.doc.slides[0])
+  const mineRow = so2.find((e) => isObj(e.layout) && e.x === 60)!
+  const inLayoutRow = so2.filter((e) => e.parentId === 'lst-row').map((e) => e.id).join()
+  ok(unique(so2) && mineRow.id !== 'lst-row' && so2.filter((e) => e.parentId === mineRow.id).map((e) => e.html).join() === 'KID A,KID B' && inLayoutRow === 'lst-item1,lst-item2'
+    && sr.stats.notes.filter((n) => n.path.endsWith('/id')).map((n) => n.reason).join(' | ') === `id \`lst-row\` is already used on this slide by layout \`layout-stats\`, so this element is now \`${mineRow.id}\`; what it holds or links to itself follows it`,
+  `stats + an author frame \`lst-row\` with two children: the children stay in the author's frame, the layout's row holds only its stat columns, and the note says they followed (${show(so2)}; layout row holds ${inLayoutRow} | ${sr.stats.notes.map((n) => n.reason).join(' | ')})`)
+  const two = expandDocWithStats({ compact: true, slides: [{ layout: 'stats', elements: [{ role: 'stat1', html: '40%' }, row, { ...row, x: 700 }, ...kids] }] })
+  const tw = els(two.doc.slides[0])
+  const firstMine = tw.find((e) => isObj(e.layout) && e.x === 60)!
+  ok(unique(tw) && tw.filter((e) => e.parentId === firstMine.id).length === 2 && tw.filter((e) => e.parentId === 'lst-row').every((e) => String(e.id).startsWith('lst-item')),
+    `two author frames \`lst-row\` beside the layout's: the children go to the first author frame, never into the layout's row (${tw.map((e) => `${e.id}${e.parentId ? ' in ' + e.parentId : ''}`).join(', ')})`)
+  const wired = expandDocWithStats({ compact: true, slides: [{ layout: 'two-col', comments: [{ id: 'c1', elementId: 'l2c-left', text: 'about the picture', author: 'a', ts: 1 }], elements: [{ role: 'left', html: 'LEFT' },
+    { type: 'image', id: 'l2c-left', x: 600, y: 300, w: 100, h: 100, src: PNG }, { type: 'connector', from: { el: 'l2c-left' }, to: { el: 'l2c-title' } }] }] })
+  const wo = els(wired.doc.slides[0]), wpic = wo.find((e) => e.type === 'image')!, conn = wo.find((e) => e.type === 'connector')!
+  const wc = (wired.doc.slides[0] as unknown as Obj).comments as Obj[]
+  ok(unique(wo) && wpic.id !== 'l2c-left' && (conn.from as Obj).el === wpic.id && (conn.to as Obj).el === 'l2c-title' && wc[0].elementId === wpic.id && wired.stats.notes.filter((n) => n.path.endsWith('/id')).every((n) => !/still mean/.test(n.reason)),
+    `two-col + an author picture \`l2c-left\` with a connector and a comment on it: both follow the picture, not the left column (connector from ${(conn.from as Obj).el}, comment on ${wc[0].elementId}, picture ${wpic.id})`)
+  // a layout frame's own children never follow an author element of that id
+  const kept = so2.filter((e) => String(e.id).startsWith('lst-item')).every((e) => e.parentId === 'lst-row')
+  ok(kept, 'the layout\'s stat columns stay in the layout\'s row')
+  // an author element placed in a slot takes the slot's id: what names its own id follows it (it was left dangling)
+  const roleRef = expandDocWithStats({ compact: true, slides: [{ layout: 'title-content', elements: [{ role: 'title', id: 'hd', html: 'T' }, { type: 'shape', shape: 'rect', id: 'dot', x: 10, y: 10, w: 10, h: 10 }, { type: 'connector', from: { el: 'dot' }, to: { el: 'hd' } }] }] })
+  const rr = els(roleRef.doc.slides[0]), rconn = rr.find((e) => e.type === 'connector')!
+  ok((rconn.to as Obj).el === 'ltc-title' && roleRef.stats.notes.map((n) => `${n.path}: ${n.reason}`).join(' | ') === '/slides/0/elements/0/id: id `hd` is now `ltc-title`, the layout slot this element fills; 1 reference to `hd` follows it',
+    `a connector to a role-placed title's own id \`hd\` follows it to \`ltc-title\`, with one note (to ${(rconn.to as Obj).el} | ${roleRef.stats.notes.map((n) => n.reason).join(' | ')})`)
+  const roleQuiet = expandDocWithStats({ compact: true, slides: [{ layout: 'title-content', elements: [{ role: 'title', id: 'hd', html: 'T' }] }] })
+  ok(!roleQuiet.stats.notes.length, 'a role-placed element with its own id and nothing naming it: no note')
+
   // two copies of one component under one id: the second is its own group
   // (one group would select and move as one), its members named from it
   const main = [
