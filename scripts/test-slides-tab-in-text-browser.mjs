@@ -28,7 +28,12 @@
 //      keeps its size inside the bullet), a numbered list beside the lines
 //      (joined like a bulleted one), an empty item inside the selection
 //      (moves with the rest), a <br> inside bold (each visual line is its
-//      own bullet, bold on both sides). Tab never makes an empty bullet.
+//      own bullet, bold on both sides). Tab never makes an empty bullet;
+//   8. white space alone (a space, a no-break space) never makes a line
+//      count, and a selection edge between nodes (between list items, between
+//      lines of the box, at the start or end of a block or of bold, as other
+//      browsers and scripts place it) keeps the selection: typing after the
+//      Tab replaces the same text.
 import { fileURLToPath } from 'node:url'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const SHELL = process.env.SHELL_HTML || fileURLToPath(new URL('../slides/dist-single/Bento_Slides.bento.html', import.meta.url))
@@ -566,6 +571,102 @@ try {
     await p.keyboard.press('Tab')
     ok(norm(await live()).replace(/ /g, '') === '<ul><li>A</li><li>B</li></ul>', `a line under a list joins it across a newline in the html (${norm(await live())})`)
     await commit()
+  }
+
+  // ── 8. white space and edges between nodes (set through the Selection
+  // API, as other browsers can leave them; the keys are real) ──
+  // a path is child indexes from the box, then the offset
+  const selectPaths = (a, f) => p.evaluate(([s, a, f]) => {
+    const root = document.querySelector(s)
+    const at = (path) => { let n = root; for (const i of path.slice(0, -1)) n = n.childNodes[i]; return [n, path[path.length - 1]] }
+    getSelection().setBaseAndExtent(...at(a), ...at(f))
+    return getSelection().toString()
+  }, [editingInner, a, f])
+  const squash = (t) => t.replace(/[\s​]/g, '')
+  const markersLeft = () => p.evaluate((s) => !!document.createTreeWalker(document.querySelector(s), NodeFilter.SHOW_COMMENT).nextNode(), editingInner)
+
+  console.log('\nwhite space alone never makes a line count\n')
+  for (const [label, h] of [['a space', '<div>One<br> <b>Two</b></div>'], ['a no-break space', '<div>One<br>&nbsp;<b>Two</b></div>']]) {
+    await oneBox(h)
+    await editAll()
+    // from "ne" to the start of the bold: across the break and the white space
+    const before = await selectPaths([0, 0, 1], [0, 3, 0])
+    await p.keyboard.press('Tab')
+    const after = norm(await live())
+    ok(/^<ul><li>One<\/li><\/ul><div>(\s|&nbsp;)<b>Two<\/b><\/div>$/.test(after), `${label} after the break selected with "ne": only One moves, Two stays a plain line (${after})`)
+    ok(squash(await selText()) === squash(before), `and the selection is the same text ("${await selText()}")`)
+    await commit()
+  }
+
+  console.log('\na selection edge between nodes keeps the selection\n')
+  {
+    await oneBox('<ul><li>One</li><li>Two</li><li>Three</li></ul>')
+    await editAll()
+    await selectPaths([0, 2], [0, 2, 0, 3])
+    ok((await selText()) === 'Thr', `an edge between the second and third items selects "Thr" ("${await selText()}")`)
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === '<ul><li>One</li><li>Two<ul><li>Three</li></ul></li></ul>' && (await selText()) === 'Thr', `Tab nests Three and keeps "Thr" selected (${norm(await live())}, "${await selText()}")`)
+    await p.keyboard.type('Z')
+    ok(norm(await live()) === '<ul><li>One</li><li>Two<ul><li>Zee</li></ul></li></ul>', `typing replaces "Thr" (${norm(await live())})`)
+    await commit()
+
+    await oneBox('<ul><li>One<ul><li>Two</li></ul></li><li>Three</li></ul>')
+    await editAll()
+    await selectPaths([0, 0, 1, 0], [0, 0, 1, 0, 0, 2])
+    await p.keyboard.press('Shift+Tab')
+    ok(norm(await live()) === '<ul><li>One</li><li>Two</li><li>Three</li></ul>' && (await selText()) === 'Tw', `an edge at the start of a nested list: Shift+Tab un-nests Two and keeps "Tw" (${norm(await live())}, "${await selText()}")`)
+    await p.keyboard.type('Z')
+    ok(norm(await live()) === '<ul><li>One</li><li>Zo</li><li>Three</li></ul>', `typing replaces it (${norm(await live())})`)
+    await commit()
+
+    // every edge at the level of a list, a line block or the box itself: at
+    // its start, between its children and at its end, as the start of a
+    // selection running to the end and as the end of one from the start
+    const SHAPES = [
+      'Intro<ul><li>One</li><li>Two</li></ul><ol><li>Three</li></ol>',
+      '<div>Alpha</div><p>Beta<br>Gamma</p><div><b>Delta</b></div>',
+    ]
+    let bad = 0
+    let runs = 0
+    for (const h of SHAPES) {
+      await oneBox(h)
+      await editAll()
+      const edges = await p.evaluate((s) => {
+        const root = document.querySelector(s)
+        const out = []
+        const path = (n) => { const a = []; for (; n !== root; n = n.parentNode) a.unshift([...n.parentNode.childNodes].indexOf(n)); return a }
+        for (const el of [root, ...root.querySelectorAll('ul,ol,div,p,li,b')]) for (let i = 0; i <= el.childNodes.length; i++) out.push([...path(el), i])
+        const texts = []; const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+        for (let n = w.nextNode(); n; n = w.nextNode()) texts.push(n)
+        return { edges: out, first: [...path(texts[0]), 0], last: [...path(texts[texts.length - 1]), texts[texts.length - 1].data.length] }
+      }, editingInner)
+      await commit()
+      // one open box per shape: ⌘Z puts it back between runs (checked)
+      await oneBox(h)
+      await editAll()
+      for (const e of edges.edges) for (const [a, f] of [[e, edges.last], [edges.first, e], [edges.last, e]]) {
+        for (const key of ['Tab', 'Shift+Tab']) {
+          runs++
+          const before = await selectPaths(a, f)
+          const html0 = await live()
+          await p.keyboard.press(key)
+          const kept = squash(await selText()) === squash(before)
+          const clean = !(await markersLeft())
+          const moved = (await live()) !== html0
+          let undone = true
+          if (moved) { await p.keyboard.press(`${MOD}+z`); undone = (await live()) === html0 && squash(await selText()) === squash(before) }
+          if (!kept || !clean || !undone) {
+            bad++
+            console.log(`        ${key} ${JSON.stringify(a)}→${JSON.stringify(f)} on ${h}: kept ${kept}, no marker ${clean}, undo ${undone} ("${before}" → "${await selText()}")`)
+            await commit()
+            await oneBox(h)
+            await editAll()
+          }
+        }
+      }
+      await commit()
+    }
+    ok(bad === 0, `every edge between nodes keeps the selection, leaves no marker, and ⌘Z restores both (${runs - bad}/${runs})`)
   }
 
   console.log('\n⌘Z after Tab in a list puts the caret back on its own line\n')
