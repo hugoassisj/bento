@@ -18521,3 +18521,55 @@ named like a layout element, with children, connectors and comments) and
 drawn inside the author's frame and the stat columns do not move). The
 agent-deck property runs 400 slides in the quick check and 5,000 in the
 sweep (`CASES`, `scripts/lib/test-tiers.mjs`).
+
+## 2026-12-05 — slides: one resolver for every reference by id in compact input (FU-70 round 2)
+
+**Replaces** the reference and keeper rules of "compact input never gives two
+elements one id" (2026-12-03: "a layout's slots … come before the author's
+elements", "references follow a renamed element only when they can only mean
+it") and all of "what an author wrote naming their element follows it beside
+a layout's (FU-70 round 1)" except its last bullet (`html` and `md`), which
+stands. Those were special cases that disagreed with each other; this is one
+rule, applied by `resolveIds` in `slides/src/compact.ts`.
+
+- **Order.** Every element on a slide is ranked in the author's order: an
+  element the author wrote, kept as its own, at the index it was written;
+  one that filled a layout slot (or a stacked `<slot>-N`) at the index its
+  content was written; a `use` copy's members at the index of the `use`.
+  After all of them come `like` furniture and then the layout's own
+  elements, in slide order.
+- **Ids.** The first element in that order that carries an id keeps it.
+  Every other carrier is renamed `<slideId>-<type>-<index>` (suffixed if
+  taken), with one note: on the renamed element's `/id` if the author wrote
+  it (saying it no longer morphs with that id when another slide morphs by
+  it and it has no `morphId`), or on the element that kept the id when a
+  layout or `like` element was the one renamed. So an author element written
+  as `lst-row` keeps it and the layout's row is renamed.
+- **References the author wrote** (a frame child's `parentId`, a connector's
+  `from.el` / `to.el`, a chart's `source.tableId`, a comment's `elementId`)
+  list every element that carries the id in that order: by its id on the
+  slide or, for an element that filled a slot (and so took the slot's id),
+  by the id the author gave it. A `parentId` considers only frames, a
+  `source.tableId` only tables, the others every carrier. The reference
+  takes the first candidate. When there was more than one, one note at the
+  reference's path names the element it stayed on; with one, none (a filled
+  slot whose given id is now the slot's says so once, with the count of
+  references that followed). With none, the reference is left as written.
+- **References expansion made** (a layout's item in its row, a slot's
+  content in its item, a copy's member in its frame, `like` furniture in its
+  own frame) bind to the element of that id from the same source and follow
+  it if it is renamed: a layout never loses its row to an author element.
+- **Ruled out, with reasons:** builds (`fx.step`, `fx.order`) sit on the
+  element and move with it; `morphId` / morph-by-id pairs across slides, not
+  within one, so a rename only adds the morph sentence above; `groupId` and
+  `group` are tags shared on purpose, not one element's id (copies stay
+  their own groups, 2026-12-03 follow-up); `link` names a slide or a URL; a
+  `use`'s `component` names a component.
+
+Guarded by `scripts/test-slides-agent-decks.ts` (a property whose oracle
+restates this rule on its own: 5,000 seeded slides in the sweep, 400 in the
+quick check, mixing slot fillers, author elements, layout elements and
+`like` furniture on one pool of ids, through `expandDocWithStats` and the
+loader), `scripts/test-slides-compact-layouts.ts` (every repro from both
+FU-70 reviews) and `scripts/test-slides-compact-layout-roles-browser.mjs`
+(the line drawn from the title, the child drawn inside the layout's row).

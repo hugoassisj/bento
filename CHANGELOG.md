@@ -109,12 +109,14 @@ pre-1.0.
   that is not text at all, loading the deck failed outright. A number now
   shows as written, an empty value leaves the slot's prompt, anything else
   is left out, and the load report says which element and why.
-- **Your own frame keeps its contents beside a layout's.** In a deck an
-  assistant loads, a frame named like part of the layout (its row of
-  statistics, a column) keeps the boxes put inside it, instead of handing
-  them to the layout's own row, where they pushed the statistics aside; a
-  line drawn from your picture starts at your picture; and a line drawn to a
-  title placed by its role now reaches that title.
+- **When two things on a slide share a name, the first one written wins.**
+  In a deck an assistant loads, a frame named like part of the layout (its
+  row of statistics, a column) keeps that name and the boxes put inside it,
+  instead of handing them to the layout's own row, where they pushed the
+  statistics aside. A line or a comment aimed at a shared name goes to the
+  first thing written with it, the layout's own parts counting last, and
+  the load report says where it went; a line drawn to a title placed by its
+  role reaches that title.
 
 ## [1.3.0] — 2026-11-22
 

@@ -140,10 +140,14 @@ the element's `/id`. A text's `html` (or `md`) is a string: a number is taken
 as its digits, `null` as an empty text (the slot keeps its prompt), and an
 object, list or boolean is left out, each with a note at its path; with both,
 a string wins over a number and `html` over `md`. `text` is not a key of a
-text element (write `html` or `md`). A frame child, connector end or comment
-you write naming one of your own elements means yours, even when a layout
-element has that id too; and naming an element you placed in a slot by a role
-follows it to the slot's id. An `image` role takes
+text element (write `html` or `md`). When several elements on a slide carry
+one id, the first in your order keeps it (an element in a slot counts where
+you wrote it; the layout's own elements and `like` furniture count after all
+of yours) and the others are renamed. A frame child, connector end, chart
+`source.tableId` or comment naming that id means the first of them (a frame
+child only a frame, a chart only a table), including an element you placed
+in a slot by the id you gave it; when there was a choice, `dropped` says
+which one it stayed on. An `image` role takes
 an image element and puts the picture in the slot; a `chart` role takes a chart
 or a table the same way. In `stats`, `big-number`, `timeline` and
 `chart-figures` the slots sit in auto-layout frames and follow the deck's
