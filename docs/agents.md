@@ -450,10 +450,13 @@ on every edit). Your patch is not blamed for that, and ops that write
 nothing there are taken. But an op that writes an element that keeps
 moving, places something in its frame, or adds a slide copied from it is
 refused, even when the value is already there: nothing written there can be
-confirmed. The reason names the element, the connector that moves it and
-the way out, `{ op: 'set', id: '20/cl', parentId: null }` (or deleting that
-connector). That op is taken, and the slide then settles. `delete`,
-`remove` and `move` work there as anywhere, since what they do is exact. A field you write on a
+confirmed. The reason names the element, every connector in a frame there
+that keeps moving, and the way out as one op list to send as it is, e.g.
+`send [{"op":"set","id":"20/cl","parentId":null},{"op":"set","id":"20/cl2","parentId":null}]`.
+Those connectors have to leave in the same patch: one of them sent alone is
+refused, naming the rest. Sent together they are taken and the slide then
+settles, so the write that was refused can follow. `delete`, `remove` and
+`move` work there as anywhere, since what they do is exact. A field you write on a
 component copy becomes the copy's own, so a main and a copy can be changed
 in one patch. `loads` names the remote addresses it introduced (a picture the
 deck will fetch, a link). A patch carries 500 ops at most; over that it is

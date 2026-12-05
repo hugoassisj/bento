@@ -17,8 +17,9 @@
 // nothing is cut or coerced; a layout, a bound gap and an own-opacity binding
 // (" /a") are never dropped in silence; notes are only said when true; a
 // reply is bounded and ok means taken. On a deck that keeps moving before
-// the patch (Shift+A on two shapes and their connector), a write to what
-// moves is refused with the way out, and the rest of the deck still settles.
+// the patch (Shift+A on three shapes and two connectors), a write to what
+// moves is refused with the way out (every connector that has to leave the
+// frame, as one op list), which settles it; the rest of the deck settles.
 //
 // The network is closed: http(s) aborted, WebSockets answered by a closed
 // mock, offline mode on before the page loads.
@@ -451,20 +452,22 @@ try {
     await ctx.close()
   }
 
-  console.log('\ntwo shapes and their connector wrapped by hand (Shift+A) keep moving: writes to them are refused, the rest settles')
+  console.log('\nthree shapes and two connectors wrapped by hand (Shift+A) keep moving: writes to them are refused, the advice settles them, the rest settles')
   {
     const { ctx, page, errors } = await open(plain)
     await page.evaluate(() => window.bento.patch([{ op: 'add', after: 19, layout: 'blank', id: 'cx', elements: [
       { type: 'shape', shape: 'rect', id: 'ra', x: 200, y: 300, w: 160, h: 120, fill: '#888888' },
       { type: 'shape', shape: 'rect', id: 'rb', x: 800, y: 300, w: 160, h: 120, fill: '#888888' },
-      { type: 'shape', shape: 'line', id: 'cl', x: 360, y: 358, w: 440, h: 4, fill: '#000000', from: { el: 'ra' }, to: { el: 'rb' } }] }]))
+      { type: 'shape', shape: 'rect', id: 'rc', x: 500, y: 540, w: 160, h: 120, fill: '#888888' },
+      { type: 'shape', shape: 'line', id: 'cl', x: 360, y: 358, w: 440, h: 4, fill: '#000000', from: { el: 'ra' }, to: { el: 'rb' } },
+      { type: 'shape', shape: 'line', id: 'cl2', x: 360, y: 400, w: 200, h: 4, fill: '#000000', from: { el: 'ra' }, to: { el: 'rc' } }] }]))
     await page.evaluate(() => document.querySelectorAll('.ed-thumb')[19].click())
     await page.waitForTimeout(400)
     const mid = (id) => page.evaluate((id) => { const r = document.querySelector(`.ed-stage-scale [data-el-id="${id}"]`).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } }, id)
-    const pa = await mid('ra'), pb = await mid('rb'), pl = await mid('cl')
+    const pa = await mid('ra'), pb = await mid('rb'), pc = await mid('rc'), pl = await mid('cl'), pl2 = await mid('cl2')
     await page.mouse.click(pa.x, pa.y)
     await page.waitForTimeout(100)
-    for (const q of [pb, pl]) { await page.keyboard.down('Shift'); await page.mouse.click(q.x, q.y); await page.keyboard.up('Shift'); await page.waitForTimeout(150) }
+    for (const q of [pb, pc, pl, pl2]) { await page.keyboard.down('Shift'); await page.mouse.click(q.x, q.y); await page.keyboard.up('Shift'); await page.waitForTimeout(150) }
     await page.keyboard.press('Shift+A')
     await page.waitForTimeout(400)
     const run = await page.evaluate(() => {
@@ -476,6 +479,7 @@ try {
       const j = JSON.stringify(b.doc)
       const fw = b.patch([{ op: 'set', id: `20/${F}`, w: 900 }])
       const cw = b.patch([{ op: 'set', id: '20/cl', w: 50 }])
+      const one = b.patch([{ op: 'set', id: '20/cl', parentId: null }])
       const untouched = JSON.stringify(b.doc) === j
       b.undo()
       const noStep = b.doc.slides[2].notes === notes3 // the undo took the marker: the refusals left no step
@@ -489,20 +493,24 @@ try {
       b.undo(); b.undo(); b.redo()
       const s1redo = JSON.stringify(b.doc.slides[0].elements) === s1
       b.undo()
-      // the way out the refusal names: the connector out of its frame; then it settles
-      const out = b.patch([{ op: 'set', id: '20/cl', parentId: null }])
+      // the way out the refusal names, sent as it is: both connectors out of
+      // the frame; then it settles
+      const way = JSON.parse(/send (\[.*\])$/.exec(fw.skipped[0]?.reason ?? '')?.[1] ?? '[]')
+      const out = b.patch(way)
       const s20out = JSON.stringify(s20().elements)
       b.patch([{ op: 'notes', slide: 2, text: 'after' }])
       const settled = JSON.stringify(s20().elements) === s20out
       const kept = b.patch([{ op: 'set', id: `20/${F}`, layout: { hug: false }, w: 900 }])
-      return { F, grows, fw, cw, untouched, noStep, slow, s1next, s1redo, out, settled, kept, w: el(F).w }
+      return { F, grows, fw, cw, one, way, untouched, noStep, slow, s1next, s1redo, out, settled, kept, w: el(F).w }
     })
-    ok(run.F && run.grows, `Shift+A on two shapes and their connector makes frame ${run.F}, which grows on an unrelated commit`)
-    ok(!run.fw.ok && !run.fw.committed && run.fw.skipped[0]?.reason === `20/${run.F} keeps moving before this patch (connector 20/cl in frame ${run.F} moves it), so a write to it cannot be confirmed: take 20/cl out with "parentId": null first`, `the frame's width is refused, naming it, the connector and the way out (${run.fw.skipped[0]?.reason})`)
-    ok(!run.cw.ok && run.cw.skipped[0]?.reason === `20/cl keeps moving before this patch (a connector in frame ${run.F}), so a write to it cannot be confirmed: take it out with "parentId": null first`, `the connector's width is refused (${run.cw.skipped[0]?.reason})`)
-    ok(run.untouched && run.noStep, 'both refusals leave the deck as it was and make no undo step')
+    ok(run.F && run.grows, `Shift+A on three shapes and two connectors makes frame ${run.F}, which grows on an unrelated commit`)
+    const both = `connectors 20/cl in frame ${run.F}, 20/cl2 in frame ${run.F} move it`, list = '[{"op":"set","id":"20/cl","parentId":null},{"op":"set","id":"20/cl2","parentId":null}]'
+    ok(!run.fw.ok && !run.fw.committed && run.fw.skipped[0]?.reason === `20/${run.F} keeps moving before this patch (${both}), so a write to it cannot be confirmed: take them out of the frame, in this patch or before it: send ${list}`, `the frame's width is refused, naming it, both connectors and the way out as one op list (${run.fw.skipped[0]?.reason})`)
+    ok(!run.cw.ok && run.cw.skipped[0]?.reason === `20/cl keeps moving before this patch (${both}), so a write to it cannot be confirmed: take them out of the frame, in this patch or before it: send ${list}`, `the connector's width is refused (${run.cw.skipped[0]?.reason})`)
+    ok(!run.one.ok && run.one.skipped[0]?.reason === `20/cl keeps moving before this patch (${both}), so a write to it cannot be confirmed: 20/cl2 must leave in the same patch: send ${list}`, `one connector taken out alone is refused, naming the other (${run.one.skipped[0]?.reason})`)
+    ok(run.untouched && run.noStep, 'the refusals leave the deck as it was and make no undo step')
     ok(run.slow.committed && run.s1next && run.s1redo, `a patch on slide 1 that takes many passes to settle settles there although slide 20 keeps moving: the next patch and a redo move nothing on it (${run.slow.skipped[0]?.reason ?? 'committed'})`)
-    ok(run.out.committed && run.settled, 'the way out ("parentId": null on the connector) is taken, and the slide then stays put')
+    ok(JSON.stringify(run.way) === list && run.out.committed && run.settled, `the way out sent as it is ("parentId": null on both connectors) is taken, and the slide then stays put (${run.out.skipped?.[0]?.reason ?? 'committed'})`)
     ok(run.kept.committed && run.w === 900, `after it the frame keeps a width written to it (${run.w})`)
     ok(errors.length === 0, `no page errors (${errors.slice(0, 2).join(' | ')})`)
     await ctx.close()

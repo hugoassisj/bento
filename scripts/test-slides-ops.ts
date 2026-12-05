@@ -49,7 +49,10 @@
 //   - on a deck that keeps moving before the patch (Shift+A on two shapes
 //     and their connector), every op that writes what moves, places
 //     something in its frame or copies its slide is refused with the way
-//     out; the rest is taken, and the way out settles the deck.
+//     out (every connector the frame lays out, as one op list; one of them
+//     sent alone is refused naming the rest); the rest is taken, and the
+//     way out sent as it is settles the deck, with two or three connectors
+//     and in a nested frame.
 // The sweeps (hundreds of patches each) are test-slides-ops-sweep.ts, full tier.
 // Ported cases from upstream PR #532's scripts/test-slides-assistant.ts
 // (its ops section and condition C payloads), on the live-document patch.
@@ -871,9 +874,9 @@ console.log('\na deck that keeps moving before the patch: no write to what moves
   const same = JSON.stringify(m)
   // the review's two repros: refused, naming the element, the cause and the way out
   const fw = rep(sweep(m, [{ op: 'set', id: '2/cf', w: 900 }]))
-  ok(!fw.ok && !fw.committed && why(fw, 0) === '2/cf keeps moving before this patch (connector 2/cl in frame cf moves it), so a write to it cannot be confirmed: take 2/cl out with "parentId": null first' && JSON.stringify(m) === same, `the frame's width is refused (${why(fw, 0)})`)
+  ok(!fw.ok && !fw.committed && why(fw, 0) === '2/cf keeps moving before this patch (connector 2/cl in frame cf moves it), so a write to it cannot be confirmed: take it out of the frame, in this patch or before it: send [{"op":"set","id":"2/cl","parentId":null}]' && JSON.stringify(m) === same, `the frame's width is refused (${why(fw, 0)})`)
   const cw = rep(sweep(m, [{ op: 'set', id: '2/cl', w: 50 }]))
-  ok(!cw.ok && why(cw, 0) === '2/cl keeps moving before this patch (a connector in frame cf), so a write to it cannot be confirmed: take it out with "parentId": null first', `the connector's width is refused (${why(cw, 0)})`)
+  ok(!cw.ok && why(cw, 0) === '2/cl keeps moving before this patch (a connector in frame cf), so a write to it cannot be confirmed: take it out of the frame, in this patch or before it: send [{"op":"set","id":"2/cl","parentId":null}]', `the connector's width is refused (${why(cw, 0)})`)
   // any op that writes it or places something in its frame, unchanged or not
   const writes: [string, unknown][] = [
     ['a fill on a frame child that moves', { op: 'set', id: '2/rb', fill: '#ff0000' }],
@@ -881,10 +884,10 @@ console.log('\na deck that keeps moving before the patch: no write to what moves
     ['an insert into the moving frame', { op: 'insert', slide: 2, type: 'shape', shape: 'rect', w: 40, h: 40, fill: '#00ff00', parentId: '2/cf' }],
     ['a reorder in the moving frame (of a child that does not move)', { op: 'set', id: '2/ra', at: 2 }],
   ]
-  for (const [what, op] of writes) { const R = rep(sweep(m, [op])); ok(!R.ok && /keeps moving before this patch \(.*\), so a write to it cannot be confirmed: take (2\/cl|it) out with "parentId": null first/.test(why(R, 0)), `${what} is refused (${why(R, 0)})`) }
+  for (const [what, op] of writes) { const R = rep(sweep(m, [op])); ok(!R.ok && why(R, 0).endsWith('so a write to it cannot be confirmed: take it out of the frame, in this patch or before it: send [{"op":"set","id":"2/cl","parentId":null}]'), `${what} is refused (${why(R, 0)})`) }
   // a slide added from it would move as well: the way out is the original's
   const dup = rep(sweep(m, [{ op: 'add', after: 2, from: 2, id: 'dupcx' }]))
-  ok(!dup.ok && /dupcx\/cl \(a connector in frame cf\) keeps moving; so does 2\/cl before this patch: take 2\/cl out with "parentId": null first/.test(why(dup, 0)), `add … from it is refused with the original's way out (${why(dup, 0)})`)
+  ok(!dup.ok && why(dup, 0).includes('dupcx/cl (a connector in frame cf) keeps moving; so does 2/cl before this patch: send [{"op":"set","id":"2/cl","parentId":null}] first'), `add … from it is refused with the original's way out (${why(dup, 0)})`)
   // ops that write nothing that moves are taken; with partial, beside a refused one
   const fine = sweep(m, [{ op: 'notes', slide: 2, text: 'still mine' }, { op: 'set', id: '2/ra', fill: '#123456' }, { op: 'edits', id: '1/pt', text: 'Kept' }])
   const fn = fine.next ? settleDeck(fine.next).doc : m
@@ -903,6 +906,34 @@ console.log('\na deck that keeps moving before the patch: no write to what moves
   ok(rep(del).committed && moving(del.next!).length === 0, 'deleting the connector is taken and the deck settles')
   const mv = sweep(m, [{ op: 'move', slide: 2, to: 1 }, { op: 'delete', id: '2/rb' }])
   ok(rep(mv).committed && mv.next!.slides[0].id === 'cx' && !mv.next!.slides[0].elements.some((e) => e.id === 'rb'), 'moving its slide and deleting a moving element are taken: what they do is exact')
+  // two or three connectors in the frame: the advice names every one that has
+  // to leave, as one op list, and sending it as it is settles the slide
+  const line = (id: string, y: number) => ({ ...cyc.elements[3], id, y })
+  const many = (n: number): BentoDoc => ({ ...st, slides: [plain as any, { ...cyc, elements: [...cyc.elements, ...[line('cl2', 400), line('cl3', 320)].slice(0, n - 1)] } as any] })
+  const list = (ids: string[]) => JSON.stringify(ids.map((id) => ({ op: 'set', id: `2/${id}`, parentId: null })))
+  for (const n of [2, 3]) {
+    const d = many(n), ids = ['cl', 'cl2', 'cl3'].slice(0, n), names = ids.map((id) => `2/${id} in frame cf`).join(', ')
+    const one = rep(sweep(d, [{ op: 'set', id: '2/cl', parentId: null }]))
+    ok(!one.ok && why(one, 0) === `2/cl keeps moving before this patch (connectors ${names} move it), so a write to it cannot be confirmed: ${ids.slice(1).map((id) => `2/${id}`).join(', ')} must leave in the same patch: send ${list(ids)}`, `${n} connectors: one taken out alone is refused, naming the rest and the whole list (${why(one, 0)})`)
+    const part = rep(sweep(d, [{ op: 'set', id: '2/cl', parentId: null }, { op: 'notes', slide: 2, text: 'n' }], { partial: true }))
+    ok(part.committed && part.skipped.map((x) => x.i).join() === '0', `${n} connectors: with partial it is held back and the rest applies`)
+    const fr = rep(sweep(d, [{ op: 'set', id: '2/cf', w: 900 }]))
+    const adv = JSON.parse(/send (\[.*\])$/.exec(why(fr, 0))?.[1] ?? '[]')
+    ok(!fr.ok && JSON.stringify(adv) === list(ids), `${n} connectors: the frame's advice lists all ${n} (${why(fr, 0)})`)
+    const go = sweep(d, adv)
+    const gd = go.next ? settleDeck(go.next) : { doc: d, moving: ['?'] }
+    const then = go.next ? sweep(gd.doc, [{ op: 'set', id: '2/cf', layout: { hug: false }, w: 900 }]) : go
+    ok(rep(go).committed && gd.moving.length === 0 && rep(then).committed && at(settleDeck(then.next!).doc, 'cf').w === 900, `${n} connectors: the advice sent as it is is taken, the deck settles, and the refused write then holds (${gd.moving.join(', ') || 'settled'})`)
+  }
+  {
+    // the frame in an outer frame: the same list settles both
+    const d = many(2), sl = d.slides[1] as Obj
+    sl.elements = [{ ...sl.elements[0], id: 'of', x: 100, y: 200, layout: { dir: 'col', gap: 10, pad: [10, 10, 10, 10], hug: true } }, { ...sl.elements[0], parentId: 'of' }, ...sl.elements.slice(1)]
+    const R = rep(sweep(d, [{ op: 'set', id: '2/of', fill: '#ff0000' }]))
+    const adv = JSON.parse(/send (\[.*\])$/.exec(why(R, 0))?.[1] ?? '[]')
+    const go = sweep(d, adv)
+    ok(!R.ok && JSON.stringify(adv) === list(['cl', 'cl2']) && rep(go).committed && moving(go.next!).length === 0, `nested frames: a write to the outer one is refused, and its advice settles the slide (${why(R, 0)})`)
+  }
 }
 
 console.log('\nwhat it costs an agent (bytes / 4 ≈ tokens)')

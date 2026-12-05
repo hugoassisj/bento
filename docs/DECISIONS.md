@@ -18417,3 +18417,16 @@ pass, so nothing written to them can be read back from a settled deck.
   own result from settling on another; it used to stop after one pass,
   leaving the next edit or a redo to move it further.
 - Not done here: the cycle itself (FU-60, its own branch from `main`).
+
+## 2026-12-05 — slides: the way out of a moving deck is every connector at once
+
+Refines the entry above. With two or more connectors laid out by a frame
+that keeps moving, taking one out leaves the slide moving, so advice naming
+only one loops.
+- **The advice is one op list,** sent as it is: `"parentId": null` on every
+  connector in a frame on that slide that moved before the patch. It is read
+  off the deck as it was, not off the patch's result, so it holds when the
+  patch is refused whole or holds back ops.
+- **An op that is part of the way out, sent without the rest, is refused**
+  naming the rest and giving the whole list. It is never refused with
+  advice that only repeats it.

@@ -1202,31 +1202,45 @@ function unsettled(doc: BentoDoc, list: Op[], r: OpsOutcome, san: Sanitizers, fr
   const what = `${n < 0 ? sid : n + 1}${eid ? '/' + eid : ''}${e && (e.from || e.to) ? (e.parentId ? ` (a connector in frame ${e.parentId})` : ' (a connector)') : ''}`
   // a duplicate of what already moved (add … from a slide with a cycle): the way out is the original's
   const twin = eid ? pre.find((m) => m.slice(m.indexOf('/') + 1) === eid) : undefined
-  const tw = twin && `${doc.slides.findIndex((x) => x.id === twin.split('/')[0]) + 1}/${eid}`
+  const tn = twin ? doc.slides.findIndex((x) => x.id === twin.split('/')[0]) : -1
+  // every connector in a frame that keeps moving there has to leave it
+  const tcs = tn < 0 ? [] : (doc.slides[tn].elements as El[]).filter((c) => c.parentId && (c.from || c.to) && pre.includes(`${doc.slides[tn].id}/${c.id}`))
+  const tw = tcs.length ? `${tn + 1}/${eid}` : undefined
+  const tops = JSON.stringify(tcs.map((c) => ({ op: 'set', id: `${tn + 1}/${c.id}`, parentId: null })))
   for (const k of bad) {
     const x = r.replies[k]
     x.ok = false
     delete x.unchanged
-    x.reason = cut(`${x.reason ? x.reason + '; ' : ''}the deck does not settle once laid out after it: ${what} keeps moving; ${tw ? `so does ${tw} before this patch: take ${tw} out with "parentId": null first` : /connector in frame/.test(what) ? 'keep a connector out of frames (leave out parentId)' : `place ${eid ? eid : 'it'} outside its frame, or send the op without the field that moves it`}`, REASON_MAX)
+    x.reason = cut(`${x.reason ? x.reason + '; ' : ''}the deck does not settle once laid out after it: ${what} keeps moving; ${tw ? `so does ${tw} before this patch: send ${tops} first` : /connector in frame/.test(what) ? 'keep a connector out of frames (leave out parentId)' : `place ${eid ? eid : 'it'} outside its frame, or send the op without the field that moves it`}`, REASON_MAX)
   }
 }
 
 /** Ops that write what kept moving before the patch and still does (`stuck`:
  *  a derive cycle the deck already had, FU-60), or place something in it:
  *  nothing they write would hold, so each is refused, naming what moves it
- *  and the way out. An op that stops the cycle (the connector out of its
- *  frame, or deleted) leaves nothing stuck, and is read back as any other. */
-function stillMoving(doc: BentoDoc, r: OpsOutcome, stuck: string[]) {
+ *  and the way out: every connector laid out by a frame there that keeps
+ *  moving leaves its frame, as one op list to send as it is. An op that is
+ *  part of that way out, sent without the rest, is refused naming the rest;
+ *  with all of it nothing is stuck, and each op is read back as any other. */
+function stillMoving(doc: BentoDoc, r: OpsOutcome, stuck: string[], pre: string[]) {
   for (const [sid, eid, i] of [...r.touched, ...r.placed]) {
     if (!stuck.includes(eid ? `${sid}/${eid}` : sid)) continue
     // (stuck moved before the patch: it is all in doc)
     const n = doc.slides.findIndex((s) => s.id === sid), a = (id: string) => `${n + 1}/${id}`
     const els = doc.slides[n].elements as El[], p = els.find((x) => x.id === eid)?.parentId
-    // a connector laid out by a frame is what moves
-    const c = els.find((x) => x.parentId && (x.from || x.to) && stuck.includes(`${sid}/${x.id}`))
-    const [cause, way] = !c ? [`the layout there never settles${p ? `, in frame ${p}` : ''}`, p ? 'take it out with "parentId": null first' : 'write what lays it out instead']
-      : c.id === eid ? [`a connector in frame ${p}`, 'take it out with "parentId": null first']
-      : [`connector ${a(c.id)} in frame ${c.parentId} moves it`, `take ${a(c.id)} out with "parentId": null first`]
+    // what moves it: the connectors laid out by a frame that keep moving; the
+    // ones this patch takes out of their frame (or deletes) are on their way
+    const now = r.slides.find((s) => s.id === sid)?.elements ?? []
+    // (all that moved before: the patch is refused whole or holds back ops,
+    // so a list read off its own result would leave the deck moving)
+    const cs = els.filter((x) => x.parentId && (x.from || x.to) && pre.includes(`${sid}/${x.id}`))
+    const out = (c: El) => !now.some((x) => x.id === c.id && x.parentId)
+    const rest = cs.filter((c) => !out(c)), mine = cs.some((c) => c.id === eid && out(c))
+    const ops = (l: El[]) => JSON.stringify(l.map((c) => ({ op: 'set', id: a(c.id), parentId: null })))
+    const [cause, way] = !rest.length ? [`the layout there never settles${p ? `, in frame ${p}` : ''}`, p ? 'take it out with "parentId": null first' : 'write what lays it out instead']
+      : [cs.length === 1 && cs[0].id === eid ? `a connector in frame ${p}` : `${cs.length > 1 ? 'connectors' : 'connector'} ${cs.map((c) => `${a(c.id)} in frame ${c.parentId}`).join(', ')} ${cs.length > 1 ? 'move' : 'moves'} it`,
+        mine || rest.length < cs.length ? `${rest.map((c) => a(c.id)).join(', ')} must leave in the same patch: send ${ops(cs)}`
+        : `take ${cs.length > 1 ? 'them' : 'it'} out of the frame, in this patch or before it: send ${ops(cs)}`]
     const x = r.replies[i]
     const say = `${eid ? a(eid) : `slide ${n + 1}`} keeps moving before this patch (${cause}), so a write to it cannot be confirmed: ${way}`
     if (x.reason?.includes(say)) continue
@@ -1345,10 +1359,10 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
         // what moved before and still does takes no write; what the patch
         // stopped is read back below
         const stuck = done.moving.filter((m) => pre.includes(m))
-        if (stuck.length) stillMoving(doc, r, stuck)
+        if (stuck.length) stillMoving(doc, r, stuck, pre)
         if (fresh.length) unsettled(doc, list, r, env.san, fresh, pre)
         else { const still = new Set(done.moving); kept(doc, next, cand, list, r, still); lostRefs(doc, next, cand, r, still) }
-      } else if (r.touched.length && moved().length) stillMoving(doc, r, moved())
+      } else if (r.touched.length && moved().length) stillMoving(doc, r, moved(), moved())
       const fresh = r.replies.flatMap((x, k) => (!x.ok && !held.has(k) ? [k] : []))
       if (!opts.partial || !fresh.length) break
       for (const k of fresh) held.set(k, r.replies[k])
