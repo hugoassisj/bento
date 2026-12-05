@@ -1336,6 +1336,8 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
     const held = new Map<number, Reply>()
     let r!: OpsOutcome
     let preMoving: string[] | undefined
+    /** what still moves after the patch (a cycle it did not start): no finding is judged on it */
+    let moves: string[] = []
     const moved = () => (preMoving ??= settleDeck(doc).moving)
     let next = doc, cand = doc, changed = false
     for (let round = 0; round <= list.length; round++) {
@@ -1344,6 +1346,7 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
       changed = r.slides.length !== doc.slides.length || r.slides.some((x, k) => x !== doc.slides[k])
       next = { ...doc, slides: r.slides } as BentoDoc
       cand = doc
+      moves = []
       if (changed) {
         if (env.fit && (r.autoHeight.length || r.stacks.length)) env.fit(next, r)
         // the deck as it stands once the derive pass has followed the commit
@@ -1351,6 +1354,7 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
         // point: what the report describes, and what patchstore leaves the
         // live deck holding. The palette and the tokens are the document's own.
         const done = settleDeck(next)
+        moves = done.moving
         // a deck that moved before the patch is not the patch's doing: only
         // what moves now and did not then is blamed on an op
         const pre = done.moving.length ? moved() : []
@@ -1401,8 +1405,12 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
       if (order(cand) !== order(next) && !r.notes.includes(note)) r.notes.push(note)
     }
     if (usable && env.validate) {
-      const had = env.validate(doc).findings
-      const after = env.validate(cand).findings
+      // an element that keeps moving stands wherever the cycle has got to
+      // (the candidate is many passes ahead of the live deck): its findings
+      // are no patch's doing, and are left out on both sides
+      const steady = (f: Finding) => !(f.slide && f.element && moves.includes(`${f.slide}/${f.element}`))
+      const had = env.validate(doc).findings.filter(steady)
+      const after = env.validate(cand).findings.filter(steady)
       const hadKeys = new Set(had.map(findingKey))
       const nowKeys = new Set(after.map(findingKey))
       const rank: Record<string, number> = { error: 0, warning: 1, info: 2 }

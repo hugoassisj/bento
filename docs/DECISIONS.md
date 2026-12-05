@@ -18430,3 +18430,8 @@ only one loops.
 - **An op that is part of the way out, sent without the rest, is refused**
   naming the rest and giving the whole list. It is never refused with
   advice that only repeats it.
+- **Findings leave out what keeps moving.** The report's deck is 13 passes
+  on and the live deck one, so an element that keeps moving stands somewhere
+  else in each. `findings` and `fixed` skip elements still moving after the
+  patch, on both sides of the comparison; no finding is reported as
+  introduced by a patch that did not move it.

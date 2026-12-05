@@ -19,7 +19,8 @@
 // reply is bounded and ok means taken. On a deck that keeps moving before
 // the patch (Shift+A on three shapes and two connectors), a write to what
 // moves is refused with the way out (every connector that has to leave the
-// frame, as one op list), which settles it; the rest of the deck settles.
+// frame, as one op list), which settles it; the rest of the deck settles,
+// and no finding is reported on what keeps moving.
 //
 // The network is closed: http(s) aborted, WebSockets answered by a closed
 // mock, offline mode on before the page loads.
@@ -474,7 +475,7 @@ try {
       const b = window.bento, s20 = () => b.doc.slides[19], el = (id) => s20().elements.find((e) => e.id === id)
       const F = el('cl')?.parentId, w0 = el(F)?.w
       const notes3 = b.doc.slides[2].notes
-      b.patch([{ op: 'notes', slide: 3, text: 'marker' }])
+      const mk = b.patch([{ op: 'notes', slide: 3, text: 'marker' }])
       const grows = el(F).w > w0 // the frame grew with that unrelated commit: the cycle
       const j = JSON.stringify(b.doc)
       const fw = b.patch([{ op: 'set', id: `20/${F}`, w: 900 }])
@@ -501,9 +502,10 @@ try {
       b.patch([{ op: 'notes', slide: 2, text: 'after' }])
       const settled = JSON.stringify(s20().elements) === s20out
       const kept = b.patch([{ op: 'set', id: `20/${F}`, layout: { hug: false }, w: 900 }])
-      return { F, grows, fw, cw, one, way, untouched, noStep, slow, s1next, s1redo, out, settled, kept, w: el(F).w }
+      return { F, grows, mk, fw, cw, one, way, untouched, noStep, slow, s1next, s1redo, out, settled, kept, w: el(F).w }
     })
     ok(run.F && run.grows, `Shift+A on three shapes and two connectors makes frame ${run.F}, which grows on an unrelated commit`)
+    ok(run.mk.committed && !run.mk.findings.some((f) => f.slide === 'cx') && !run.mk.fixed, `that commit reports no finding on slide 20, which it did not move (${run.mk.findings.map((f) => `${f.code} ${f.element}`).join(', ') || 'none'}, fixed ${run.mk.fixed})`)
     const both = `connectors 20/cl in frame ${run.F}, 20/cl2 in frame ${run.F} move it`, list = '[{"op":"set","id":"20/cl","parentId":null},{"op":"set","id":"20/cl2","parentId":null}]'
     ok(!run.fw.ok && !run.fw.committed && run.fw.skipped[0]?.reason === `20/${run.F} keeps moving before this patch (${both}), so a write to it cannot be confirmed: take them out of the frame, in this patch or before it: send ${list}`, `the frame's width is refused, naming it, both connectors and the way out as one op list (${run.fw.skipped[0]?.reason})`)
     ok(!run.cw.ok && run.cw.skipped[0]?.reason === `20/cl keeps moving before this patch (${both}), so a write to it cannot be confirmed: take them out of the frame, in this patch or before it: send ${list}`, `the connector's width is refused (${run.cw.skipped[0]?.reason})`)

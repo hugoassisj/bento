@@ -456,7 +456,9 @@ that keeps moving, and the way out as one op list to send as it is, e.g.
 Those connectors have to leave in the same patch: one of them sent alone is
 refused, naming the rest. Sent together they are taken and the slide then
 settles, so the write that was refused can follow. `delete`, `remove` and
-`move` work there as anywhere, since what they do is exact. A field you write on a
+`move` work there as anywhere, since what they do is exact. `findings` and
+`fixed` leave out elements that keep moving: where one stands depends on how
+many passes have run, which is no patch's doing. A field you write on a
 component copy becomes the copy's own, so a main and a copy can be changed
 in one patch. `loads` names the remote addresses it introduced (a picture the
 deck will fetch, a link). A patch carries 500 ops at most; over that it is

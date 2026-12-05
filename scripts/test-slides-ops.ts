@@ -52,7 +52,7 @@
 //     out (every connector the frame lays out, as one op list; one of them
 //     sent alone is refused naming the rest); the rest is taken, and the
 //     way out sent as it is settles the deck, with two or three connectors
-//     and in a nested frame.
+//     and in a nested frame; findings leave out what keeps moving.
 // The sweeps (hundreds of patches each) are test-slides-ops-sweep.ts, full tier.
 // Ported cases from upstream PR #532's scripts/test-slides-assistant.ts
 // (its ops section and condition C payloads), on the live-document patch.
@@ -906,6 +906,11 @@ console.log('\na deck that keeps moving before the patch: no write to what moves
   ok(rep(del).committed && moving(del.next!).length === 0, 'deleting the connector is taken and the deck settles')
   const mv = sweep(m, [{ op: 'move', slide: 2, to: 1 }, { op: 'delete', id: '2/rb' }])
   ok(rep(mv).committed && mv.next!.slides[0].id === 'cx' && !mv.next!.slides[0].elements.some((e) => e.id === 'rb'), 'moving its slide and deleting a moving element are taken: what they do is exact')
+  // findings are judged on the deck the store holds: what keeps moving is
+  // left out, so a patch that did not move it is not blamed for where the
+  // passes left it (the connector, 13 passes on, reads off the canvas)
+  const fd = rep(run(m, [{ op: 'set', id: '1/pt', rotation: -1 }]))
+  ok(fd.committed && !fd.findings.some((f) => f.slide === 'cx') && !fd.fixed, `a patch on the plain slide reports no finding on the slide that keeps moving (${fd.findings.map((f) => `${f.code} ${f.element}`).join(', ') || 'none'}, fixed ${fd.fixed})`)
   // two or three connectors in the frame: the advice names every one that has
   // to leave, as one op list, and sending it as it is settles the slide
   const line = (id: string, y: number) => ({ ...cyc.elements[3], id, y })
