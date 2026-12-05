@@ -511,6 +511,7 @@ function layOut(layout: Slide, els: Obj[], raw: Obj[], slideId: string, si: numb
     for (const d of list) if (!fit.includes(d)) aside(d, `${an(String(d.type))} element cannot fill the \`${said(d, slotEl.id, slotEl.role)}\` slot of \`${layout.id}\`; placed at the default frame`)
     if (!fit.length) continue
     firsts.push({ ...fit[0], id: slotEl.id, role: slotEl.role })
+    track.became.set(fit[0], slotEl.id)
     rests.set(slotEl.id, fit.slice(1))
   }
   const known = new Set(layout.elements.map((e) => e.id))
@@ -538,7 +539,7 @@ function layOut(layout: Slide, els: Obj[], raw: Obj[], slideId: string, si: numb
       const id = k === 0 ? slot : `${slot}-${k + 1}`
       const copy: Obj = { ...slotEl, id, y: inFrame ? frame.y : frame.y + k * (share + STACK_GAP), h: Math.max(1, share), html }
       if (k === 0) Object.assign(slotEl, copy)
-      else out.splice(out.indexOf(slotEl) + k, 0, copy)
+      else { out.splice(out.indexOf(slotEl) + k, 0, copy); track.became.set(rest[k - 1], id) }
       ids.push(id)
       held.push(k === 0 ? slotEl : copy)
     })
@@ -935,7 +936,7 @@ export function expandDocWithStats(input: unknown): { doc: BentoDoc; stats: Expa
   // elements by object, so ids can change at the end (uniqueIds) and the
   // report still names the right ones: whose h is provisional, which stack
   // each is in, which author element each came from, else who placed it
-  const track: Track = { fit: new Set(), stacked: new Map(), from: new Map(), by: new Map() }
+  const track: Track = { fit: new Set(), stacked: new Map(), from: new Map(), by: new Map(), raw: new Map(), became: new Map() }
   doc.slides = slidesIn.map((raw, si) => {
     const s0 = isObj(raw) ? raw : {}
     const sd = slideDefaults()
@@ -982,6 +983,7 @@ export function expandDocWithStats(input: unknown): { doc: BentoDoc; stats: Expa
       stats.expanded += Object.keys(defaults).filter((k) => !(k in el)).length + (typed === el0 ? 0 : 1)
       bindNames(el, out, defaults, elementBound(el, slide, doc), bdoc, `/slides/${si}/elements/${i}`, stats)
       track.from.set(out, `/slides/${si}/elements/${i}`)
+      track.raw.set(out, el)
       if (typeof out.id !== 'string' || !out.id) { out.id = mintId(slide, el, i); stats.minted++ }
       if (el.type === 'text') {
         // md → html by the editor's own paste conversion; html wins when both
@@ -1045,7 +1047,7 @@ export function expandDocWithStats(input: unknown): { doc: BentoDoc; stats: Expa
     }
   }
   const slides = doc.slides as Obj[]
-  for (let si = 0; si < slides.length; si++) uniqueIds(slides, si, track, stats)
+  for (let si = 0; si < slides.length; si++) { slotIds(slides, si, track, stats); uniqueIds(slides, si, track, stats) }
   for (const slide of slides) for (const e of slide.elements as Obj[]) if (track.fit.has(e)) stats.autoHeight.push({ slide: slide.id as string, id: e.id as string })
   for (const [st, held] of track.stacked) st.ids = held.map((e) => e.id as string)
   return { doc: doc as unknown as BentoDoc, stats }
@@ -1061,6 +1063,45 @@ interface Track {
   from: Map<Obj, string>
   /** who placed an element no author wrote: a layout, a `like` source */
   by: Map<Obj, string>
+  /** an author element as written (its own parentId, connector ends, id), by what it expanded to */
+  raw: Map<Obj, Obj>
+  /** the id an author element took when it became a layout slot's content (or a stacked `<slot>-N`) */
+  became: Map<Obj, string>
+}
+
+/** Does `k`, as its author wrote it, name `id` (as its frame, or a connector end)? Which refs. */
+function wroteRefs(k: Obj, id: string, track: Track): ('parentId' | 'from' | 'to')[] {
+  const r = track.raw.get(k)
+  if (!r) return []
+  return (['parentId', 'from', 'to'] as const).filter((p) => p === 'parentId' ? r.parentId === id && k.parentId === id : isObj(r[p]) && r[p].el === id && isObj(k[p]) && k[p].el === id)
+}
+
+/**
+ * An author element placed in a layout slot takes the slot's id. What the
+ * author wrote naming its own id (a connector end, a comment, and a frame
+ * child when the slot is a frame) follows it to the slot's, unless something
+ * on the slide still carries that id. Reported on the element, when anything
+ * followed.
+ */
+function slotIds(slides: Obj[], si: number, track: Track, stats: ExpandStats): void {
+  const slide = slides[si]
+  const els = slide.elements as Obj[]
+  const present = new Set(els.map((e) => e.id))
+  const to = new Map<string, { id: string; donor: Obj }>()
+  for (const [donor, id] of track.became) {
+    const own = track.raw.get(donor)?.id
+    if (typeof own !== 'string' || !own || own === id || present.has(own) || to.has(own) || !track.from.get(donor)?.startsWith(`/slides/${si}/`)) continue
+    to.set(own, { id, donor })
+  }
+  for (const [own, { id, donor }] of to) {
+    let moved = 0
+    const frame = isFrameEl(els.find((e) => e.id === id) ?? {}) // a child follows only into a frame
+    for (const k of els) for (const p of wroteRefs(k, own, track)) {
+      if (p === 'parentId') { if (frame) { k.parentId = id; moved++ } } else { k[p] = { ...(k[p] as Obj), el: id }; moved++ }
+    }
+    if (Array.isArray(slide.comments)) for (const c of slide.comments) if (isObj(c) && c.elementId === own) { c.elementId = id; moved++ }
+    if (moved) stats.notes.push({ path: `${track.from.get(donor)}/id`, reason: `id \`${own}\` is now \`${id}\`, the layout slot this element fills; ${moved} reference${moved > 1 ? 's' : ''} to \`${own}\` follow${moved > 1 ? '' : 's'} it` })
+  }
 }
 
 /**
@@ -1071,7 +1112,11 @@ interface Track {
  * minted the way a missing one is; the first keeps its id, so a layout's
  * slots keep the ids that let its slides morph. What else names that id stays
  * with the first unless it can only have meant this one: its own component
- * copy's members, or a frame's children when only this one is a frame.
+ * copy's members, or a frame's children when only this one is a frame. When
+ * the first was placed by a layout or `like` (the author never wrote it),
+ * what the author wrote naming the id (a frame child, a connector end, a
+ * comment) means the author's own element of that id: the first they wrote,
+ * or for a frame child the first of theirs that is a frame.
  * Builds (`fx`) are on the element and move with it. Reported on the element.
  */
 function uniqueIds(slides: Obj[], si: number, track: Track, stats: ExpandStats): void {
@@ -1080,6 +1125,11 @@ function uniqueIds(slides: Obj[], si: number, track: Track, stats: ExpandStats):
   const taken = new Set(els.map((e) => e.id))
   if (taken.size === els.length) return
   const holder = new Map<unknown, Obj>()
+  // the author's own elements carrying each id, as written, in order: when the
+  // element that keeps an id was placed by a layout or `like` (not written),
+  // what the author wrote naming that id means one of these, never it
+  const authorHolders = new Map<string, Obj[]>()
+  for (const e of els) { const own = track.raw.get(e)?.id; if (typeof own === 'string' && own === e.id) authorHolders.set(own, [...(authorHolders.get(own) ?? []), e]) }
   els.forEach((el, i) => {
     const id = el.id as string
     const first = holder.get(id)
@@ -1095,9 +1145,23 @@ function uniqueIds(slides: Obj[], si: number, track: Track, stats: ExpandStats):
     const mine = (k: Obj) => origin(k) !== undefined && origin(k) === origin(el) && origin(k) !== origin(first)
     const theirs = (k: Obj) => origin(k) !== undefined && origin(k) === origin(first) && origin(k) !== origin(el)
     const frameOnly = isFrameEl(el) && !isFrameEl(first)
+    // placed, not written: the author's references to this id are to an
+    // element of theirs (a frame child to the first that is a frame)
+    const placed = !track.raw.has(first) && track.by.has(first)
+    const ours = placed ? (authorHolders.get(id) ?? []) : []
+    const target = { parentId: ours.find(isFrameEl) ?? ours[0], end: ours[0] }
     let moved = 0, stayed = 0
     for (const k of els) {
       if (k === el) continue
+      if (placed && ours.length) {
+        const refs = wroteRefs(k, id, track)
+        for (const p of refs) {
+          if ((p === 'parentId' ? target.parentId : target.end) !== el) continue
+          if (p === 'parentId') k.parentId = fresh; else k[p] = { ...(k[p] as Obj), el: fresh }
+          moved++
+        }
+        if (refs.length) continue
+      }
       if (k.parentId === id) {
         if (mine(k) || (frameOnly && !theirs(k))) { k.parentId = fresh; moved++ } else if (!theirs(k)) stayed++
       }
@@ -1107,7 +1171,10 @@ function uniqueIds(slides: Obj[], si: number, track: Track, stats: ExpandStats):
         if (mine(k)) { k[end] = { ...e, el: fresh }; moved++ } else if (!theirs(k)) stayed++
       }
     }
-    if (Array.isArray(slide.comments)) stayed += slide.comments.filter((c) => isObj(c) && c.elementId === id).length
+    if (Array.isArray(slide.comments)) for (const c of slide.comments) {
+      if (!isObj(c) || c.elementId !== id) continue
+      if (placed && ours.length) { if (target.end === el) { c.elementId = fresh; moved++ } } else stayed++
+    }
     const morphs = !el.morphId && slides.some((s, j) => j !== si && (s.elements as Obj[]).some((e) => (e.morphId || e.id) === id))
     const path = track.from.get(el)
     stats.notes.push({ path: path ? `${path}/id` : `/slides/${si}/elements/${i}/id`, reason: `id \`${id}\` is already used on this slide by ${track.by.get(first) ?? 'an element before this one'}, so this element is now \`${fresh}\``
