@@ -12,10 +12,11 @@
 //      the pasted text, so no content is ever invented.
 //   3. Strings are data: `}`, `,]`, fences and escaped quotes inside a string
 //      are never repaired.
-//   4. A reply cut off ANYWHERE — every prefix of a dense document, the
-//      starter deck's JSON at a seeded sample of places (around every
-//      character in each context, plus CUTS drawn at random: 200, 3000 in the
-//      sweep), and in an unclosed fence — is refused as cut off, never as a
+//   4. A reply cut off ANYWHERE — every prefix of a dense document (with a
+//      \u escape and a closing tag in its strings), the starter deck's JSON
+//      at a seeded sample of places (around every character in each context,
+//      "</" among them, inside a long string, plus CUTS drawn at random: 200,
+//      3000 in the sweep), and in an unclosed fence — is refused as cut off, never as a
 //      syntax error and never closed up; a real syntax error names its line and column in
 //      the text as pasted; nothing, prose, a non-document and a document with
 //      no slides each get their own reason.
@@ -98,7 +99,10 @@ for (const [name, text, want, commas] of strings) {
 
 console.log('\n3. Cut off anywhere is "cut off"\n')
 {
-  const small = JSON.stringify({ format: 'bento/slides', title: 'Q3 "best" \\ year', n: -12.5e+3, t: true, f: false, z: null, u: 'é', slides: [{ id: 's1', elements: [{ id: 'e1', html: 'a,]}' }, {}] }, []] })
+  // every token kind, and in its strings a \u escape (JSON.stringify never
+  // writes one for é: put in by hand) and a closing tag
+  const small = JSON.stringify({ format: 'bento/slides', title: 'Q3 "best" \\ year', n: -12.5e+3, t: true, f: false, z: null, u: 'é', slides: [{ id: 's1', elements: [{ id: 'e1', html: '<b>a,]}</b>' }, {}] }, []] })
+    .replace('"é"', '"\\u00e9"')
   const bad: string[] = []
   for (let k = 1; k < small.length; k++) {
     const e = cleanPastedJson(small.slice(0, k)).error
@@ -107,10 +111,11 @@ console.log('\n3. Cut off anywhere is "cut off"\n')
   ok(!bad.length, `every one of ${small.length - 1} prefixes of a dense document is refused as cut off${bad.length ? ' — ' + bad.slice(0, 6).join(' ') : ''}`)
   // The starter deck, a real document (markup with escapes, deep nesting,
   // numbers), cut at a seeded sample: just before and just after the first
-  // place of every distinct character in each of the scanner's three
-  // contexts (between tokens, inside a string, right after a backslash), so
-  // a cut inside a number, a literal, a key, a value and an escape are all
-  // among them, and CUTS more places drawn from SEED. Each
+  // place of every distinct character in each of these contexts: between
+  // tokens, inside a string, right after a backslash, right after "<" in a
+  // string. So a cut inside a number, a literal, a key, a value, an escape
+  // and just after the "</" of a closing tag are all among them, with one
+  // 301 characters into the first string longer than that, and CUTS more places drawn from SEED. Each
   // cut costs a parse of the prefix (a cut near the end costs the most), so
   // the quick check draws 200 (the loop then costs about a fifth of the 3000
   // even places it had); the sweep draws 3000 (scripts/lib/test-tiers.mjs
@@ -127,15 +132,20 @@ console.log('\n3. Cut off anywhere is "cut off"\n')
   }
   const cuts = new Set<number>()
   const first = new Map<string, number>()
-  let inString = false, escaped = false
+  let inString = false, escaped = false, opened = 0, long = -1
   for (let i = 0; i < full.length; i++) {
-    const c = full[i], key = (escaped ? 'escape ' : inString ? 'string ' : 'json ') + c
+    // a character right after "<" in a string is a context of its own: a
+    // cut just after "</" of a closing tag is among the places
+    const c = full[i], key = (escaped ? 'escape ' : inString ? (full[i - 1] === '<' ? 'tag ' : 'string ') : 'json ') + c
     if (!first.has(key)) first.set(key, i)
     if (escaped) escaped = false
-    else if (inString) { if (c === '\\') escaped = true; else if (c === '"') inString = false }
-    else if (c === '"') inString = true
+    else if (inString) {
+      if (c === '\\') escaped = true
+      else if (c === '"') { inString = false; if (long < 0 && i - opened > 302) long = opened + 302 }
+    } else if (c === '"') { inString = true; opened = i }
   }
   for (const i of first.values()) for (const k of [i, i + 1]) if (k >= 1 && k < full.length) cuts.add(k)
+  if (long > 0) cuts.add(long) // 301 characters into a long string (an svg asset)
   const fixed = cuts.size
   while (cuts.size < fixed + CUTS) cuts.add(1 + Math.floor(rnd() * (full.length - 1)))
   const wrong = [...cuts].filter((k) => cleanPastedJson(full.slice(0, k)).error?.code !== 'cut-off')
