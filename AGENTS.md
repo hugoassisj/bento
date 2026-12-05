@@ -138,8 +138,12 @@ stacked body's `<slot>-2`, or one you wrote twice) gets a fresh
 `<slideId>-<type>-<index>`, the first keeps its own, and `dropped` says so at
 the element's `/id`. A text's `html` (or `md`) is a string: a number is taken
 as its digits, `null` as an empty text (the slot keeps its prompt), and an
-object, list or boolean is left out, each with a note at its path; `text` is
-not a key of a text element (write `html` or `md`). An `image` role takes
+object, list or boolean is left out, each with a note at its path; with both,
+a string wins over a number and `html` over `md`. `text` is not a key of a
+text element (write `html` or `md`). A frame child, connector end or comment
+you write naming one of your own elements means yours, even when a layout
+element has that id too; and naming an element you placed in a slot by a role
+follows it to the slot's id. An `image` role takes
 an image element and puts the picture in the slot; a `chart` role takes a chart
 or a table the same way. In `stats`, `big-number`, `timeline` and
 `chart-figures` the slots sit in auto-layout frames and follow the deck's

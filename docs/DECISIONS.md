@@ -18490,3 +18490,34 @@ stat, a free text, beside the other key, in `over`),
 the 5,000 seeded random slides vary the types of `html`, `md` and `text`)
 and `scripts/test-slides-compact-layout-roles-browser.mjs` (loadDoc in the
 editor).
+
+## 2026-12-05 — slides: what an author wrote naming their element follows it beside a layout's (FU-70 round 1)
+
+Amends the reference rule of "compact input never gives two elements one id"
+(2026-12-03) and the FU-72 coercion entry (2026-12-04).
+
+- **When the element that keeps an id was placed by a layout or `like`** (the
+  author never wrote it), every frame child (`parentId`), connector end and
+  comment anchor the author wrote naming that id means the author's own
+  element of that id: the first they wrote, and for a frame child the first
+  of theirs that is a frame. So an author child never joins a layout's frame
+  (it had joined the Statistics row when the author's frame was named
+  `lst-row`). A layout's own elements never move. Between the author's own
+  elements the 2026-12-03 rule stands (the first keeps the id and what names
+  it, a child follows the only frame).
+- **An author element placed in a slot takes the slot's id; what the author
+  wrote naming the id they gave it** (a connector end, a comment, and a frame
+  child when the slot is a frame) follows it to the slot's id, with a note,
+  unless something on the slide still carries that id. It used to dangle.
+- **A text's `html` and `md` are both taken as text before one wins:** a
+  string before a number, `html` before `md`; the other gives way, and its
+  note says so. Every note is true of the result (`{html: null, md: 5}` had
+  come out empty with a note saying "5").
+
+Guarded by `scripts/test-slides-compact-layouts.ts`, the seeded property in
+`scripts/test-slides-agent-decks.ts` (author frames, pictures and shapes
+named like a layout element, with children, connectors and comments) and
+`scripts/test-slides-compact-layout-roles-browser.mjs` (the children are
+drawn inside the author's frame and the stat columns do not move). The
+agent-deck property runs 400 slides in the quick check and 5,000 in the
+sweep (`CASES`, `scripts/lib/test-tiers.mjs`).
