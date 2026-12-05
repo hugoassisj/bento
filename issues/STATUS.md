@@ -68,8 +68,9 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | DT-03 | dt-03-chart-from-table-numbers | main | rework | `slides/src/model.ts` imports `./countnumber` without `.ts`, which breaks ten node rigs; owner decision: store the link in `option.series[i].encode.y` |
 | DT-10 | dt-10-code-block-tab-paste-language | FH-02 | rework | fresh review, round 3 |
 | FH-01 | fh-01-placeholder-prompt-not-content | main | ready | confirming review PASSED 2026-12-03 ([`reviews/FH-01-02-03-confirm.md`](reviews/FH-01-02-03-confirm.md)). P0; +66 B; upstream candidate |
-| FH-02 | fh-02-tab-in-plain-text-box | FH-01 | review | round 2 findings fixed 2026-12-04 (tip `1d27acf1`): `shiftLines` rewritten (a line is a list item or a break-run in the box or any div/p/h1–h3; text nodes moved, never remade; exact selection kept and restored by in-box undo); joins ul or ol; empty items move; wrappers split at `<br>`. Four more defects found and fixed. Tab rig 87/87 (64/87 on the round-2 tip); 1,810-run invariant checker clean. +1,155 B over the round-2 tip. Round 3 (final) owed |
-| FH-03 | fh-03-caret-where-clicked | FH-02 | review | FH-02's fix merged 2026-12-04 (tip `f0f4cdb6`); rawcaret marker escaped; caret rig 48/48. +755 B over FH-02. Round 3 (final) owed with FH-02 |
+| FH-02 | fh-02-tab-in-plain-text-box | FH-01 | carried | round 3 (final) FAILED 2026-12-05 ([`reviews/FH-02-FH-03-round-3.md`](reviews/FH-02-FH-03-round-3.md)) on three small defects: a false decision line about code blocks; a whitespace-only text after a break makes the next line move; a selection edge between list items loses the selection. A–D fixed; 2,700-box checker otherwise clean; behaves like `main`. Carried by FU-76. +2,565 B over FH-01 |
+| FH-03 | fh-03-caret-where-clicked | FH-02 | carried | round 3 (final) failed only through FH-02; its own code passed (caret 48/48, touch 29/29). Carried by FU-76. +755 B |
+| FU-76 | fu-76-tab-whitespace-and-list-edges | FH-03 | implementing | carries FH-02 + FH-03 (cut from FH-03's tip, so the three go up together): whitespace-only nodes never count as a line, list-gap selection edges pinned inside an item, decision line corrected, nits |
 | FH-05 | fh-05-empty-state-title-layout | FH-01 | ready | |
 | FH-06 | fh-06-drop-image-on-canvas | main | ready? | |
 | FH-10 | fh-10-toasts-announced | main | ready | |
@@ -95,7 +96,7 @@ Every branch's added or changed rigs and upstream's quick check were run on the 
 
 The owner's instruction on 2026-12-03: continue the original plan, solve every planned issue ruthlessly, **no bugs allowed** (any reproducible defect in a branch's own code fails its review). Rule-skipped issues (format change, needs upstream, kernel, proposal, parked) stay skipped unless named. Batches of about five agents; this list is the order.
 
-1. **In flight:** FU-71 round-1 fix (carries AI-07 + FU-48); FU-74 implementation (carries the Replace from JSON stack); FH-02 + FH-03 final review; FU-63 final review (carries FU-28a); FU-70 implementation (carries AI-09 + AI-09b).
+1. **In flight:** FU-71 round-1 fix (carries AI-07 + FU-48); FU-74 implementation (carries the Replace from JSON stack); FU-76 implementation (carries FH-02 + FH-03); FU-63 final review (carries FU-28a); FU-70 implementation (carries AI-09 + AI-09b).
 2. Reviews owed: MP-13 round 3, FU-35 round 1 (with DS-10), FU-36 round 1 (with AI-12). Confirmation reviews for the wave-1 "ready?" branches, grouped: FH-01 + FH-02 + FH-03; MP-03 + MP-07 + DS-08 + DS-09; DT-02 + MP-06 + FH-06.
 3. Reworks whose findings were lost (audit, fix, then review): F-01, DS-01, DS-11, MP-12, DT-03, DT-10.
 4. Revive dependents once parents pass: F-02, DS-02 (F-01); SC-04 (SC-01); DT-07 (DT-03); AI-15, AI-16, AI-18 (AI-07, FU-39, FU-36); AI-17 (AI-01, AI-04).
