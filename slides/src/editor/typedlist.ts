@@ -155,10 +155,15 @@ const KEEP = new Set(['H1', 'H2', 'H3', 'PRE'])
 const isBlock = (n: Node | null): n is HTMLElement => n instanceof HTMLElement && BLOCK.has(n.tagName)
 const isList = (n: Node | null): n is HTMLElement => n instanceof HTMLElement && (n.tagName === 'UL' || n.tagName === 'OL')
 const breaksLine = (n: Node) => n.nodeName === 'BR' || isBlock(n)
-/** Shows nothing: a comment (the selection pins below) or empty / caret-spacer text. */
 /** Collapsible white space and caret spacers: html source newlines between
- *  blocks, say, which show nothing. (A no-break space shows, so it is not.) */
-const unseen = (s: string) => /^[ \t\n\r\f​]*$/.test(s)
+ *  blocks, say, which take no room. (A no-break space takes room, so it is
+ *  not: between two lists it is a line of its own.) */
+const unseen = (s: string) => /^[ \t\n\r\f\u200b]*$/.test(s)
+/** Nothing to read: any white space, the no-break space included (Chrome
+ *  types one for a space next to a letter), and caret spacers. A selection
+ *  of only such characters does not make its line count. */
+const unread = (s: string) => /^[\s\u200b]*$/.test(s)
+/** Takes no room: a comment (the selection pins below) or unseen text. */
 const blank = (n: Node | null) => !!n && (n.nodeType === Node.COMMENT_NODE || (n.nodeType === Node.TEXT_NODE && unseen((n as Text).data)))
 const indexIn = (n: Node) => Array.prototype.indexOf.call(n.parentNode!.childNodes, n) as number
 
@@ -325,6 +330,53 @@ export function itemToLine(root: HTMLElement): boolean {
 
 type Pin = { node: Node; off: number }
 
+/** An edge between nodes (in a list between two items, in the box between
+ *  two lines, at the start of bold) is put at the same place in the text
+ *  beside it: the start of what follows for a start edge, the end of what
+ *  comes before for an end edge (the other side when there is nothing on
+ *  that one). It then travels with its line; pinned where it was, it stayed
+ *  behind in the old list when the item moved. White space that takes no
+ *  room is passed over. An edge stops beside a <br> or in an empty element,
+ *  which move with their line. */
+function settle(node: Node, off: number, forward: boolean): { node: Node; off: number } {
+  for (let guard = 0; guard < 64; guard++) {
+    if (node.nodeType === Node.TEXT_NODE || !node.childNodes.length) return { node, off }
+    const kids = node.childNodes
+    const look = (from: number, step: 1 | -1) => {
+      for (let i = from; i >= 0 && i < kids.length; i += step) if (!blank(kids[i])) return { c: kids[i], fwd: step > 0 }
+      return null
+    }
+    const hit = forward ? look(off, 1) ?? look(off - 1, -1) : look(off - 1, -1) ?? look(off, 1)
+    if (!hit) return { node, off }
+    const { c, fwd } = hit
+    if (c.nodeName === 'BR') return { node, off: indexIn(c) }
+    if (c.nodeType === Node.TEXT_NODE) return { node: c, off: fwd ? 0 : (c as Text).data.length }
+    if (c.nodeType !== Node.ELEMENT_NODE) return { node, off }
+    node = c
+    off = fwd ? 0 : c.childNodes.length
+  }
+  return { node, off }
+}
+
+/** Put the selection's edges into the text beside them (settle), keeping
+ *  its direction, before Tab moves anything (canvas.ts). It looks the same. */
+export function settleSelection(root: HTMLElement) {
+  const sel = document.getSelection()
+  if (!sel?.rangeCount) return
+  const range = sel.getRangeAt(0)
+  if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return
+  if (range.startContainer.nodeType === Node.TEXT_NODE && range.endContainer.nodeType === Node.TEXT_NODE) return
+  const backward = !range.collapsed && !(sel.anchorNode === range.startContainer && sel.anchorOffset === range.startOffset)
+  const a = settle(range.startContainer, range.startOffset, true)
+  const b = range.collapsed ? a : settle(range.endContainer, range.endOffset, false)
+  // never turn the edges round (an end settled before its start)
+  const probe = document.createRange()
+  probe.setStart(a.node, a.off)
+  if (probe.comparePoint(b.node, b.off) < 0) return
+  if (backward) sel.setBaseAndExtent(b.node, b.off, a.node, a.off)
+  else sel.setBaseAndExtent(a.node, a.off, b.node, b.off)
+}
+
 function pinAt(node: Node, off: number): Pin {
   if (node.nodeType === Node.TEXT_NODE) return { node, off }
   const c = document.createComment('')
@@ -364,7 +416,7 @@ function textEdge(node: Node, off: number, texts: Text[], start: boolean): { nod
 }
 
 /** Does the item have a line of its own with something to read on it? */
-const hasOwnText = (li: HTMLElement) => [...li.childNodes].some((c) => !isList(c) && !unseen(c.textContent ?? ''))
+const hasOwnText = (li: HTMLElement) => [...li.childNodes].some((c) => !isList(c) && !unread(c.textContent ?? ''))
 
 /**
  * Tab / Shift+Tab with text selected, or Tab with the caret on a plain line
@@ -410,8 +462,9 @@ export function shiftLines(root: HTMLElement, dir: 1 | -1): boolean {
       for (let i = texts.indexOf(a.node), end = texts.indexOf(b.node); i >= 0 && i <= end; i++) {
         const t = texts[i]
         const picked = t.data.slice(t === a.node ? a.off : 0, t === b.node ? b.off : t.data.length)
-        // a newline in the html source shows nothing and selects nothing
-        if (!picked.replace(/[\t\n\r\f​]/g, '')) continue
+        // white space alone (a space after a break, a source newline) is
+        // nothing to read, so it does not make its line count
+        if (unread(picked)) continue
         const li = itemOf(root, t)
         if (li) { if (!items.includes(li)) items.push(li) } else plain.push(t)
       }
@@ -451,8 +504,8 @@ export function shiftLines(root: HTMLElement, dir: 1 | -1): boolean {
     for (const n of plain) {
       if (!n.isConnected || itemOf(root, n)) continue
       const line = lineAt(root, n)
-      // a line that shows nothing (white space between blocks) stays as it is
-      if (!caretMode && unseen(line.nodes.map((c) => c.textContent ?? '').join(''))) continue
+      // a line with nothing to read (white space between blocks) stays as it is
+      if (!caretMode && unread(line.nodes.map((c) => c.textContent ?? '').join(''))) continue
       const first = line.nodes[0]
       if (firsts.has(first)) continue
       firsts.add(first)

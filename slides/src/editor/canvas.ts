@@ -12,7 +12,7 @@ import { defaultShape, internAsset, ratioLocked, readableInk, uid, type ShapeEle
 import { estimatedFrames, fencedElements, splitFences, toggleCodeOnSelection, type FencePart, type PartFrame } from './codefence'
 import { cssColor, fieldContext, renderSlide, resolveFields, resolveMath, sanitizeHtml } from '../render'
 import { autoformatAtCaret, autolinkAtCaret, clearAutoformat, markdownToHtml, stripMarkerEscapes, undoAutoformat } from './markdown'
-import { enterInEmptyNested, itemToLine, shiftLines } from './typedlist'
+import { enterInEmptyNested, itemToLine, settleSelection, shiftLines } from './typedlist'
 import { inList, offsetOf, shiftList, shiftListHtml, touchesGlyphs, undoIndent } from './listindent'
 import { sourceCaret } from './rawcaret'
 import { bulletsToLists } from './bullets'
@@ -2324,6 +2324,7 @@ export class SlideCanvas {
       if (ev.key === 'Tab' && !ev.metaKey && !ev.ctrlKey && !ev.altKey && model?.type !== 'code') {
         ev.preventDefault()
         this.editAutoSelected = false
+        settleSelection(inner) // an edge between nodes moves with its line
         const sel = document.getSelection()
         const range = sel?.rangeCount ? sel.getRangeAt(0) : null
         if (!range) return
