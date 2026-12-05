@@ -804,30 +804,35 @@ function bindNames(given: Obj, out: Obj, plain: Obj, bound: Bound, doc: BentoDoc
 const kindOf = (v: unknown): string => v === null || typeof v === 'boolean' ? String(v) : Array.isArray(v) ? 'a list' : typeof v === 'object' ? 'an object' : `a ${typeof v}`
 
 /**
- * A text element's `html` and `md` as an author may write them. A string is
- * kept; a number is its string form; `null` is an empty text (so a layout
- * slot keeps its prompt, and a component copy's member is emptied); anything
- * else (an object, a list, true or false) is left out, which `left` says the
- * result of. Beside a string in the other of the two, a non-string gives way to
- * it. `text` is not a key of a text element: it is left out too. Each is
- * reported at its path. Returns `el` when there is nothing to say.
+ * A text element's `html` and `md` as an author may write them. Each is first
+ * taken as text: a string as it is, a number as its digits; `null` is no text,
+ * and anything else (an object, a list, true or false) is not text. Then one
+ * wins: a string before a number, and `html` before `md` (as when both are
+ * strings); the other, if it is not a string, gives way to it. With neither, `null` is an empty text
+ * (so a layout slot keeps its prompt, and a component copy's member is
+ * emptied) and anything else is left out, which `left` says the result of.
+ * `text` is not a key of a text element: it is left out too. Each is reported
+ * at its path, and each note is true of the result. Returns `el` when there
+ * is nothing to say.
  */
 function textKeys(el: Obj, base: string, stats: ExpandStats, left = 'an empty text'): Obj {
   let out = el
   const mine = () => (out === el ? (out = { ...el }) : out)
   const note = (k: string, reason: string) => stats.notes.push({ path: `${base}/${k}`, reason })
-  let empty = false
-  for (const [k, other] of [['html', 'md'], ['md', 'html']]) {
+  const asText = (k: string): string | undefined => !Object.hasOwn(el, k) ? undefined : typeof el[k] === 'string' ? el[k] : typeof el[k] === 'number' ? String(el[k]) : undefined
+  const text = { html: asText('html'), md: asText('md') }
+  const str = (k: string) => Object.hasOwn(el, k) && typeof el[k] === 'string'
+  const wins = str('html') ? 'html' : str('md') ? 'md' : text.html !== undefined ? 'html' : text.md !== undefined ? 'md' : null
+  const empty = !wins && (el.html === null || el.md === null)
+  for (const [k, other] of [['html', 'md'], ['md', 'html']] as const) {
     const v = el[k]
     if (!Object.hasOwn(el, k) || typeof v === 'string') continue
-    // the other key holds the text: this one gives way to it
-    if (typeof out[other] === 'string') { delete mine()[k]; note(k, `\`${k}\` is ${kindOf(v)}, not text; the \`${other}\` beside it is used`); continue }
-    if (typeof v === 'number') { mine()[k] = String(v); note(k, `\`${k}\` is the number ${v}; it is written as the text "${v}"`); continue }
+    if (wins === other) { delete mine()[k]; note(k, typeof v === 'number' ? `\`${k}\` is the number ${v}; the \`${other}\` beside it is used` : `\`${k}\` is ${kindOf(v)}, not text; the \`${other}\` beside it is used`); continue }
+    if (wins === k) { mine()[k] = text[k]; note(k, `\`${k}\` is the number ${v}; it is written as the text "${text[k]}"`); continue }
     delete mine()[k]
-    if (v === null) { empty = true; note(k, `\`${k}\` is null: an empty text`); continue }
-    note(k, `\`${k}\` must be text, not ${kindOf(v)}; it is left out (${left})`)
+    note(k, v === null ? `\`${k}\` is null: an empty text` : `\`${k}\` must be text, not ${kindOf(v)}; it is left out (${empty ? 'an empty text' : left})`)
   }
-  if (empty && typeof out.html !== 'string') out.html = ''
+  if (empty) mine().html = ''
   if (Object.hasOwn(el, 'text')) { delete mine().text; note('text', '`text` is not a key of a text element; write its content as `html` (or `md`); it is left out') }
   return out
 }

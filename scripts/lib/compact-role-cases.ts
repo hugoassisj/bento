@@ -68,7 +68,10 @@ export function roleCases(seed: number): () => RoleCase {
         if (r < 0.5) return { ...typed, html: pick(ODD), _m: null }
         if (r < 0.6) return { ...typed, md: pick(ODD), _m: null }
         if (r < 0.7) return { ...typed, html: pick(ODD), md: `T${m}x`, _m: `T${m}x` }
-        if (r < 0.8) return { ...typed, html: `T${m}x`, md: pick([...ODD, m]), _m: `T${m}x` }
+        if (r < 0.75) return { ...typed, html: `T${m}x`, md: pick([...ODD, m]), _m: `T${m}x` }
+        // one key not text and the other a number, or a number beside a string: the text, or the string, wins
+        if (r < 0.82) return { ...typed, html: pick([...ODD, undefined]), md: m, _m: `N${m}` }
+        if (r < 0.86) return { ...typed, html: m, md: `T${m}x`, _m: `T${m}x` }
         if (r < 0.9) return { ...typed, html: `T${m}x`, text: pick([...ODD, m, 'words']), _m: `T${m}x` }
         return { type: 'text', text: `T${m}x`, _m: null }
       }

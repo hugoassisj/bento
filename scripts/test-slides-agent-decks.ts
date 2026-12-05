@@ -166,8 +166,8 @@ console.log('\nrandom slides on every built-in layout, expanded and through the 
     })
     if (collide) continue // below, an element is found in its slot by id: an author id equal to a slot's would read as placed there
     // each element where the placement rules put it (named, then body, then unknown)
-    // a text's html as the expander takes it: a string html, else a string md, else a number html as its digits, else empty (FU-72)
-    const htmlOf = (e: Obj) => typeof e.html === 'string' ? e.html : typeof e.md === 'string' ? `<p>${e.md}</p>` : typeof e.html === 'number' ? String(e.html) : ''
+    // a text's html as the expander takes it: a string html, else a string md, else a number html, else a number md, as its digits, else empty (FU-72)
+    const htmlOf = (e: Obj) => typeof e.html === 'string' ? e.html : typeof e.md === 'string' ? `<p>${e.md}</p>` : typeof e.html === 'number' ? String(e.html) : typeof e.md === 'number' ? String(e.md) : ''
     const expanded = (e: Obj) => ({ ...e, type: e.type ?? 'text', ...((e.type ?? 'text') === 'text' ? { html: htmlOf(e) } : {}) }) as unknown as SlideElement
     const slotOf = (id: string) => L.elements.find((x) => x.id === id)!
     const fitsSlot = (sid: string, e: Obj) => slotTakes(slotOf(sid), expanded(e))

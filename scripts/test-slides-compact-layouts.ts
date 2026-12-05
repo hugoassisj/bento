@@ -454,6 +454,26 @@ console.log('\na text\'s html that is not text: a number is its digits, null is 
   ok(typeof mix !== 'string' && text(mix.doc.slides[0], 'ltc-title')?.html === '<b>M</b>' && text(mix.doc.slides[0], 'ltc-body')?.html === 'B'
     && mix.stats.notes.map((n) => `${n.path}: ${n.reason}`).join(' | ') === '/slides/0/elements/0/html: `html` is null, not text; the `md` beside it is used | /slides/0/elements/1/md: `md` is an object, not text; the `html` beside it is used',
   `\`html: null\` beside an md string, and \`md: {}\` beside an html string: the string is used, one note each (${typeof mix === 'string' ? mix : mix.stats.notes.map((n) => n.reason).join(' | ')})`)
+  // both keys are taken as text first, then one wins: every note is true of the result (round-1 review)
+  const both2 = (title: Obj) => run({ compact: true, slides: [{ layout: 'title-content', elements: [{ role: 'title', ...title }, { role: 'body', html: 'Body' }] }] })
+  const said = (r: ReturnType<typeof run>) => typeof r === 'string' ? r : r.stats.notes.map((n) => `${n.path.replace('/slides/0/elements/0/', '')}: ${n.reason}`).join(' | ')
+  const nm = both2({ html: null, md: 5 })
+  ok(typeof nm !== 'string' && text(nm.doc.slides[0], 'ltc-title')?.html === '5' && said(nm) === 'html: `html` is null, not text; the `md` beside it is used | md: `md` is the number 5; it is written as the text "5"',
+    `\`html: null, md: 5\`: the title is "5", and both notes say so (${typeof nm === 'string' ? nm : text(nm.doc.slides[0], 'ltc-title')?.html} | ${said(nm)})`)
+  for (const v of [true, false, {}, []]) {
+    const r = both2({ html: v, md: 5 })
+    ok(typeof r !== 'string' && text(r.doc.slides[0], 'ltc-title')?.html === '5' && said(r).startsWith(`html: \`html\` is ${v === true ? 'true' : v === false ? 'false' : Array.isArray(v) ? 'a list' : 'an object'}, not text; the \`md\` beside it is used | md: `),
+      `\`html: ${JSON.stringify(v)}, md: 5\`: the title is "5" and the html note says the md is used (${said(r)})`)
+  }
+  const numStr = both2({ html: 7, md: '**M**' }), strNum = both2({ html: 'H', md: 7 })
+  ok(typeof numStr !== 'string' && text(numStr.doc.slides[0], 'ltc-title')?.html === '<b>M</b>' && said(numStr) === 'html: `html` is the number 7; the `md` beside it is used'
+    && typeof strNum !== 'string' && text(strNum.doc.slides[0], 'ltc-title')?.html === 'H' && said(strNum) === 'md: `md` is the number 7; the `html` beside it is used',
+  `a string beats a number, whichever key: \`html: 7, md: "**M**"\` is M, \`html: "H", md: 7\` is H, each note true (${said(numStr)} | ${said(strNum)})`)
+  const overBoth = run({ compact: true, slides: [{ id: 'm', elements: [{ id: 'cf', type: 'text', x: 0, y: 0, w: 300, h: 60, html: 'Card', component: { id: 'card', key: 'title', main: true } }] },
+    { id: 'u', elements: [{ html: null, md: 5 }, { html: true, md: 5 }, { html: {}, md: null }].map((t, i) => ({ use: 'card', id: `q${i}`, x: 0, y: i * 100, over: { title: t } })) }] })
+  ok(typeof overBoth !== 'string' && els(overBoth.doc.slides[1]).map((e) => `${e.id}=${e.html}`).join() === 'q0-title=5,q1-title=5,q2-title='
+    && overBoth.stats.notes.map((n) => n.reason).join(' | ') === '`html` is null, not text; the `md` beside it is used | `md` is the number 5; it is written as the text "5" | `html` is true, not text; the `md` beside it is used | `md` is the number 5; it is written as the text "5" | `html` must be text, not an object; it is left out (an empty text) | `md` is null: an empty text',
+  `in a copy's \`over\` the same: null+5 and true+5 are "5", {}+null is empty, each note true (${typeof overBoth === 'string' ? overBoth : `${show(overBoth.doc.slides[1])} | ${overBoth.stats.notes.map((n) => n.reason).join(' | ')}`})`)
   // a component copy's override: a number is its digits, null empties the member, an object leaves the component's text
   const main = [{ id: 'cf', type: 'text', x: 0, y: 0, w: 300, h: 60, html: 'Card', component: { id: 'card', key: 'title', main: true } }]
   const over = run({ compact: true, slides: [{ id: 'm', elements: main }, { id: 'u', elements: [3, null, {}].map((v, i) => ({ use: 'card', id: `k${i}`, x: 0, y: i * 100, over: { title: { html: v } } })) }] })
