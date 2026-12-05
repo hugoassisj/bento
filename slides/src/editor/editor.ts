@@ -61,7 +61,7 @@ import { stripCollabSecrets } from '../envelope'
 import { compactJson } from '../compact'
 import { parseDocInputReport, type LoadReport } from '../compactload'
 import { keepLiveIdentity } from '../../../kernel/src/docfields.ts'
-import { cleanPastedJson, clipText, docRejection, summarizeReplace } from './pastejson'
+import { cleanPastedJson, clipText, docRejection, repeatedSlides, summarizeReplace } from './pastejson'
 import { gateRestored, guardOpenedDoc } from '../restoregate'
 import { lsGet, lsJson, lsSet } from '../../../kernel/src/storage.ts'
 import { hostRelay } from '../../../kernel/src/net.ts'
@@ -1735,6 +1735,18 @@ export class Editor {
       }
       ta.removeAttribute('aria-invalid')
       const r = parsed.report
+      // A slide repeating an earlier slide's id is a copy of it (asked to
+      // "duplicate slide 3", a chatbot copies the object, id and all). It
+      // arrives as a new slide, as the editor's own Duplicate slide makes
+      // one: a fresh id, its elements' ids kept (they morph), one main per
+      // component. The first slide with the id keeps it, so the deck never
+      // holds two slides with one id, and the summary counts the copy as
+      // added. Done on the document the review applies.
+      for (const i of repeatedSlides(parsed.doc)) {
+        const copy = parsed.doc.slides[i]
+        copy.id = uid('slide')
+        adoptComponents(copy.elements, { ...parsed.doc, slides: parsed.doc.slides.filter((x) => x !== copy) })
+      }
       // What the deck WILL be: a replaced document goes through the derive
       // pass (the constructor's 'replace' handler), so copies follow a changed
       // main and a literal bound to the palette or a token is put back from
@@ -1748,7 +1760,7 @@ export class Editor {
       const now = named(this.store.doc)
       const inReply = named(parsed.doc)
       slidesLine((v) => t('Slides added ({n}): {ids}', v), sum.added, false, inReply)
-      slidesLine((v) => t('Slides removed ({n}): {ids}', v), sum.removed, true, now)
+      slidesLine((v) => t('Slides removed ({n}): {ids}', v), sum.removedAt.map(String), true, (i) => slideLabelIn(this.store.doc, this.store.doc.slides[+i], +i))
       slidesLine((v) => t('Slides changed ({n}): {ids}', v), sum.changed, false, now)
       if (sum.elements) say(t('Elements changed: {n}', { n: String(sum.elements) }))
       slidesLine((v) => t('Slides moved ({n}): {ids}', v), sum.moved, false, now)

@@ -29,8 +29,15 @@
 //      is set only when nothing but identity and the `modified` stamp differs.
 //   7. A long name (the new title) is cut as a person counts characters, with
 //      an ellipsis: never inside an emoji, a flag or a letter with its accent.
+//   8. A reply that repeats a slide's id (a chatbot's "duplicate slide 3"):
+//      repeatedSlides finds every later slide with an id seen before, the
+//      first keeps it. Even given the repeat unrenamed, the summary counts it
+//      as added (never as a change or a move of the slide it copies), and
+//      never says nothing would change beside a changed count; a live deck
+//      that already holds two slides with one id has its second removed, at
+//      its own place.
 
-import { cleanPastedJson, clipText, docRejection, summarizeReplace, same, lineCol, type Cleaned } from '../slides/src/editor/pastejson.ts'
+import { cleanPastedJson, clipText, docRejection, repeatedSlides, summarizeReplace, same, lineCol, type Cleaned } from '../slides/src/editor/pastejson.ts'
 import { starterDoc } from '../slides/src/starterdeck.ts'
 
 let checks = 0
@@ -278,6 +285,41 @@ console.log('\n7. A long name is cut with an ellipsis, never inside a character\
   const accents = clipText('e\u0301'.repeat(90), 80)
   ok(accents === 'e\u0301'.repeat(79) + '…', 'a letter with a combining accent is one character')
   ok(![...clipText('a'.repeat(79) + '😀'.repeat(5), 80)].some((c) => /[\uD800-\uDFFF]/.test(c)), 'no lone surrogate is ever left')
+}
+
+console.log('\n8. A slide that repeats an earlier one\'s id\n')
+{
+  const copyOf = (i: number) => JSON.parse(JSON.stringify(deck.slides[i]))
+  // the reviewer's case 1: slide 3 again, same id, right after it
+  const twice = JSON.parse(full); twice.slides.splice(3, 0, copyOf(2))
+  ok(JSON.stringify(repeatedSlides(twice)) === '[3]' && JSON.stringify(repeatedSlides(JSON.parse(full))) === '[]', `slide 3 copied right after itself: the copy (place 3) is the repeat, the original keeps its id (${JSON.stringify(repeatedSlides(twice))})`)
+  const a = summarizeReplace(deck, twice)
+  ok(a.after === a.before + 1 && JSON.stringify(a.added) === JSON.stringify([deck.slides[2].id]) && !a.changed.length && !a.moved.length && !a.removed.length && !a.none,
+    `…summarised as one slide added, nothing changed, moved or removed, and never "nothing would change" (${a.before} → ${a.after}, added ${a.added.length}, none ${a.none})`)
+  // the reviewer's case 2: slide 3 copied to the end, its text changed
+  const atEnd = JSON.parse(full); const c = copyOf(2)
+  const tx = c.elements.find((e: { type: string }) => e.type === 'text'); tx.html = 'The copy'
+  atEnd.slides.push(c)
+  const b = summarizeReplace(deck, atEnd)
+  ok(JSON.stringify(repeatedSlides(atEnd)) === JSON.stringify([atEnd.slides.length - 1]) && b.added.length === 1 && !b.changed.length && !b.moved.length && b.elements === 0 && !b.none,
+    `slide 3 copied to the end with its text changed: one slide added; slide 3 neither changed nor moved (changed ${b.changed.length}, moved ${b.moved.length})`)
+  // three copies, a repeat with a reorder, and a repeat whose original is gone
+  const three = JSON.parse(full); three.slides.push(copyOf(2), copyOf(2), copyOf(2))
+  ok(repeatedSlides(three).length === 3 && summarizeReplace(deck, three).added.length === 3, 'three copies of slide 3: three repeats, three added')
+  const reordered = JSON.parse(full); reordered.slides.reverse(); reordered.slides.push(copyOf(5))
+  const r = summarizeReplace(deck, reordered)
+  ok(repeatedSlides(reordered).length === 1 && r.added.length === 1 && r.moved.length === deck.slides.length - 1, `a repeat with every slide in reverse: one added, ${r.moved.length} moved`)
+  const goneFirst = JSON.parse(full); goneFirst.slides.splice(2, 1); goneFirst.slides.push(copyOf(2), copyOf(2))
+  const g = summarizeReplace(deck, goneFirst)
+  ok(JSON.stringify(repeatedSlides(goneFirst)) === JSON.stringify([goneFirst.slides.length - 1]) && JSON.stringify(g.moved) === JSON.stringify([deck.slides[2].id]) && g.added.length === 1 && !g.removed.length && !g.changed.length,
+    'slide 3 taken from its place and two copies put at the end: the first copy is slide 3, moved; the second is added')
+  // a live deck that already holds two slides with one id (applied before this check)
+  const dup = JSON.parse(full); dup.slides.splice(3, 0, copyOf(2))
+  const fixed = JSON.parse(full)
+  const d = summarizeReplace(dup, fixed)
+  ok(JSON.stringify(d.removedAt) === '[3]' && d.removed.length === 1 && !d.added.length && !d.changed.length && !d.none, `a live deck with slide 3 twice, against the deck without the second: the second removed, at its own place (${JSON.stringify(d.removedAt)})`)
+  const first10 = JSON.parse(full); first10.slides = first10.slides.slice(0, 10)
+  ok(summarizeReplace(deck, JSON.parse(full)).none && JSON.stringify(summarizeReplace(deck, first10).removedAt) === JSON.stringify(deck.slides.slice(10).map((_, i) => 10 + i)), 'with no repeat: the deck against itself changes nothing, and removed slides are named where they are')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

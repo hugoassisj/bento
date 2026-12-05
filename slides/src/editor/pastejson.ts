@@ -226,6 +226,9 @@ export interface ReplaceSummary {
   after: number
   added: string[]
   removed: string[]
+  /** where each removed slide is in the live deck, to name it (two slides
+   *  can share an id in a deck written before repeated ids were caught) */
+  removedAt: number[]
   changed: string[]
   /** slides both decks have that sit somewhere else among the kept ones: the
    *  fewest that have to move to turn one order into the other */
@@ -265,22 +268,46 @@ function namesFont(v: unknown, fam: string, all: boolean, key = ''): boolean {
 }
 
 /**
+ * The places of the reply's slides whose id an earlier slide of the reply
+ * already has. A chatbot asked to "duplicate slide 3" copies its object,
+ * id and all; the dialog gives each of these a fresh id before the summary,
+ * so it arrives as a new slide, as the editor's own Duplicate slide makes
+ * one (editor.ts openReplaceJson). The first slide with the id keeps it.
+ */
+export function repeatedSlides(doc: { slides: SlideLike[] }): number[] {
+  const seen = new Set<string>()
+  const out: number[] = []
+  doc.slides.forEach((s, i) => { if (seen.has(s.id)) out.push(i); else seen.add(s.id) })
+  return out
+}
+
+/**
  * What replacing `live` with `next` does: the slides by id, their order, and
  * every other part of the document. Ids, keys and counts only. `next` is the
- * reply AFTER the gate, so what is compared is what would be applied.
+ * reply AFTER the gate, so what is compared is what would be applied. (A
+ * slide repeating an earlier one's id is counted as added; the dialog never
+ * shows one, repeatedSlides.)
  */
 export function summarizeReplace(live: DocLike, next: DocLike): ReplaceSummary {
-  const was = new Map(live.slides.map((s) => [s.id, s]))
-  const now = new Map(next.slides.map((s, i) => [s.id, i]))
+  // by id, the first slide with it (a deck that already holds two slides
+  // with one id — written before this check — has its second one replaced)
+  const first = (d: DocLike) => {
+    const m = new Map<string, number>()
+    d.slides.forEach((s, i) => { if (!m.has(s.id)) m.set(s.id, i) })
+    return m
+  }
+  const then = first(live)
+  const now = first(next)
+  const was = new Map([...then].map(([id, i]) => [id, live.slides[i]]))
   const sum: ReplaceSummary = {
-    before: live.slides.length, after: next.slides.length, added: [], removed: [], changed: [], moved: [], elements: 0,
+    before: live.slides.length, after: next.slides.length, added: [], removed: [], removedAt: [], changed: [], moved: [], elements: 0,
     title: null, size: '', theme: [], assets: { added: 0, removed: 0, changed: 0, used: 0 }, fonts: { added: [], removed: [], changed: [], used: 0 }, other: [], none: false,
   }
-  for (const s of live.slides) if (!now.has(s.id)) sum.removed.push(s.id)
-  for (const s of next.slides) {
+  live.slides.forEach((s, i) => { if (!now.has(s.id) || then.get(s.id) !== i) { sum.removed.push(s.id); sum.removedAt.push(i) } })
+  next.slides.forEach((s, i) => {
     const old = was.get(s.id)
-    if (!old) { sum.added.push(s.id); continue }
-    if (same(old, s)) continue
+    if (!old || now.get(s.id) !== i) { sum.added.push(s.id); return }
+    if (same(old, s)) return
     sum.changed.push(s.id)
     const els = new Map((old.elements ?? []).map((e) => [e.id, e]))
     for (const e of s.elements ?? []) {
@@ -289,10 +316,10 @@ export function summarizeReplace(live: DocLike, next: DocLike): ReplaceSummary {
       els.delete(e.id)
     }
     sum.elements += els.size
-  }
+  })
   // Order: the kept slides, in the live order, by where the reply puts them.
   // Those on the longest rising run stay; the rest are the ones that move.
-  const kept = live.slides.filter((s) => now.has(s.id))
+  const kept = live.slides.filter((s, i) => now.has(s.id) && then.get(s.id) === i)
   const at = kept.map((s) => now.get(s.id)!)
   const run = at.map(() => 1)
   const prev = at.map(() => -1)
@@ -338,7 +365,7 @@ export function summarizeReplace(live: DocLike, next: DocLike): ReplaceSummary {
   }
   const told = new Set(['slides', 'title', 'size', 'theme', 'assets', 'fonts'])
   sum.other = differ(L, N).filter((k) => !told.has(k) && !ASIDE.has(k))
-  sum.none = !(sum.added.length || sum.removed.length || sum.changed.length || sum.moved.length || sum.title !== null || sum.size || sum.theme.length ||
+  sum.none = !(sum.before !== sum.after || sum.added.length || sum.removed.length || sum.changed.length || sum.moved.length || sum.title !== null || sum.size || sum.theme.length ||
     sum.assets.added || sum.assets.removed || sum.assets.changed || sum.fonts.added.length || sum.fonts.removed.length || sum.fonts.changed.length || sum.other.length)
   return sum
 }

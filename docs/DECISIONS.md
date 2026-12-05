@@ -18300,3 +18300,31 @@ section O of `scripts/test-draw-editor-browser.mjs`.
 
 Guarded by `scripts/test-draw-router.ts`, `scripts/test-draw-store.ts` and
 section P of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-05 — bento/slides: Replace from JSON turns a repeated slide id into a new slide
+
+A chatbot asked to "duplicate slide 3" copies the slide's object, id and all.
+Before, the dialog matched slides by id and kept the last place of a repeated
+one: it said "Nothing in the deck would change" beside "19 → 20", or called
+the copy a change and a move of slide 3, and applied two slides with one id.
+
+- **A slide whose id an earlier slide of the reply already has arrives as a
+  new slide with a fresh id.** That is what the request meant, and it is what
+  the editor's own Duplicate slide and slide paste do (`uid('slide')`, the
+  elements' ids kept so they morph, `adoptComponents` so a component keeps one
+  main). The first slide with the id keeps it and is compared with the live
+  one. Refusing the reply was the other choice; it would send the person back
+  to the chatbot for something the editor does itself in one click.
+- **The renaming happens in the dialog, on the reply it reviews**, before the
+  summary, so the summary lists the copy under "Slides added" and the deck
+  applied is the deck summarised. The shared gate (`sanitizeDoc`) is not
+  changed: it also opens files, and what an opened file with repeated ids
+  should do is FU-75's question (the validator does not flag them either).
+- **A live deck that already holds two slides with one id** (applied by an
+  older build) is compared by the first of them; the second counts as
+  removed, is named by its own place, and needs the tick.
+- **"Nothing in the deck would change" also requires the same slide count**,
+  whatever the per-id comparison says.
+
+Guarded by section 8 of `scripts/test-slides-pastejson.ts` and section 21 of
+`scripts/test-slides-replace-dialog-browser.mjs`.

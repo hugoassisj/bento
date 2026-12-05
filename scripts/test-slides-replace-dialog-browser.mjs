@@ -126,6 +126,17 @@
 //      click still does. With no dialog open the right-click on the canvas
 //      still opens the editor's menu and a middle-click in Speaker notes
 //      still pastes the selection there.
+//  21. A reply that repeats a slide's id (a chatbot's "duplicate slide 3")
+//      gets a new slide, as Duplicate slide makes one. Slide 3 copied right
+//      after itself: "Slides added (1): Slide 4", nothing changed or moved,
+//      never "Nothing in the deck would change"; applied, 20 slides with 20
+//      ids, slide 3 as it was and the copy holding its content. Slide 3
+//      copied to the end with its text changed: "Slides added (1)" naming it,
+//      slide 3 neither changed nor moved, and so applied. The slide holding a
+//      component's main, copied: one main afterwards. Three copies: three
+//      added. One undo restores the deck each time. A deck that already holds
+//      two slides with one id, replaced by itself without the second: that
+//      one is removed, named by its own place.
 // Also: a fresh summary shows Apply as not ready (aria-disabled) for half a
 // second; "Reviewing…" is on show for a painted frame before a slow parse;
 // applying uses the reviewed document instead of parsing the reply again.
@@ -1459,6 +1470,105 @@ try {
       'with no dialog open, a middle-click in Speaker notes pastes the selection there, and adds nothing to the slide')
     ok(werrors.length === 0, `no page errors${werrors.length ? ': ' + werrors.join(' | ') : ''}`)
     await mc.close()
+  })
+  console.log('\n21. A slide repeating another slide\'s id arrives as a new slide\n')
+  await run(async () => {
+    const dc = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    await dc.addInitScript(() => { try { localStorage.setItem('bento-slideshow-started', '1'); localStorage.setItem('bento-offline', 'on') } catch {} })
+    await dc.route(/^https?:/, (r) => r.abort())
+    if (dc.routeWebSocket) await dc.routeWebSocket(/.*/, (ws) => ws.close())
+    const u = await dc.newPage()
+    const uerrors = []
+    u.on('pageerror', (e) => uerrors.push(e.message))
+    await u.goto('file://' + SHELL)
+    await u.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-topbar'))
+    await u.waitForTimeout(400)
+    const deck = () => u.evaluate(() => JSON.stringify(window.bento.doc))
+    const d0 = JSON.parse(await deck())
+    const n = d0.slides.length
+    const copy = (i) => JSON.parse(JSON.stringify(d0.slides[i]))
+    const review = async (d) => {
+      await u.click('.ed-logo'); await u.waitForTimeout(100)
+      await u.click('.ed-file-menu [data-cmd="replace-json"]')
+      await u.waitForSelector('[role=dialog] textarea')
+      await u.evaluate((v) => { const ta = document.querySelector('[role=dialog] textarea'); ta.focus(); ta.value = v; ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })) }, fenced(d))
+      await u.waitForFunction(() => { const b = document.querySelector('[role=dialog] .ed-btn-primary'); return b?.textContent === 'Apply changes' && !b.hasAttribute('aria-disabled') }, null, { timeout: 15000 })
+      return u.evaluate(() => [...document.querySelectorAll('[role=dialog] [role=status] > div')].map((x) => x.textContent))
+    }
+    const apply = async () => {
+      if (await u.evaluate(() => !document.querySelector('.ed-replace-confirm')?.hidden)) await u.click('[role=dialog] .ed-replace-confirm input')
+      await u.click('[role=dialog] .ed-btn-primary'); await u.waitForTimeout(300)
+      return JSON.parse(await deck())
+    }
+    const undo = async (before) => {
+      await u.mouse.click(5, 880); await u.keyboard.press(UNDO); await u.waitForTimeout(300)
+      return await deck() === before
+    }
+    const unique = (d) => new Set(d.slides.map((x) => x.id)).size === d.slides.length
+    const only = (lines, re) => lines.filter((x) => re.test(x))
+    // 1. slide 3 again, same id, right after it
+    {
+      const before = await deck()
+      const reply = JSON.parse(before); reply.slides.splice(3, 0, copy(2))
+      const lines = await review(reply)
+      ok(lines.includes(`Slides: ${n} → ${n + 1}`) && lines.includes(`Slides added (1): ${slideName(reply, 3)}`) && slideName(reply, 3) === 'Slide 4' && !only(lines, /^Slides (changed|moved|removed)/).length && !lines.includes('Nothing in the deck would change'),
+        `slide 3 copied right after itself: "Slides added (1): Slide 4", nothing changed, moved or removed, never "nothing would change" (${lines.filter((x) => /^Slides|Nothing/.test(x)).join(' · ')})`)
+      const after = await apply()
+      const { id: _a, ...three } = after.slides[3], { id: _b, ...orig } = d0.slides[2]
+      ok(after.slides.length === n + 1 && unique(after) && eq(after.slides[2], d0.slides[2]) && after.slides[3].id !== d0.slides[2].id && eq(three, orig),
+        `applied: ${after.slides.length} slides with ${new Set(after.slides.map((x) => x.id)).size} ids; slide 3 as it was, the copy holds its content under a fresh id`)
+      ok(await undo(before), 'one undo restores the deck')
+    }
+    // 2. slide 3 copied to the end with its text changed
+    {
+      const before = await deck()
+      const reply = JSON.parse(before); const c = copy(2)
+      c.elements.find((e) => e.type === 'text' && !e.component).html = 'The copy'
+      reply.slides.push(c)
+      const lines = await review(reply)
+      ok(lines.includes(`Slides added (1): ${slideName(reply, n)}`) && !only(lines, /^(Slides (changed|moved|removed)|Elements changed)/).length && !lines.includes('Nothing in the deck would change'),
+        `slide 3 copied to the end, its text changed: "Slides added (1): ${slideName(reply, n)}", slide 3 neither changed nor moved (${lines.filter((x) => /^Slides|^Elements|Nothing/.test(x)).join(' · ')})`)
+      const after = await apply()
+      ok(after.slides.length === n + 1 && unique(after) && eq(after.slides.slice(0, n), d0.slides) && after.slides[n].elements.some((e) => e.html === 'The copy'),
+        'applied: slide 3 and every other slide as they were, the new slide at the end with the changed text, every id once')
+      ok(await undo(before), 'one undo restores the deck')
+    }
+    // 3. the slide that holds a component's main, copied: still one main
+    {
+      const before = await deck()
+      const at = d0.slides.findIndex((x) => x.elements.some((e) => e.component?.main))
+      const cid = d0.slides[at].elements.find((e) => e.component?.main).component.id
+      const reply = JSON.parse(before); reply.slides.splice(at + 1, 0, copy(at))
+      await review(reply)
+      const after = await apply()
+      const mains = after.slides.flatMap((x) => x.elements).filter((e) => e.component?.id === cid && e.component.main).length
+      ok(after.slides.length === n + 1 && unique(after) && mains === d0.slides.flatMap((x) => x.elements).filter((e) => e.component?.id === cid && e.component.main).length,
+        `the slide holding a component's main (slide ${at + 1}), copied: as many mains as before (${mains}); the copy's main became a copy`)
+      ok(await undo(before), 'one undo restores the deck')
+    }
+    // 4. three copies of slide 3
+    {
+      const before = await deck()
+      const reply = JSON.parse(before); reply.slides.push(copy(2), copy(2), copy(2))
+      const lines = await review(reply)
+      const after = await apply()
+      ok(lines.includes(`Slides added (3): ${[n, n + 1, n + 2].map((i) => slideName(reply, i)).join(', ')}`) && after.slides.length === n + 3 && unique(after),
+        `three copies of slide 3: three slides added, each with its own id (${lines.find((x) => x.startsWith('Slides added')) ?? 'no added line'})`)
+      ok(await undo(before), 'one undo restores the deck')
+    }
+    // 5. a deck that already holds slide 3 twice (applied by an older shell),
+    // replaced by itself without the second: that one is removed, named where it is
+    {
+      const twice = JSON.parse(await deck()); twice.slides.splice(3, 0, copy(2))
+      await u.evaluate((d) => window.bento.loadDoc(d), JSON.stringify(twice)); await u.waitForTimeout(300)
+      const lines = await review(d0)
+      ok(lines.includes(`Slides removed (1): ${slideName(twice, 3)}`) && !only(lines, /^Slides (added|changed|moved)/).length && !lines.includes('Nothing in the deck would change'),
+        `a deck holding slide 3 twice, against the deck without the second: "Slides removed (1): ${slideName(twice, 3)}" (${lines.filter((x) => /^Slides|Nothing/.test(x)).join(' · ')})`)
+      const after = await apply()
+      ok(after.slides.length === n && unique(after) && eq(after.slides, d0.slides), 'applied: the deck as the reply has it, every id once')
+    }
+    ok(uerrors.length === 0, `no page errors${uerrors.length ? ': ' + uerrors.join(' | ') : ''}`)
+    await dc.close()
   })
 } finally {
   await browser.close()
