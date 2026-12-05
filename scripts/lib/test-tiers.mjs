@@ -86,6 +86,9 @@ export const ENTRIES = [
   { job: /^home-ios-/, tier: 'full', why: 'Xcode, Swift and the iOS simulator: macOS only, 8 to 19 min a job' },
   { args: /BENTO_BROWSER=firefox|\s--firefox\b/, tier: 'deep', why: 'Playwright\'s Firefox does not launch on the sweep\'s Mac (macOS 27: launch timeout after sandbox_extension_issue_file_to_process, Operation not permitted; measured 2026-11-28, with and without the agent sandbox); listed NOT RUN; the WebKit and Chromium runs of the same rigs are full' },
 
+  // ---- fast, deeper in the sweep
+  { rig: 'test-slides-agent-decks.ts', tier: 'fast', why: 'the agent-deck corpus through the real loader, and the seeded random-slide property: 400 slides here, 5,000 in the sweep', sweepEnv: { CASES: '5000' } },
+
   // ---- mutant suites: each mutant reruns a whole rig
   { rig: '*-mutants.{ts,mjs}', tier: 'full', why: 'a mutant suite: every mutant reruns its rig (7 s to 15 min on CI)' },
   { args: /\s--mutants\b/, tier: 'full', why: 'the rig\'s mutant half: every mutant reruns it' },

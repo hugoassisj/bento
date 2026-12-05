@@ -116,7 +116,8 @@ console.log('\nrandom slides on every built-in layout, expanded and through the 
   const unique = (out: Obj[]) => new Set(out.map((e) => e.id)).size === out.length
   const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
   const next = roleCases(20261203)
-  const N = 5000
+  // 400 here (the quick check); the sweep runs 5,000 (CASES, scripts/lib/test-tiers.mjs)
+  const N = Math.max(100, parseInt(process.env.CASES ?? '400', 10) || 400)
   const fails = new Map<string, { n: number; ex: string }>()
   const fail = (k: string, ex: unknown) => { const f = fails.get(k); if (f) f.n++; else fails.set(k, { n: 1, ex: JSON.stringify(ex).slice(0, 600) }) }
   let protoCases = 0, collideCases = 0, renamed = 0, displaced = 0, loaded = 0
@@ -215,7 +216,7 @@ console.log('\nrandom slides on every built-in layout, expanded and through the 
       }
     }
   }
-  ok(!fails.size && protoCases > 300 && collideCases > 1500 && renamed > 300 && loaded >= 1250,
+  ok(!fails.size && protoCases > N * 0.06 && collideCases > N * 0.3 && renamed > N * 0.06 && loaded >= N / 4,
     `${N} seeded random slides (${protoCases} prototype-named roles, ${collideCases} with ids that clash, ${renamed} renames, ${displaced} set aside; ${loaded} also through the whole loader): nothing lost or invented, one id per element and no duplicate-id from validate(), every rename and placement truthfully reported${[...fails].map(([k, v]) => `\n        FAIL ${v.n}× ${k}: ${v.ex}`).join('')}`)
 }
 
