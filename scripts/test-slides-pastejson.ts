@@ -37,8 +37,17 @@
 //      never says nothing would change beside a changed count; a live deck
 //      that already holds two slides with one id has its second removed, at
 //      its own place.
+//   9. freshRepeats gives every repeated id a fresh one with the editor's
+//      prefixes: a slide, an element within its slide or layout (an id shared
+//      across slides is left: it morphs), a layout (beside the other layouts
+//      and the slides), a comment thread or reply. The first holder keeps the
+//      id, so a connector, a frame child and a comment still name it; a copy's
+//      elements are handed to `adopt`, a layout's are not. Afterwards nothing
+//      is repeated; a reply with no repeat is left exactly as it was. The
+//      summary counts an element repeat, renamed or not, and one already in
+//      the live deck, as one element each.
 
-import { cleanPastedJson, clipText, docRejection, repeatedSlides, summarizeReplace, same, lineCol, type Cleaned } from '../slides/src/editor/pastejson.ts'
+import { cleanPastedJson, clipText, docRejection, freshRepeats, repeatedSlides, summarizeReplace, same, lineCol, type Cleaned } from '../slides/src/editor/pastejson.ts'
 import { starterDoc } from '../slides/src/starterdeck.ts'
 
 let checks = 0
@@ -330,6 +339,73 @@ console.log('\n8. A slide that repeats an earlier one\'s id\n')
   ok(JSON.stringify(d.removedAt) === '[3]' && d.removed.length === 1 && !d.added.length && !d.changed.length && !d.none, `a live deck with slide 3 twice, against the deck without the second: the second removed, at its own place (${JSON.stringify(d.removedAt)})`)
   const first10 = JSON.parse(full); first10.slides = first10.slides.slice(0, 10)
   ok(summarizeReplace(deck, JSON.parse(full)).none && JSON.stringify(summarizeReplace(deck, first10).removedAt) === JSON.stringify(deck.slides.slice(10).map((_, i) => 10 + i)), 'with no repeat: the deck against itself changes nothing, and removed slides are named where they are')
+}
+
+console.log('\n9. Every other id a reply repeats\n')
+{
+  let k = 0
+  const fresh = (p: string) => `${p}-new${k++}`
+  type El = { id: string; type: string; x?: number; parentId?: string; from?: { el: string }; to?: { el: string } }
+  type Sl = { id: string; elements: El[]; comments?: Array<{ id: string; elementId?: string; replies?: Array<{ id: string }> }> }
+  const once = (xs: Array<{ id: string }> = []) => new Set(xs.map((x) => x.id)).size === xs.length
+  const clean = (d: { slides: Sl[]; layouts?: Sl[] }) => once(d.slides) && once([...d.slides, ...(d.layouts ?? [])]) &&
+    [...d.slides, ...(d.layouts ?? [])].every((x) => once(x.elements) && once(x.comments) && (x.comments ?? []).every((c) => once(c.replies)))
+  // the reviewer's case 3: an element of slide 2 copied on slide 2, id and all,
+  // with a frame child, a connector and a comment naming it
+  const reply = JSON.parse(full) as { slides: Sl[]; layouts?: Sl[] }
+  const s2 = reply.slides[1]
+  const box: El = { id: 'box', type: 'shape', x: 10 }
+  s2.elements.push(box, { id: 'kid', type: 'text', parentId: 'box' }, { id: 'wire', type: 'shape', from: { el: 'box' }, to: { el: 'kid' } }, { ...box, x: 400 }, { ...box, type: 'text', x: 800 })
+  s2.comments = [{ id: 'c1', elementId: 'box', replies: [{ id: 'r1' }, { id: 'r1' }] }, { id: 'c1', elementId: 'box' }]
+  const adopted: El[][] = []
+  // the deck as it is: the box, its child, connector and comment, once
+  const live = JSON.parse(JSON.stringify(reply)) as { slides: Sl[] }
+  live.slides[1].elements = live.slides[1].elements.filter((e) => !(e.id === 'box' && e.x !== 10))
+  live.slides[1].comments = [{ id: 'c1', elementId: 'box', replies: [{ id: 'r1' }] }]
+  const got = freshRepeats(reply, fresh, (els) => adopted.push(els as El[]))
+  const els = s2.elements
+  ok(got.elements === 2 && els.filter((e) => e.id === 'box').length === 1 && els.find((e) => e.id === 'box')!.x === 10 && els.some((e) => e.x === 400 && e.id === 's-new0') && els.some((e) => e.x === 800 && e.id === 't-new1'),
+    `two copies of an element on slide 2: the first keeps "box", the copies get "s-…" and "t-…", the editor's prefix for their type (${els.filter((e) => e.x === 400 || e.x === 800).map((e) => e.id).join(', ')})`)
+  ok(els.find((e) => e.id === 'kid')!.parentId === 'box' && els.find((e) => e.id === 'wire')!.from!.el === 'box' && s2.comments![0].elementId === 'box',
+    'the frame child, the connector and the comment still name the first')
+  ok(got.comments === 2 && s2.comments![0].id === 'c1' && s2.comments![1].id === 'cmt-new2' && s2.comments![0].replies![1].id === 'cmt-new3',
+    'a comment thread and a reply repeated: the repeats get "cmt-…"')
+  ok(adopted.length === 2 && adopted.every((a) => a.length === 1 && (a[0].x === 400 || a[0].x === 800)), 'each element copy is handed to adopt (one main per component), alone')
+  ok(clean(reply) && summarizeReplace(live, reply).elements === 2 && JSON.stringify(summarizeReplace(live, reply).changed) === JSON.stringify([s2.id]),
+    'afterwards no id is repeated anywhere; against the deck with the box once, slide 2 changed, two elements (the copies)')
+  // an element id shared ACROSS slides is the morph idiom: left alone
+  const morph = JSON.parse(full) as { slides: Sl[] }
+  morph.slides[3].elements.push({ ...morph.slides[2].elements[0] })
+  const asIs = JSON.stringify(morph)
+  const none = freshRepeats(morph, fresh)
+  ok(JSON.stringify(morph) === asIs && !none.slides && !none.elements && !none.layouts && !none.comments, 'an element id on two slides (it morphs) and a reply with no repeat: nothing renamed, the reply as it was')
+  // layouts: one twice, one with a slide's id, an element twice in a layout
+  const ly = JSON.parse(full) as { slides: Sl[]; layouts?: Sl[] }
+  const L = (id: string): Sl => ({ id, elements: [{ id: 'a', type: 'shape' }, { id: 'b', type: 'text' }] })
+  ly.layouts = [L('layout-a'), L('layout-a'), L(ly.slides[2].id)]
+  ly.layouts[0].elements.push({ id: 'a', type: 'image' })
+  const adoptedL: El[][] = []
+  const gl = freshRepeats(ly, fresh, (e) => adoptedL.push(e as El[]))
+  ok(gl.layouts === 2 && ly.layouts[0].id === 'layout-a' && /^layout-new/.test(ly.layouts[1].id) && /^layout-new/.test(ly.layouts[2].id) && ly.slides[2].id === JSON.parse(full).slides[2].id,
+    `a layout twice and a layout with slide 3's id: the first and the slide keep theirs, the repeats get "layout-…" (${ly.layouts.map((l) => l.id).join(', ')})`)
+  ok(gl.elements === 1 && /^i-new/.test(ly.layouts[0].elements[2].id) && !adoptedL.length && clean(ly), 'an element twice in a layout gets "i-…" and is not adopted (components live on slides); nothing repeated')
+  // a slide repeat: renamed and its elements adopted, its own element repeats too
+  const sl = JSON.parse(full) as { slides: Sl[] }
+  const cp = JSON.parse(JSON.stringify(sl.slides[2])) as Sl
+  cp.elements.push({ ...cp.elements[0] })
+  sl.slides.push(cp)
+  const adoptedS: El[][] = []
+  const gs = freshRepeats(sl, fresh, (e) => adoptedS.push(e as El[]))
+  ok(gs.slides === 1 && gs.elements === 1 && /^slide-new/.test(cp.id) && adoptedS[0] === cp.elements && clean(sl), 'a slide repeated with an element repeated on it: the slide gets "slide-…" and goes to adopt whole, its element repeat a fresh id')
+  // the summary, given repeats it was not spared
+  const raw = JSON.parse(full) as { slides: Sl[] }
+  raw.slides[1].elements.push({ ...raw.slides[1].elements[0], x: 999 })
+  const u = summarizeReplace(deck, raw)
+  ok(u.elements === 1 && u.changed.length === 1 && !u.none, `an element repeated and not renamed: one element, slide 2 changed (${u.elements})`)
+  const twin = JSON.parse(full) as { slides: Sl[] }
+  twin.slides[1].elements.push({ ...twin.slides[1].elements[0] })
+  ok(summarizeReplace(twin, JSON.parse(JSON.stringify(twin))).none && summarizeReplace(twin, JSON.parse(full)).elements === 1,
+    'a live deck already holding an element twice: against itself nothing changes; against the deck without the second, one element')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

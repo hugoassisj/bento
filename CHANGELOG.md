@@ -69,8 +69,11 @@ pre-1.0.
   and a value its theme binding would put back is not listed. Theme and
   other settings carry the names the editor shows them under. A slide the
   reply repeats with the same id (a chatbot asked to duplicate one) arrives
-  as a new slide, as Duplicate slide makes one, and is listed as added; the
-  deck never ends up with two slides sharing an id. "Nothing in
+  as a new slide, as Duplicate slide makes one, and is listed as added; an
+  element repeated on its slide, a layout, or a comment does the same, and
+  what points at the id stays with the first. The deck never ends up with
+  two slides, layouts or elements on a slide sharing an id, and a warning
+  about a copied slide names the copy. "Nothing in
   the deck would change" appears only when that is true. Nothing changes until you press Apply changes with that
   summary in front of you. A reply that would remove slides, or pictures,
   assets or fonts the remaining slides still use, says how many and asks you

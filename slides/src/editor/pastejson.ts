@@ -267,17 +267,74 @@ function namesFont(v: unknown, fam: string, all: boolean, key = ''): boolean {
   return isObj(v) && Object.keys(v).some((k) => namesFont(v[k], fam, all, k))
 }
 
+/** The places in `items` whose id an earlier item, or one of `taken`, has. */
+export function repeatsIn(items: readonly HasId[] | undefined, taken: Iterable<string> = []): number[] {
+  const seen = new Set(taken)
+  const out: number[] = []
+  ;(items ?? []).forEach((x, i) => { if (seen.has(x.id)) out.push(i); else seen.add(x.id) })
+  return out
+}
+
 /**
  * The places of the reply's slides whose id an earlier slide of the reply
  * already has. A chatbot asked to "duplicate slide 3" copies its object,
- * id and all; the dialog gives each of these a fresh id before the summary,
- * so it arrives as a new slide, as the editor's own Duplicate slide makes
- * one (editor.ts openReplaceJson). The first slide with the id keeps it.
+ * id and all; the dialog gives each of these a fresh id before the summary
+ * (freshRepeats), so it arrives as a new slide, as the editor's own
+ * Duplicate slide makes one. The first slide with the id keeps it.
  */
 export function repeatedSlides(doc: { slides: SlideLike[] }): number[] {
-  const seen = new Set<string>()
-  const out: number[] = []
-  doc.slides.forEach((s, i) => { if (seen.has(s.id)) out.push(i); else seen.add(s.id) })
+  return repeatsIn(doc.slides)
+}
+
+interface ElLike extends HasId { type?: string }
+interface Thread extends HasId { replies?: HasId[] }
+interface RepeatSlide extends HasId { elements: ElLike[]; comments?: Thread[] }
+/** What freshRepeats gave a new id, by kind. */
+export interface Renamed { slides: number; elements: number; layouts: number; comments: number }
+
+/**
+ * Give every id the reply repeats a fresh one, the way the editor makes the
+ * thing it copies: a slide with `slide`, an element with its type's first
+ * letter (paste and Duplicate), a layout with `layout` (Save slide as
+ * layout), a comment or reply with `cmt`. The FIRST holder of an id keeps
+ * it, so everything that names that id (a connector's `from`/`to`, a frame
+ * child's `parentId`, a comment's `elementId`, a comment on a layout) still
+ * names the first; nothing is rewritten. Where ids are unique:
+ *   - slides, across the deck;
+ *   - elements, within their slide or layout (an id shared ACROSS slides is
+ *     the morph idiom: a duplicated slide keeps its elements' ids);
+ *   - layouts, across the layouts and the slides (a comment's `slideId`
+ *     names either);
+ *   - comment threads within their slide, replies within their thread.
+ * `adopt` is given the elements that arrive as copies (a slide's, or one
+ * element) while they are out of the deck: the editor's adoptComponents,
+ * so a component keeps one main. Layout elements are not adopted (a
+ * component lives on slides). In place; says what it renamed.
+ */
+export function freshRepeats(doc: { slides: RepeatSlide[]; layouts?: RepeatSlide[] }, fresh: (prefix: string) => string, adopt: (els: ElLike[]) => void = () => {}): Renamed {
+  const out: Renamed = { slides: 0, elements: 0, layouts: 0, comments: 0 }
+  // which slides and layouts repeat is settled before any id changes
+  const slides = repeatsIn(doc.slides)
+  const layouts = repeatsIn(doc.layouts, doc.slides.map((s) => s.id))
+  for (const i of slides) {
+    const copy = doc.slides[i]
+    copy.id = fresh('slide')
+    adopt(copy.elements)
+    out.slides++
+  }
+  const inside = (s: RepeatSlide, onSlide: boolean) => {
+    for (const j of repeatsIn(s.elements)) {
+      const el = s.elements[j]
+      el.id = fresh((el.type || 'el')[0])
+      if (onSlide) adopt([el])
+      out.elements++
+    }
+    for (const j of repeatsIn(s.comments)) { s.comments![j].id = fresh('cmt'); out.comments++ }
+    for (const c of s.comments ?? []) for (const j of repeatsIn(c.replies)) { c.replies![j].id = fresh('cmt'); out.comments++ }
+  }
+  for (const s of doc.slides) inside(s, true)
+  for (const l of doc.layouts ?? []) inside(l, false)
+  for (const i of layouts) { doc.layouts![i].id = fresh('layout'); out.layouts++ }
   return out
 }
 
@@ -285,8 +342,9 @@ export function repeatedSlides(doc: { slides: SlideLike[] }): number[] {
  * What replacing `live` with `next` does: the slides by id, their order, and
  * every other part of the document. Ids, keys and counts only. `next` is the
  * reply AFTER the gate, so what is compared is what would be applied. (A
- * slide repeating an earlier one's id is counted as added; the dialog never
- * shows one, repeatedSlides.)
+ * slide repeating an earlier one's id is counted as added, an element
+ * repeating one on its slide as an element added; the dialog never shows
+ * either, freshRepeats.)
  */
 export function summarizeReplace(live: DocLike, next: DocLike): ReplaceSummary {
   // by id, the first slide with it (a deck that already holds two slides
@@ -309,13 +367,15 @@ export function summarizeReplace(live: DocLike, next: DocLike): ReplaceSummary {
     if (!old || now.get(s.id) !== i) { sum.added.push(s.id); return }
     if (same(old, s)) return
     sum.changed.push(s.id)
-    const els = new Map((old.elements ?? []).map((e) => [e.id, e]))
+    // each element is matched with the first live one of its id not yet
+    // matched: a repeat on either side is an element of its own
+    const els = new Map<string, HasId[]>()
+    for (const e of old.elements ?? []) els.set(e.id, [...(els.get(e.id) ?? []), e])
     for (const e of s.elements ?? []) {
-      const o = els.get(e.id)
+      const o = els.get(e.id)?.shift()
       if (!o || !same(o, e)) sum.elements++
-      els.delete(e.id)
     }
-    sum.elements += els.size
+    for (const left of els.values()) sum.elements += left.length
   })
   // Order: the kept slides, in the live order, by where the reply puts them.
   // Those on the longest rising run stay; the rest are the ones that move.

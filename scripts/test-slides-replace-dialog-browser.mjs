@@ -137,6 +137,18 @@
 //      added. One undo restores the deck each time. A deck that already holds
 //      two slides with one id, replaced by itself without the second: that
 //      one is removed, named by its own place.
+//  22. An element repeating another's id on its slide, or a layout repeating
+//      a layout's (or a slide's) id, gets a fresh one as Duplicate and Save
+//      slide as layout give. A box copied on slide 2 with its id: "Slides
+//      changed (1)", "Elements changed: 1", no finding about two elements
+//      with one id; applied, the box keeps its id and its connector and
+//      comment, the copy has its own, and Delete on the box takes it alone. A
+//      component's main repeated: still one main. The layout twice, a layout
+//      with slide 3's id and an element twice in a layout: "Slide layouts"
+//      changed, three layouts with three ids, the first keeping its own.
+//      Whatever the reply, the deck applied holds no two slides, layouts,
+//      elements on one slide or comments with one id. A finding on a copy of
+//      slide 3 is named by the copy, not by slide 3.
 // Also: a fresh summary shows Apply as not ready (aria-disabled) for half a
 // second; "Reviewing…" is on show for a painted frame before a slow parse;
 // applying uses the reviewed document instead of parsing the reply again.
@@ -1566,6 +1578,127 @@ try {
         `a deck holding slide 3 twice, against the deck without the second: "Slides removed (1): ${slideName(twice, 3)}" (${lines.filter((x) => /^Slides|Nothing/.test(x)).join(' · ')})`)
       const after = await apply()
       ok(after.slides.length === n && unique(after) && eq(after.slides, d0.slides), 'applied: the deck as the reply has it, every id once')
+    }
+    ok(uerrors.length === 0, `no page errors${uerrors.length ? ': ' + uerrors.join(' | ') : ''}`)
+    await dc.close()
+  })
+  console.log('\n22. An element or a layout repeating another\'s id arrives as a new one; findings are named by their own slide\n')
+  await run(async () => {
+    const dc = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    await dc.addInitScript(() => { try { localStorage.setItem('bento-slideshow-started', '1'); localStorage.setItem('bento-offline', 'on') } catch {} })
+    await dc.route(/^https?:/, (r) => r.abort())
+    if (dc.routeWebSocket) await dc.routeWebSocket(/.*/, (ws) => ws.close())
+    const u = await dc.newPage()
+    const uerrors = []
+    u.on('pageerror', (e) => uerrors.push(e.message))
+    await u.goto('file://' + SHELL)
+    await u.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-topbar'))
+    await u.waitForTimeout(400)
+    const deck = () => u.evaluate(() => JSON.stringify(window.bento.doc))
+    const load = async (d) => { await u.evaluate((v) => window.bento.loadDoc(v), JSON.stringify(d)); await u.waitForTimeout(300) }
+    const review = async (d) => {
+      await u.click('.ed-logo'); await u.waitForTimeout(100)
+      await u.click('.ed-file-menu [data-cmd="replace-json"]')
+      await u.waitForSelector('[role=dialog] textarea')
+      await u.evaluate((v) => { const ta = document.querySelector('[role=dialog] textarea'); ta.focus(); ta.value = v; ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })) }, fenced(d))
+      await u.waitForFunction(() => { const b = document.querySelector('[role=dialog] .ed-btn-primary'); return b?.textContent === 'Apply changes' && !b.hasAttribute('aria-disabled') }, null, { timeout: 15000 })
+      return u.evaluate(() => [...document.querySelectorAll('[role=dialog] [role=status] > div, [role=dialog] .ed-replace-report > li')].map((x) => x.textContent))
+    }
+    const apply = async () => {
+      if (await u.evaluate(() => !document.querySelector('.ed-replace-confirm')?.hidden)) await u.click('[role=dialog] .ed-replace-confirm input')
+      await u.click('[role=dialog] .ed-btn-primary'); await u.waitForTimeout(300)
+      return JSON.parse(await deck())
+    }
+    const undo = async (before) => {
+      await u.mouse.click(5, 880); await u.keyboard.press(UNDO); await u.waitForTimeout(300)
+      return await deck() === before
+    }
+    const once = (xs) => new Set(xs.map((x) => x.id)).size === xs.length
+    // no two of anything with one id: slides; elements on a slide or a
+    // layout; layouts, beside the slides; comment threads on a slide
+    const noRepeat = (d) => once(d.slides) && once([...d.slides, ...(d.layouts ?? [])]) &&
+      [...d.slides, ...(d.layouts ?? [])].every((x) => once(x.elements) && once(x.comments ?? []))
+    // the deck as the editor holds it, with a box, a connector from it and
+    // a comment on it on slide 2, and a layout of its own
+    const d0 = JSON.parse(await deck())
+    const box = { id: 'box-a', type: 'shape', shape: 'rect', x: 120, y: 470, w: 120, h: 80, fill: '#d33', stroke: '#000', strokeWidth: 0, radius: 0 }
+    d0.slides[1].elements.push(box, { id: 'link-a', type: 'shape', shape: 'line', x: 240, y: 510, w: 200, h: 1, fill: 'none', stroke: '#000', strokeWidth: 2, radius: 0, from: { el: 'box-a' } })
+    d0.slides[1].comments = [{ id: 'cmt-a', elementId: 'box-a', author: 'A', text: 'This box', at: '2026-12-01T10:00:00.000Z' }]
+    d0.layouts = [{ ...JSON.parse(JSON.stringify(d0.slides[1])), id: 'layout-a', name: 'Mine', comments: undefined }]
+    await load(d0)
+    const live = JSON.parse(await deck())
+    const n = live.slides.length
+    ok(live.slides[1].elements.some((e) => e.id === 'box-a') && live.layouts?.length === 1 && noRepeat(live), 'the deck holds the box, its connector and comment on slide 2, and one layout')
+    // 1. the box copied on slide 2, id and all (rev3 dup3, case 3)
+    {
+      const before = await deck()
+      const reply = JSON.parse(before); reply.slides[1].elements.push({ ...box, x: 700 })
+      const lines = await review(reply)
+      ok(lines.includes(`Slides changed (1): ${slideName(reply, 1)}`) && lines.includes('Elements changed: 1') && lines.includes(`Slides: ${n} → ${n}`) &&
+        !lines.some((x) => /share the id/.test(x)) && !lines.includes('Nothing in the deck would change'),
+        `the box repeated on slide 2: "Slides changed (1): ${slideName(reply, 1)}", "Elements changed: 1", no finding about two elements with one id (${lines.filter((x) => /^Slides changed|^Elements|share the id|Nothing/.test(x)).join(' · ')})`)
+      const after = await apply()
+      const els = after.slides[1].elements
+      const copy = els.find((e) => e.type === 'shape' && e.x === 700)
+      ok(noRepeat(after) && els.length === live.slides[1].elements.length + 1 && els.find((e) => e.id === 'box-a')?.x === 120 && copy && /^s-/.test(copy.id),
+        `applied: every id once; the box keeps "box-a" where it was, the copy has a fresh one as Duplicate gives (${copy?.id})`)
+      ok(els.find((e) => e.id === 'link-a')?.from?.el === 'box-a' && after.slides[1].comments?.[0]?.elementId === 'box-a',
+        'the connector and the comment stay on the first box')
+      // Delete takes the one selected, not every element with its id (FU-70)
+      await u.click('.ed-sidebar .ed-thumb >> nth=1'); await u.waitForTimeout(200)
+      await u.keyboard.press('Escape'); await u.waitForTimeout(100)
+      const b = await u.locator('.ed-stage-scale [data-el-id="box-a"]').first().boundingBox()
+      await u.mouse.click(b.x + 10, b.y + 10); await u.waitForTimeout(200)
+      await u.keyboard.press('Delete'); await u.waitForTimeout(300)
+      const gone = JSON.parse(await deck()).slides[1].elements
+      ok(gone.length === els.length - 1 && !gone.some((e) => e.id === 'box-a') && gone.some((e) => e.id === copy?.id),
+        `Delete on the first box removes it alone; the copy stays (${els.length} → ${gone.length} elements)`)
+      await u.mouse.click(5, 880); await u.keyboard.press(UNDO); await u.waitForTimeout(300)
+      ok(await undo(before), 'two undos restore the deck')
+    }
+    // 2. a component's main element copied on its slide: still one main
+    {
+      const before = await deck()
+      const at = live.slides.findIndex((x) => x.elements.some((e) => e.component?.main))
+      const main = live.slides[at].elements.find((e) => e.component?.main)
+      const count = (d) => d.slides.flatMap((x) => x.elements).filter((e) => e.component?.id === main.component.id && e.component.key === main.component.key && e.component.main).length
+      const reply = JSON.parse(before); reply.slides[at].elements.push({ ...JSON.parse(JSON.stringify(main)), x: main.x + 40 })
+      await review(reply)
+      const after = await apply()
+      ok(noRepeat(after) && count(after) === count(live) && after.slides[at].elements.length === live.slides[at].elements.length + 1,
+        `a component's main element repeated on slide ${at + 1}: as many mains as before (${count(after)}), the repeat a copy under its own id`)
+      ok(await undo(before), 'one undo restores the deck')
+    }
+    // 3. the layout twice, a layout with a slide's id, an element twice in a layout
+    {
+      const before = await deck()
+      const reply = JSON.parse(before)
+      const ly = reply.layouts[0]
+      reply.layouts.push({ ...JSON.parse(JSON.stringify(ly)), name: 'Mine again' }, { ...JSON.parse(JSON.stringify(ly)), id: reply.slides[2].id, name: 'Named like slide 3' })
+      ly.elements.push({ ...JSON.parse(JSON.stringify(ly.elements[0])), x: ly.elements[0].x + 30 })
+      const lines = await review(reply)
+      ok(lines.includes('Other deck settings changed (1): Slide layouts') && !lines.some((x) => /^Slides (added|removed|changed|moved)/.test(x)) && !lines.includes('Nothing in the deck would change'),
+        `the layout repeated: "Other deck settings changed (1): Slide layouts", no slide added, removed, changed or moved (${lines.filter((x) => /^Other|^Slides |Nothing/.test(x)).join(' · ')})`)
+      const after = await apply()
+      const ids = (after.layouts ?? []).map((l) => l.id)
+      ok(noRepeat(after) && ids.length === 3 && ids[0] === 'layout-a' && after.layouts[0].name === 'Mine' && /^layout-/.test(ids[1]) && /^layout-/.test(ids[2]) && after.layouts[0].elements.length === ly.elements.length,
+        `applied: three layouts, three ids; the first keeps "layout-a", the repeats have fresh ones as Save slide as layout gives (${ids.join(', ')}), the layout's own repeated element too`)
+      ok(await undo(before), 'one undo restores the deck')
+    }
+    // 4. a finding on a slide copied with its id is named by the copy
+    {
+      const before = await deck()
+      const reply = JSON.parse(before)
+      const c = JSON.parse(JSON.stringify(reply.slides[2]))
+      const tx = c.elements.find((e) => e.type === 'text' && !e.component)
+      tx.x = 5000
+      reply.slides.push(c)
+      const lines = await review(reply)
+      const where = lines.filter((x) => x.includes('x 5000-'))
+      ok(where.length === 1 && where[0].startsWith(`Warning · ${slideName(reply, n)}: `),
+        `a text box off the canvas on the copy of slide 3: the warning names the copy, "${slideName(reply, n)}", not slide 3 (${where.map((x) => x.slice(0, 40)).join(' · ')})`)
+      await apply()
+      ok(await undo(before), 'one undo restores the deck')
     }
     ok(uerrors.length === 0, `no page errors${uerrors.length ? ': ' + uerrors.join(' | ') : ''}`)
     await dc.close()

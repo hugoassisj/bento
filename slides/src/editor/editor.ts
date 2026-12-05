@@ -61,7 +61,8 @@ import { stripCollabSecrets } from '../envelope'
 import { compactJson } from '../compact'
 import { parseDocInputReport, type LoadReport } from '../compactload'
 import { keepLiveIdentity } from '../../../kernel/src/docfields.ts'
-import { cleanPastedJson, clipText, docRejection, repeatedSlides, summarizeReplace } from './pastejson'
+import { cleanPastedJson, clipText, docRejection, freshRepeats, summarizeReplace } from './pastejson'
+import { validateDoc } from '../validate'
 import { gateRestored, guardOpenedDoc } from '../restoregate'
 import { lsGet, lsJson, lsSet } from '../../../kernel/src/storage.ts'
 import { hostRelay } from '../../../kernel/src/net.ts'
@@ -1735,18 +1736,23 @@ export class Editor {
       }
       ta.removeAttribute('aria-invalid')
       const r = parsed.report
-      // A slide repeating an earlier slide's id is a copy of it (asked to
-      // "duplicate slide 3", a chatbot copies the object, id and all). It
-      // arrives as a new slide, as the editor's own Duplicate slide makes
-      // one: a fresh id, its elements' ids kept (they morph), one main per
-      // component. The first slide with the id keeps it, so the deck never
-      // holds two slides with one id, and the summary counts the copy as
-      // added. Done on the document the review applies.
-      for (const i of repeatedSlides(parsed.doc)) {
-        const copy = parsed.doc.slides[i]
-        copy.id = uid('slide')
-        adoptComponents(copy.elements, { ...parsed.doc, slides: parsed.doc.slides.filter((x) => x !== copy) })
-      }
+      // An id the reply repeats is a copy (asked to "duplicate slide 3" or
+      // an element, a chatbot copies the object, id and all). Each arrives
+      // as the editor's own Duplicate makes one: a fresh id (a slide's
+      // elements keep theirs: they morph), one main per component. The
+      // first holder of the id keeps it, so what names it (connectors,
+      // frames, comments) stays on the first, the deck never holds two
+      // slides, two elements on a slide or two layouts with one id (Delete
+      // would take both), and the summary counts each copy as added. Done
+      // on the document the review applies (freshRepeats).
+      const doc = parsed.doc
+      const fixed = freshRepeats(doc, uid, (els) => {
+        const out = new Set(els)
+        adoptComponents(els as SlideElement[], { ...doc, slides: doc.slides.map((s) => ({ ...s, elements: s.elements.filter((e) => !out.has(e)) })) })
+      })
+      // the findings were taken before: again, so each is named by the slide
+      // it is on now (a copy's by the copy) and one an id fixed is gone
+      if (fixed.slides || fixed.elements || fixed.layouts || fixed.comments) r.findings = validateDoc(doc)
       // What the deck WILL be: a replaced document goes through the derive
       // pass (the constructor's 'replace' handler), so copies follow a changed
       // main and a literal bound to the palette or a token is put back from

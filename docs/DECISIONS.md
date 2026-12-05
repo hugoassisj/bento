@@ -18328,3 +18328,32 @@ the copy a change and a move of slide 3, and applied two slides with one id.
 
 Guarded by section 8 of `scripts/test-slides-pastejson.ts` and section 21 of
 `scripts/test-slides-replace-dialog-browser.mjs`.
+
+## 2026-12-05 — bento/slides: Replace from JSON gives every repeated id a fresh one, not only a slide's
+
+Follows the entry above. A reply that repeats an element's id on its slide
+applied two elements with one id, and Delete on one then removed both (FU-70
+showed the effect); a repeated layout id did the same to layouts.
+
+- **Same rule as for slides, by kind** (`freshRepeats` in
+  `slides/src/editor/pastejson.ts`): the later holder gets the prefix the
+  editor itself gives that kind: an element its type's first letter (paste,
+  Duplicate), a layout `layout` (Save slide as layout), a comment thread or
+  reply `cmt`. A repeated main becomes a copy (`adoptComponents`); layout
+  elements are not adopted (components live on slides).
+- **The first holder keeps the id, and nothing is rewritten**, so a
+  connector's `from`/`to`, a frame child's `parentId`, a comment's
+  `elementId` and a comment on a layout still name the first.
+- **Where an id has to be unique**: slides in the deck; elements within one
+  slide or layout (an element id shared across slides is the morph idiom and
+  is left alone); layouts among the layouts and the slides (a comment's
+  `slideId` can name either); comment threads within a slide, replies
+  within a thread.
+- **The findings are taken again after any renaming**, so a finding on a
+  copied slide is named by the copy, and one about two elements with one id
+  is not listed for a deck that will not have them.
+- Still in the dialog, not in `sanitizeDoc`: opened files stay FU-75's
+  question.
+
+Guarded by section 9 of `scripts/test-slides-pastejson.ts` and section 22 of
+`scripts/test-slides-replace-dialog-browser.mjs`.
