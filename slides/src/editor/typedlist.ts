@@ -336,8 +336,9 @@ type Pin = { node: Node; off: number }
  *  comes before for an end edge (the other side when there is nothing on
  *  that one). It then travels with its line; pinned where it was, it stayed
  *  behind in the old list when the item moved. White space that takes no
- *  room is passed over. An edge stops beside a <br> or in an empty element,
- *  which move with their line. */
+ *  room is passed over. An edge stops at a <br> on its own side of it (an
+ *  end edge after an empty item's break, so the empty line stays selected),
+ *  or in an empty element, which move with their line. */
 function settle(node: Node, off: number, forward: boolean): { node: Node; off: number } {
   for (let guard = 0; guard < 64; guard++) {
     if (node.nodeType === Node.TEXT_NODE || !node.childNodes.length) return { node, off }
@@ -349,7 +350,8 @@ function settle(node: Node, off: number, forward: boolean): { node: Node; off: n
     const hit = forward ? look(off, 1) ?? look(off - 1, -1) : look(off - 1, -1) ?? look(off, 1)
     if (!hit) return { node, off }
     const { c, fwd } = hit
-    if (c.nodeName === 'BR') return { node, off: indexIn(c) }
+    // never across a break: before it going forward, after it going back
+    if (c.nodeName === 'BR') return { node, off: indexIn(c) + (fwd ? 0 : 1) }
     if (c.nodeType === Node.TEXT_NODE) return { node: c, off: fwd ? 0 : (c as Text).data.length }
     if (c.nodeType !== Node.ELEMENT_NODE) return { node, off }
     node = c

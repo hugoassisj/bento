@@ -619,6 +619,14 @@ try {
     ok(norm(await live()) === '<ul><li>One</li><li>Two<ul><li>Zee</li></ul></li></ul>', `typing replaces "Thr" (${norm(await live())})`)
     await commit()
 
+    // an end edge just after an empty item keeps that empty line selected
+    await oneBox('<ul><li>One</li><li>Two</li><li><br></li><li>Four</li></ul>')
+    await editAll()
+    await selectPaths([0, 1, 0, 0], [0, 3])
+    await p.keyboard.press('Tab')
+    ok(/^<ul><li>One<ul><li>Two<\/li><li>(<br>)?<\/li><\/ul><\/li><li>Four<\/li><\/ul>$/.test(norm(await live())), `an end edge after an empty item: Tab nests Two and the empty line, Four stays (${norm(await live())})`)
+    await commit()
+
     await oneBox('<ul><li>One<ul><li>Two</li></ul></li><li>Three</li></ul>')
     await editAll()
     await selectPaths([0, 0, 1, 0], [0, 0, 1, 0, 0, 2])
