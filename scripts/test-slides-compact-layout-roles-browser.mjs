@@ -433,8 +433,32 @@ try {
   await p.screenshot({ path: process.env.BENTO_SHOTS ? `${process.env.BENTO_SHOTS}/fu70-r1-stats-author-frame.png` : '/dev/null' }).catch(() => {})
   const inside = kidRects.length === 2 && !!fb && kidRects.every((k) => k.in === myF.id && k.x >= fb.l - 1 && k.r <= fb.r + 1 && k.y >= fb.t - 1 && k.b <= fb.b + 1)
   const still = ['s1', 's2'].every((k) => alone[k] && after[k] && Math.abs(alone[k].x - after[k].x) < 1 && Math.abs(alone[k].y - after[k].y) < 1)
-  ok(!!box && myF.id !== 'lst-row' && inside && still && fr2.dropped.some((d) => d.path.endsWith('/id') && /follows it/.test(d.reason) && !/still mean/.test(d.reason)),
-    `stats + an author frame \`lst-row\` with two children: the children are drawn inside the author's frame (renamed ${myF?.id}), the stat columns do not move (stat1 x ${Math.round(alone.s1?.x)} → ${Math.round(after.s1?.x)}, stat2 x ${Math.round(alone.s2?.x)} → ${Math.round(after.s2?.x)}; children in ${kidRects.map((k) => k.in).join(', ')})`)
+  const kidNotes = fr2.dropped.filter((d) => /\/elements\/(6|7)\/parentId$/.test(d.path) && d.reason.endsWith('now `lst-row`'))
+  ok(!!box && myF.id === 'lst-row' && inside && still && kidNotes.length === 2,
+    `stats + an author frame \`lst-row\` with two children: written before the layout's row, the author's frame keeps the id and its children, drawn inside it, each child's note says so; the stat columns do not move (frame ${myF?.id}; stat1 x ${Math.round(alone.s1?.x)} → ${Math.round(after.s1?.x)}, stat2 x ${Math.round(alone.s2?.x)} → ${Math.round(after.s2?.x)}; children in ${kidRects.map((k) => k.in).join(', ')})`)
+
+  console.log('\nevery reference by id, by one rule, in the editor (FU-70 round 2)\n')
+  const r2deck = { compact: true, slides: [
+    { id: 'oneA', layout: 'title-content', comments: [{ id: 'c1', elementId: 'ltc-title', text: 'shorten this title', author: 'Ana', ts: 1 }], elements: [
+      { role: 'title', id: 'ltc-title', html: 'THE TITLE' }, { role: 'body', html: 'THE BODY' }, { type: 'image', id: 'ltc-title', x: 1100, y: 560, w: 120, h: 120, src: PNG },
+      { type: 'shape', shape: 'line', from: { el: 'ltc-title' }, to: { el: 'ltc-body' }, x: 0, y: 0, w: 10, h: 10, stroke: '#ff0000', strokeWidth: 4 }] },
+    { id: 'oneB', layout: 'stats', elements: [{ role: 'title', html: 'S' }, { role: 'stat1', html: '1' }, { role: 'label1', html: 'one' }, { type: 'image', id: 'lst-row', x: 1100, y: 560, w: 120, h: 120, src: PNG },
+      { type: 'text', parentId: 'lst-row', html: 'INTO THE ROW', x: 50, y: 400, w: 200, h: 40 }] }] }
+  const r2r = await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify(r2deck)); await p.waitForTimeout(500)
+  const r2d = await doc()
+  const oneA = r2d.slides[0], rline = oneA.elements.find((e) => e.shape === 'line'), rpic = oneA.elements.find((e) => e.type === 'image')
+  await thumb(0); await p.mouse.click(5, 500); await p.waitForTimeout(150)
+  const lineBox = await p.evaluate((id) => { const r = document.querySelector(`.ed-stage-scale [data-el-id="${id}"]`)?.getBoundingClientRect(); return r ? { l: r.left, t: r.top, r: r.right, b: r.bottom } : null }, rline.id)
+  const titleBox = await rect('ltc-title'), picBox2 = await rect(rpic.id)
+  ok(rline.from.el === 'ltc-title' && oneA.comments[0].elementId === 'ltc-title' && rpic.id !== 'ltc-title' && !!lineBox && !!titleBox && lineBox.t < titleBox.y + 120 && lineBox.b < picBox2.y
+    && r2r.dropped.filter((d) => d.path === '/slides/0/elements/3/from/el' || d.path === '/slides/0/comments/0/elementId').length === 2,
+  `a title written as \`ltc-title\`, a picture of that id, a line from it and a comment on it: the line is drawn from the title (top ${Math.round(lineBox?.t)}, title at ${Math.round(titleBox?.y)}, picture at ${Math.round(picBox2?.y)}), the comment stays on the title, each noted`)
+  const oneB = r2d.slides[1], rkid = oneB.elements.find((e) => (e.html ?? '').includes('INTO THE ROW')), lrow = oneB.elements.find((e) => e.layout && !e.parentId && e.type === 'shape')
+  await thumb(1); await p.mouse.click(5, 500); await p.waitForTimeout(150)
+  const kb = await p.evaluate((ids) => ids.map((id) => { const r = document.querySelector(`.ed-stage-scale [data-el-id="${id}"]`)?.getBoundingClientRect(); return r ? { l: r.left, t: r.top, r: r.right, b: r.bottom } : null }), [rkid.id, lrow.id])
+  ok(rkid.parentId === lrow.id && oneB.elements.find((e) => e.id === 'lst-item1')?.parentId === lrow.id && !!kb[0] && !!kb[1] && kb[0].l >= kb[1].l - 1 && kb[0].r <= kb[1].r + 1 && kb[0].t >= kb[1].t - 1 && kb[0].b <= kb[1].b + 1
+    && !r2r.dropped.some((d) => d.path.startsWith('/slides/1/') && /follow/.test(d.reason)),
+  `stats, a picture \`lst-row\` and a text put in \`lst-row\`: the text is drawn inside the layout's row, the only frame of that id (row ${lrow.id}); no note claims otherwise`)
 
   console.log('\na title whose html is not text: loadDoc answers with a report, not a stack trace (FU-72)\n')
   const odd = [null, 3, {}, true]

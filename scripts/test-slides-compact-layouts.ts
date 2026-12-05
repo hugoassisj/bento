@@ -331,7 +331,7 @@ console.log('\nrole names and ids are the author\'s: a prototype name is a role 
   const rs = els(rep.doc.slides[0])
   const pic = rs.find((e) => e.type === 'image')
   ok(unique(rs) && rs.find((e) => e.id === 'l2c-left')?.html === 'LEFT TEXT' && pic?.id === 's1-image-4', `two-col: the left column keeps \`l2c-left\` and its text, the picture beside it gets a fresh id (${show(rs)})`)
-  ok(rep.stats.notes.some((n) => n.path === '/slides/0/elements/1/id' && n.reason === 'id `l2c-left` is already used on this slide by layout `layout-two-col`, so this element is now `s1-image-4`'), `…and the report says so, on the picture (${rep.stats.notes.map((n) => n.reason).join(' | ')})`)
+  ok(rep.stats.notes.some((n) => n.path === '/slides/0/elements/1/id' && n.reason === 'id `l2c-left` is already used on this slide by an element written before this one, so this element is now `s1-image-4`'), `…and the report says so, on the picture (${rep.stats.notes.map((n) => n.reason).join(' | ')})`)
   ok(rs.filter((e) => e.id !== pic?.id).some((e) => e.html === 'LEFT TEXT'), 'deleting the picture (by its id, as the editor does) leaves LEFT TEXT')
 
   // every path an element keeps its own id on
@@ -340,7 +340,8 @@ console.log('\nrole names and ids are the author\'s: a prototype name is a role 
     ['an element with no role', { layout: 'title-content', elements: [{ role: 'title', html: 'TITLE' }, { type: 'shape', shape: 'rect', id: 'ltc-title', name: 'MINE' }] }],
     ['an element with its own x y w h', { layout: 'title-content', elements: [{ role: 'title', html: 'TITLE' }, { role: 'title', id: 'ltc-title', x: 600, y: 500, w: 300, h: 60, html: 'MINE' }] }],
     ['a body stacked as `ltc-body-2`', { layout: 'title-content', elements: [{ role: 'body', html: 'B1' }, { role: 'body', html: 'B2' }, { type: 'image', id: 'ltc-body-2', src: PNG, name: 'MINE' }] }],
-    ['a stack id the author wrote first', { layout: 'title-content', elements: [{ type: 'image', id: 'ltc-body-2', src: PNG, name: 'MINE' }, { role: 'body', html: 'B1' }, { role: 'body', html: 'B2' }] }],
+    // written first, the author's picture keeps `ltc-body-2`: the stacked body is the one renamed
+    ['a stack id the author wrote first', { layout: 'title-content', elements: [{ type: 'image', id: 'ltc-body-2', src: PNG, name: 'FIRST' }, { role: 'body', html: 'B1' }, { role: 'body', html: 'MINE' }] }],
     ['a frame layout\'s slot', { layout: 'stats', elements: [{ role: 'stat1', html: '40%' }, { type: 'chart', id: 'lst-stat1', role: 'stat9', name: 'MINE', option: {} }] }],
     ['two of the author\'s own, no layout', { elements: [{ id: 'dup', type: 'text', x: 0, y: 0, w: 100, h: 40, html: 'FIRST' }, { id: 'dup', type: 'text', x: 0, y: 100, w: 100, h: 40, html: 'MINE' }] }],
     ['an id the author wrote that a missing one is minted as', { elements: [{ type: 'text', x: 0, y: 0, w: 100, h: 40, html: 'FIRST' }, { id: 's1-text-0', type: 'text', x: 0, y: 100, w: 100, h: 40, html: 'MINE' }] }],
@@ -354,7 +355,7 @@ console.log('\nrole names and ids are the author\'s: a prototype name is a role 
     ok(unique(out) && !!m && idNotes.length === 1 && idNotes[0].reason.endsWith(`so this element is now \`${m.id}\``) && out.filter((e) => e.html || markerish(e)).length >= authored,
       `${what}: every id on the slide is one element's, the author's element is renamed and reported (${show(out)} | ${idNotes.map((n) => n.reason).join(' | ')})`)
   }
-  function markerish(e: X) { return e.name === 'MINE' }
+  function markerish(e: X) { return e.name === 'MINE' || e.name === 'FIRST' }
 
   // what names a renamed id: a frame's children follow the only frame; a
   // connector stays with the element that kept the id; morph is reported
@@ -372,43 +373,123 @@ console.log('\nrole names and ids are the author\'s: a prototype name is a role 
   ok(unique(ra) && frame2.id === 'a-shape-1' && ra.find((e) => e.id === 'kid')?.parentId === 'a-shape-1' && (wire.from as Obj).el === 'box' && (wire.to as Obj).el === 'kid',
     `two \`box\`es, the second a frame: the frame is renamed and its child follows it; the connector's end stays on the first \`box\` (${show(ra)}; kid in ${ra.find((e) => e.id === 'kid')?.parentId}, wire from ${(wire.from as Obj).el})`)
   const rn = refs.stats.notes.find((n) => n.path === '/slides/0/elements/1/id')?.reason ?? ''
-  ok(rn === 'id `box` is already used on this slide by an element before this one, so this element is now `a-shape-1`; what it holds or links to itself follows it; 1 reference to `box` (a connector, frame child or comment) still means the first; it no longer morphs with `box` on other slides', `the note says what followed, what stayed and the morph (${rn})`)
+  const wn = refs.stats.notes.filter((n) => n.path.startsWith('/slides/0/elements/3/')).map((n) => `${n.path}: ${n.reason}`).join(' | ')
+  ok(rn === 'id `box` is already used on this slide by an element written before this one, so this element is now `a-shape-1`; it no longer morphs with `box` on other slides'
+    && wn === '/slides/0/elements/3/from/el: `from.el` names `box`, which 2 elements on this slide carry; it means the first written of them, the element written at /slides/0/elements/0, now `box`'
+    && !refs.stats.notes.some((n) => n.path === '/slides/0/elements/2/parentId'),
+  `the rename note says what changed and the morph; the connector end, with two candidates, says where it stayed; the child, with one frame to name, needs none (${rn} | ${wn})`)
   const both = expandDocWithStats({ compact: true, slides: [{ id: 'c', elements: [
     { id: 'fr', type: 'shape', shape: 'rect', x: 0, y: 0, w: 300, h: 300, layout: { dir: 'col', gap: 10, pad: [10, 10, 10, 10] } },
     { id: 'fr', type: 'shape', shape: 'rect', x: 400, y: 0, w: 300, h: 300, layout: { dir: 'col', gap: 10, pad: [10, 10, 10, 10] } },
     { id: 'k', type: 'text', parentId: 'fr', x: 10, y: 10, w: 200, h: 40, html: 'K' }] }] })
   const bs = els(both.doc.slides[0])
   ok(unique(bs) && bs.find((e) => e.id === 'k')?.parentId === 'fr' && bs[1].id === 'c-shape-1', `two frames named \`fr\`: which one a child meant cannot be told, so it stays in the first (${show(bs)})`)
-  // the element that kept an id was placed by the layout: what the author
-  // wrote naming that id means the author's own element, never the layout's
+  // one rule for every reference by id (round 2): the elements carrying an id
+  // in the author's order (a slot's content where it was written; the
+  // layout's own and `like` furniture after everything the author wrote); the
+  // first keeps the id; a reference means the first carrier (a frame child the
+  // first frame), with one note when there were several
   const row = { type: 'shape', shape: 'rect', id: 'lst-row', x: 60, y: 520, w: 600, h: 120, layout: { dir: 'row', gap: 10, pad: [10, 10, 10, 10] } }
   const kids = [{ type: 'text', parentId: 'lst-row', x: 70, y: 530, w: 200, h: 40, html: 'KID A' }, { type: 'text', parentId: 'lst-row', x: 280, y: 530, w: 200, h: 40, html: 'KID B' }]
   const sr = expandDocWithStats({ compact: true, slides: [{ layout: 'stats', elements: [{ role: 'stat1', html: '40%' }, { role: 'stat2', html: '12' }, row, ...kids] }] })
   const so2 = els(sr.doc.slides[0])
-  const mineRow = so2.find((e) => isObj(e.layout) && e.x === 60)!
-  const inLayoutRow = so2.filter((e) => e.parentId === 'lst-row').map((e) => e.id).join()
-  ok(unique(so2) && mineRow.id !== 'lst-row' && so2.filter((e) => e.parentId === mineRow.id).map((e) => e.html).join() === 'KID A,KID B' && inLayoutRow === 'lst-item1,lst-item2'
-    && sr.stats.notes.filter((n) => n.path.endsWith('/id')).map((n) => n.reason).join(' | ') === `id \`lst-row\` is already used on this slide by layout \`layout-stats\`, so this element is now \`${mineRow.id}\`; what it holds or links to itself follows it`,
-  `stats + an author frame \`lst-row\` with two children: the children stay in the author's frame, the layout's row holds only its stat columns, and the note says they followed (${show(so2)}; layout row holds ${inLayoutRow} | ${sr.stats.notes.map((n) => n.reason).join(' | ')})`)
+  const mineRow = so2.find((e) => isObj(e.layout) && e.x === 60)!, layoutRow = so2.find((e) => isObj(e.layout) && e !== mineRow && !e.parentId)!
+  const notesOf = (r: ReturnType<typeof expandDocWithStats>) => r.stats.notes.map((n) => `${n.path}: ${n.reason}`).join(' | ')
+  ok(unique(so2) && mineRow.id === 'lst-row' && layoutRow.id !== 'lst-row' && so2.filter((e) => e.parentId === 'lst-row').map((e) => e.html).join() === 'KID A,KID B'
+    && so2.filter((e) => e.parentId === layoutRow.id).map((e) => e.id).join() === 'lst-item1,lst-item2'
+    && notesOf(sr) === `/slides/0/elements/2/id: this element keeps the id \`lst-row\`; layout \`layout-stats\`'s own \`lst-row\` is now \`${layoutRow.id}\``
+      + ' | /slides/0/elements/3/parentId: `parentId` names `lst-row`, which 2 frames on this slide carry; it means the first written of them, the element written at /slides/0/elements/2, now `lst-row`'
+      + ' | /slides/0/elements/4/parentId: `parentId` names `lst-row`, which 2 frames on this slide carry; it means the first written of them, the element written at /slides/0/elements/2, now `lst-row`',
+  `stats + an author frame \`lst-row\` with two children: the author's frame, written before the layout's row, keeps the id and the children; the layout's row is renamed with its stat columns in it; each note true (${show(so2)} | ${notesOf(sr)})`)
   const two = expandDocWithStats({ compact: true, slides: [{ layout: 'stats', elements: [{ role: 'stat1', html: '40%' }, row, { ...row, x: 700 }, ...kids] }] })
   const tw = els(two.doc.slides[0])
-  const firstMine = tw.find((e) => isObj(e.layout) && e.x === 60)!
-  ok(unique(tw) && tw.filter((e) => e.parentId === firstMine.id).length === 2 && tw.filter((e) => e.parentId === 'lst-row').every((e) => String(e.id).startsWith('lst-item')),
-    `two author frames \`lst-row\` beside the layout's: the children go to the first author frame, never into the layout's row (${tw.map((e) => `${e.id}${e.parentId ? ' in ' + e.parentId : ''}`).join(', ')})`)
+  const firstMine = tw.find((e) => isObj(e.layout) && e.x === 60)!, secondMine = tw.find((e) => isObj(e.layout) && e.x === 700)!
+  ok(unique(tw) && firstMine.id === 'lst-row' && secondMine.id !== 'lst-row' && tw.filter((e) => e.parentId === 'lst-row').length === 2 && tw.filter((e) => String(e.id).startsWith('lst-item')).every((e) => e.parentId !== 'lst-row' && e.parentId !== secondMine.id),
+    `two author frames \`lst-row\` beside the layout's: the children go to the first written, the stat columns stay in the layout's (renamed) row (${tw.map((e) => `${e.id}${e.parentId ? ' in ' + e.parentId : ''}`).join(', ')})`)
   const wired = expandDocWithStats({ compact: true, slides: [{ layout: 'two-col', comments: [{ id: 'c1', elementId: 'l2c-left', text: 'about the picture', author: 'a', ts: 1 }], elements: [{ role: 'left', html: 'LEFT' },
     { type: 'image', id: 'l2c-left', x: 600, y: 300, w: 100, h: 100, src: PNG }, { type: 'connector', from: { el: 'l2c-left' }, to: { el: 'l2c-title' } }] }] })
   const wo = els(wired.doc.slides[0]), wpic = wo.find((e) => e.type === 'image')!, conn = wo.find((e) => e.type === 'connector')!
   const wc = (wired.doc.slides[0] as unknown as Obj).comments as Obj[]
-  ok(unique(wo) && wpic.id !== 'l2c-left' && (conn.from as Obj).el === wpic.id && (conn.to as Obj).el === 'l2c-title' && wc[0].elementId === wpic.id && wired.stats.notes.filter((n) => n.path.endsWith('/id')).every((n) => !/still mean/.test(n.reason)),
-    `two-col + an author picture \`l2c-left\` with a connector and a comment on it: both follow the picture, not the left column (connector from ${(conn.from as Obj).el}, comment on ${wc[0].elementId}, picture ${wpic.id})`)
-  // a layout frame's own children never follow an author element of that id
-  const kept = so2.filter((e) => String(e.id).startsWith('lst-item')).every((e) => e.parentId === 'lst-row')
-  ok(kept, 'the layout\'s stat columns stay in the layout\'s row')
+  ok(unique(wo) && wpic.id !== 'l2c-left' && (conn.from as Obj).el === 'l2c-left' && wo.find((e) => e.id === 'l2c-left')?.html === 'LEFT' && wc[0].elementId === 'l2c-left'
+    && notesOf(wired).includes('/slides/0/elements/2/from/el: `from.el` names `l2c-left`, which 2 elements on this slide carry; it means the first written of them, the element written at /slides/0/elements/0, now `l2c-left`')
+    && notesOf(wired).includes('/slides/0/comments/0/elementId: the comment names `l2c-left`, which 2 elements on this slide carry; it means the first written of them, the element written at /slides/0/elements/0, now `l2c-left`'),
+  `two-col: the left column's content written first, then a picture \`l2c-left\`: the connector and the comment stay on the column, each with a note saying so (connector from ${(conn.from as Obj).el}, comment on ${wc[0].elementId}, picture ${wpic.id})`)
+  // the picture written first: it keeps the id and what names it
+  const picFirst = expandDocWithStats({ compact: true, slides: [{ layout: 'two-col', comments: [{ id: 'c1', elementId: 'l2c-left', text: 'x', author: 'a', ts: 1 }], elements: [
+    { type: 'image', id: 'l2c-left', x: 600, y: 300, w: 100, h: 100, src: PNG }, { role: 'left', html: 'LEFT' }, { type: 'connector', from: { el: 'l2c-left' }, to: { el: 'l2c-title' } }] }] })
+  const po = els(picFirst.doc.slides[0]), pconn = po.find((e) => e.type === 'connector')!
+  ok(unique(po) && po.find((e) => e.id === 'l2c-left')?.type === 'image' && (pconn.from as Obj).el === 'l2c-left' && ((picFirst.doc.slides[0] as unknown as Obj).comments as Obj[])[0].elementId === 'l2c-left' && po.find((e) => e.html === 'LEFT')?.id !== 'l2c-left'
+    && picFirst.stats.notes.filter((n) => /\/(el|elementId)$/.test(n.path)).length === 2,
+  `two-col: a picture \`l2c-left\` written before the left column's content keeps the id, the connector and the comment, each noted (${show(po)} | ${notesOf(picFirst)})`)
+  // a layout frame's own children follow it, renamed or not
+  ok(so2.filter((e) => String(e.id).startsWith('lst-item')).every((e) => e.parentId === layoutRow.id), 'the layout\'s stat columns stay in the layout\'s row')
   // an author element placed in a slot takes the slot's id: what names its own id follows it (it was left dangling)
   const roleRef = expandDocWithStats({ compact: true, slides: [{ layout: 'title-content', elements: [{ role: 'title', id: 'hd', html: 'T' }, { type: 'shape', shape: 'rect', id: 'dot', x: 10, y: 10, w: 10, h: 10 }, { type: 'connector', from: { el: 'dot' }, to: { el: 'hd' } }] }] })
   const rr = els(roleRef.doc.slides[0]), rconn = rr.find((e) => e.type === 'connector')!
-  ok((rconn.to as Obj).el === 'ltc-title' && roleRef.stats.notes.map((n) => `${n.path}: ${n.reason}`).join(' | ') === '/slides/0/elements/0/id: id `hd` is now `ltc-title`, the layout slot this element fills; 1 reference to `hd` follows it',
-    `a connector to a role-placed title's own id \`hd\` follows it to \`ltc-title\`, with one note (to ${(rconn.to as Obj).el} | ${roleRef.stats.notes.map((n) => n.reason).join(' | ')})`)
+  ok((rconn.to as Obj).el === 'ltc-title' && notesOf(roleRef) === '/slides/0/elements/0/id: id `hd` is now `ltc-title`, the id it takes in the layout slot it fills; 1 reference to `hd` follows it',
+    `a connector to a role-placed title's own id \`hd\` follows it to \`ltc-title\`, with one note (to ${(rconn.to as Obj).el} | ${notesOf(roleRef)})`)
+  // the round-2 review's repros, each by the one rule
+  {
+    const ex = (deck: Obj) => expandDocWithStats({ compact: true, ...deck })
+    const ref = (r: ReturnType<typeof ex>, si = 0) => { const sl = r.doc.slides[si] as unknown as Obj; return { out: sl.elements as Obj[], comments: (sl.comments ?? []) as Obj[] } }
+    const conn = (out: Obj[]) => out.find((e) => isObj(e.from))!
+    const noteAt = (r: ReturnType<typeof ex>, path: string) => r.stats.notes.filter((n) => n.path === path).map((n) => n.reason)
+    const stay = (id: string, n: number, at: string, now: string) => `names \`${id}\`, which ${n} elements on this slide carry; it means the first written of them, the element written at ${at}, now \`${now}\``
+    // A: the title written with the slot's id, then a picture of that id: the line and the comment stay on the title
+    const a = ex({ slides: [{ layout: 'title-content', comments: [{ id: 'c1', elementId: 'ltc-title', text: 'about title', author: 'a', ts: 1 }], elements: [
+      { role: 'title', id: 'ltc-title', html: 'THE TITLE' }, { role: 'body', html: 'BODY' }, { type: 'image', id: 'ltc-title', x: 600, y: 300, w: 100, h: 100, src: PNG }, { type: 'connector', from: { el: 'ltc-title' }, to: { el: 'ltc-body' } }] }] })
+    const ra = ref(a)
+    ok(unique(ra.out) && ra.out.find((e) => e.id === 'ltc-title')?.html === 'THE TITLE' && (conn(ra.out).from as Obj).el === 'ltc-title' && ra.comments[0].elementId === 'ltc-title'
+      && noteAt(a, '/slides/0/elements/3/from/el')[0] === '`from.el` ' + stay('ltc-title', 2, '/slides/0/elements/0', 'ltc-title') && noteAt(a, '/slides/0/comments/0/elementId')[0] === 'the comment ' + stay('ltc-title', 2, '/slides/0/elements/0', 'ltc-title'),
+    `review 2, A: a title written as \`ltc-title\` and a picture \`ltc-title\`: the line and the comment stay on the title, each noted (${show(ra.out)} | ${notesOf(a)})`)
+    const a4 = ex({ slides: [{ layout: 'title-content', elements: [{ role: 'body', html: 'B1' }, { role: 'body', id: 'ltc-body-2', html: 'B2' }, { type: 'shape', id: 'ltc-body-2', x: 0, y: 0, w: 10, h: 10 }, { type: 'connector', from: { el: 'ltc-body-2' }, to: { el: 'ltc-title' } }] }] })
+    const r4 = ref(a4)
+    ok(unique(r4.out) && r4.out.find((e) => e.id === 'ltc-body-2')?.html === 'B2' && (conn(r4.out).from as Obj).el === 'ltc-body-2' && noteAt(a4, '/slides/0/elements/3/from/el').length === 1,
+      `review 2, A: a second body written as \`ltc-body-2\` beside a shape of that id: the line stays on the second body, noted (${show(r4.out)})`)
+    const a17 = ex({ slides: [{ layout: 'two-col', comments: [{ id: 'c1', elementId: 'l2c-left', text: 'fix this column', author: 'a', ts: 1 }], elements: [
+      { role: 'left', id: 'l2c-left', html: 'LEFT' }, { role: 'right', html: 'RIGHT' }, { type: 'image', id: 'l2c-left', x: 600, y: 300, w: 100, h: 100, src: PNG }] }] })
+    const r17 = ref(a17)
+    ok(unique(r17.out) && r17.comments[0].elementId === 'l2c-left' && r17.out.find((e) => e.id === 'l2c-left')?.html === 'LEFT' && noteAt(a17, '/slides/0/comments/0/elementId').length === 1,
+      `review 2, A: the left column written as \`l2c-left\`, its comment, a picture \`l2c-left\`: the comment stays on the column, noted (${show(r17.out)})`)
+    // B: a picture `lst-row` and a child of `lst-row`: the only frame of that id is the layout's row, so the child is in it (the picture, written first, keeps the id)
+    const b = ex({ slides: [{ layout: 'stats', elements: [{ role: 'stat1', html: '1' }, { type: 'image', id: 'lst-row', x: 600, y: 300, w: 100, h: 100, src: PNG }, { type: 'text', parentId: 'lst-row', html: 'INTO ROW', x: 50, y: 400, w: 100, h: 40 }] }] })
+    const rb = ref(b), lrow = rb.out.find((e) => isObj(e.layout) && !e.parentId)!
+    ok(unique(rb.out) && rb.out.find((e) => e.id === 'lst-row')?.type === 'image' && rb.out.find((e) => e.html === 'INTO ROW')?.parentId === lrow.id && rb.out.find((e) => e.id === 'lst-item1')?.parentId === lrow.id
+      && !noteAt(b, '/slides/0/elements/2/parentId').length && !b.stats.notes.some((n) => /follow/.test(n.reason)),
+    `review 2, B: stats, a picture \`lst-row\` and a child of \`lst-row\`: the child is in the layout's row, the only frame of that id; no note claims it followed the picture (${show(rb.out)} | ${notesOf(b)})`)
+    // finding 2: a slot's content with its own id, still used by another element
+    const t12 = ex({ slides: [{ layout: 'title-content', elements: [{ role: 'title', id: 'hd', html: 'T' }, { type: 'shape', id: 'hd', x: 10, y: 10, w: 10, h: 10 }, { type: 'connector', from: { el: 'hd' }, to: { el: 'ltc-body' } }] }] })
+    const r12 = ref(t12)
+    ok((conn(r12.out).from as Obj).el === 'ltc-title' && r12.out.some((e) => e.id === 'hd' && e.type === 'shape') && noteAt(t12, '/slides/0/elements/2/from/el')[0] === '`from.el` ' + stay('hd', 2, '/slides/0/elements/0', 'ltc-title'),
+      `review 2, finding 2: a title written as \`hd\`, then a shape \`hd\`, a line from \`hd\`: the line is on the title (written first), noted (${show(r12.out)} | ${notesOf(t12)})`)
+    const t5 = ex({ slides: [{ layout: 'title-content', elements: [{ role: 'title', id: 'ltc-body', html: 'TITLE' }, { role: 'body', html: 'BODY' }, { type: 'shape', id: 'dot', x: 10, y: 10, w: 10, h: 10 }, { type: 'connector', from: { el: 'dot' }, to: { el: 'ltc-body' } }] }] })
+    const r5 = ref(t5)
+    ok((conn(r5.out).to as Obj).el === 'ltc-title' && noteAt(t5, '/slides/0/elements/3/to/el')[0] === '`to.el` ' + stay('ltc-body', 2, '/slides/0/elements/0', 'ltc-title'),
+      `review 2, finding 2: a title written as \`ltc-body\` and the body: a line to \`ltc-body\` is on the title (written first), noted (${show(r5.out)} | ${notesOf(t5)})`)
+    const furn = (id: string) => [{ type: 'shape', id: 'band', fill: '#EEEEEE', layout: { dir: 'row' }, x: 0, y: 0, w: 400, h: 40 }, { type: 'text', id: `${id}`, parentId: 'band', html: 'FOOT', x: 0, y: 0, w: 100, h: 40 }]
+    const l1 = ex({ slides: [{ id: 'a', elements: furn('bandtxt') }, { id: 'b', elements: furn('bandtxt') },
+      { id: 'd', like: 'a', layout: 'title-content', elements: [{ role: 'title', html: 'D' }, { role: 'body', id: 'band', html: 'BODY named band' }, { type: 'connector', from: { el: 'band' }, to: { el: 'ltc-title' } }] }] })
+    const rl = ref(l1, 2)
+    ok((conn(rl.out).from as Obj).el === 'ltc-body' && rl.out.find((e) => e.id === 'bandtxt')?.parentId === 'band' && noteAt(l1, '/slides/2/elements/2/from/el')[0] === '`from.el` ' + stay('band', 2, '/slides/2/elements/1', 'ltc-body'),
+      `review 2, finding 2: \`like\` furniture \`band\` and a body written as \`band\`: the line is on the body, the author's, noted; the furniture keeps its own text (${show(rl.out)} | ${notesOf(l1)})`)
+    // the two cases round 2 found resolved but not noted
+    const t1b = ex({ slides: [{ layout: 'title-content', comments: [{ id: 'c1', elementId: 'ltc-title', text: 'x', author: 'a', ts: 1 }], elements: [
+      { type: 'image', id: 'ltc-title', x: 600, y: 300, w: 100, h: 100, src: PNG }, { role: 'title', id: 'ltc-title', html: 'TITLE' }, { role: 'body', html: 'BODY' }, { type: 'connector', from: { el: 'ltc-title' }, to: { el: 'ltc-body' } }] }] })
+    const r1b = ref(t1b)
+    ok(unique(r1b.out) && r1b.out.find((e) => e.id === 'ltc-title')?.type === 'image' && (conn(r1b.out).from as Obj).el === 'ltc-title' && r1b.comments[0].elementId === 'ltc-title'
+      && noteAt(t1b, '/slides/0/elements/3/from/el').length === 1 && noteAt(t1b, '/slides/0/comments/0/elementId').length === 1,
+    `review 2, note: a picture \`ltc-title\` written before a title of that id keeps it, the line and the comment; both say so (${show(r1b.out)} | ${notesOf(t1b)})`)
+    const t2 = ex({ slides: [{ layout: 'title-content', elements: [{ role: 'title', html: 'TITLE' }, { type: 'image', id: 'ltc-title', x: 600, y: 300, w: 100, h: 100, src: PNG }, { type: 'connector', from: { el: 'ltc-title' }, to: { el: 'ltc-body' } }] }] })
+    const r2 = ref(t2)
+    ok((conn(r2.out).from as Obj).el === 'ltc-title' && r2.out.find((e) => e.id === 'ltc-title')?.html === 'TITLE' && noteAt(t2, '/slides/0/elements/2/from/el')[0] === '`from.el` ' + stay('ltc-title', 2, '/slides/0/elements/0', 'ltc-title'),
+      `review 2, note: a title placed by its role and a picture \`ltc-title\`: the line is on the title (written first), and says so (${show(r2.out)} | ${notesOf(t2)})`)
+    // a chart's source is a reference by id too: it considers tables only
+    const tb = ex({ slides: [{ elements: [{ type: 'shape', id: 'data', x: 0, y: 0, w: 10, h: 10 }, { type: 'table', id: 'data', x: 0, y: 100, w: 300, h: 100, rows: [{ cells: [{ html: 'a' }, { html: 'b' }] }, { cells: [{ html: '1' }, { html: '2' }] }] },
+      { type: 'chart', x: 400, y: 0, w: 300, h: 200, option: {}, source: { tableId: 'data' } }] }] })
+    const rt = ref(tb), table = rt.out.find((e) => e.type === 'table')!
+    ok(unique(rt.out) && table.id !== 'data' && (rt.out.find((e) => e.type === 'chart')!.source as Obj).tableId === table.id && !noteAt(tb, '/slides/0/elements/2/source/tableId').length,
+      `a chart's \`source.tableId\` names \`data\`, a shape and a table: it reads the table (the only table), renamed (${show(rt.out)})`)
+  }
   const roleQuiet = expandDocWithStats({ compact: true, slides: [{ layout: 'title-content', elements: [{ role: 'title', id: 'hd', html: 'T' }] }] })
   ok(!roleQuiet.stats.notes.length, 'a role-placed element with its own id and nothing naming it: no note')
 

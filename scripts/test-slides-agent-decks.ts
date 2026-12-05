@@ -152,7 +152,8 @@ console.log('\nrandom slides on every built-in layout, expanded and through the 
     // each rename is reported once, with ids that are on the slide
     for (const n of res.stats.notes.filter((x) => x.path.endsWith('/id'))) {
       renamed++
-      const m = /^id `(.+?)` is already used on this slide by .+?, so this element is now `(.+?)`/.exec(n.reason)
+      // the element renamed, or (a layout's element renamed) the one that kept the id
+      const m = /^id `(.+?)` is already used on this slide by .+?, so this element is now `(.+?)`/.exec(n.reason) ?? /^this element keeps the id `(.+?)`; .+?'s own `.+?` is now `(.+?)`/.exec(n.reason)
       if (!m || !out.some((e) => e.id === m[1]) || out.filter((e) => e.id === m[2]).length !== 1) fail('an id note names ids that are not on the slide', { n, ctx })
     }
     // no element gets two placement notes; a prototype-named role gets the unknown-role note
@@ -220,74 +221,140 @@ console.log('\nrandom slides on every built-in layout, expanded and through the 
     `${N} seeded random slides (${protoCases} prototype-named roles, ${collideCases} with ids that clash, ${renamed} renames, ${displaced} set aside; ${loaded} also through the whole loader): nothing lost or invented, one id per element and no duplicate-id from validate(), every rename and placement truthfully reported${[...fails].map(([k, v]) => `\n        FAIL ${v.n}× ${k}: ${v.ex}`).join('')}`)
 }
 
-console.log('\nan author\'s frame, picture or shape named like a layout element: what the author wrote naming it follows it (FU-70 round 1)\n')
+console.log('\none id, one element, and every reference by id resolved by one rule (FU-70)\n')
 {
-  // seeded: a random layout, its slots partly filled; one or two author
-  // elements (a frame, a picture, a shape) carrying the id of one of its
-  // elements (a slot, a frame, a stat column, a stack's `-2`); frame children,
-  // a connector and a comment naming that id. What the author wrote must land
-  // on the author's element (a child on the first that is a frame), never on
-  // the layout's, and the layout's own elements stay where the layout put them
+  // THE RULE, stated here from the input alone (the oracle does not ask the
+  // expander anything): on a slide, list the elements in the author's order:
+  // each element the author wrote at the place it was written (one that fills
+  // a layout slot too, carrying the slot's id, and answering also to the id
+  // the author gave it); after all of them `like` furniture, then the layout's
+  // own elements. An id carried by several is kept by the first, the others are
+  // renamed. A reference the author wrote (a frame child's parentId, a
+  // connector end, a comment) means the first that carries its id, a frame
+  // child considering frames only; with more than one candidate, one note at
+  // the reference names where it stayed. A reference the layout or the
+  // furniture made means its own element. Decks: a deck layout of slots, a row
+  // frame with items and a bar; `like` furniture; slot fillers with or without
+  // their own id; author frames, pictures, shapes, children, connectors and
+  // comments, all drawing ids from one small pool so they clash.
   type Obj = Record<string, any>
-  let s = 20261205
+  let s = 20261206
   const rnd = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x80000000 }
   const pick = <T>(a: T[]): T => a[Math.floor(rnd() * a.length)]
   const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
-  const layouts = builtinLayouts().filter((l) => l.elements.length)
-  const M = Math.max(50, Math.floor((parseInt(process.env.CASES ?? '400', 10) || 400) / 4))
+  const N = Math.max(100, parseInt(process.env.CASES ?? '400', 10) || 400)
   const fails = new Map<string, { n: number; ex: string }>()
-  const fail = (k: string, ex: unknown) => { const f = fails.get(k); if (f) f.n++; else fails.set(k, { n: 1, ex: JSON.stringify(ex).slice(0, 700) }) }
-  let followed = 0, viaLoader = 0
-  for (let c = 0; c < M; c++) {
-    const L = pick(layouts)
-    const roles = Object.keys(layoutRoles(L))
-    const T = rnd() < 0.85 ? pick(L.elements).id : `${pick(L.elements).id}-2`
-    const holder = (n: number): Obj => {
-      const r = rnd(), base = { id: T, name: `H${n}`, x: 40 + n * 300, y: 420, w: 260, h: 160 }
-      return r < 0.55 ? { ...base, type: 'shape', shape: 'rect', layout: { dir: pick(['row', 'col']), gap: 8, pad: [8, 8, 8, 8] } } : r < 0.8 ? { ...base, type: 'image', src: PNG } : { ...base, type: 'shape', shape: 'rect' }
+  const fail = (k: string, ex: unknown) => { const f = fails.get(k); if (f) f.n++; else fails.set(k, { n: 1, ex: JSON.stringify(ex).slice(0, 900) }) }
+  let ambiguous = 0, renamedLayout = 0, viaGiven = 0, viaLoader = 0, refsChecked = 0
+  const frameOf = { dir: 'row', gap: 8, pad: [8, 8, 8, 8] }
+  for (let c = 0; c < N; c++) {
+    const POOL = ['s1', 's2', 'row', 'it1', 'bar', 'band', 'mark', 'x', 'y']
+    // the deck layout: three slots, a row frame with two items, a bar
+    const layout = { id: 'deckl', name: 'Deck', background: '#FFFFFF', transition: 'fade', notes: '', elements: [
+      { id: 's1', name: 'L:s1', type: 'text', role: 'r1', x: 40, y: 20, w: 600, h: 60, html: '' },
+      { id: 's2', name: 'L:s2', type: 'text', role: 'r2', x: 40, y: 90, w: 600, h: 60, html: '' },
+      { id: 's3', name: 'L:s3', type: 'text', role: 'r3', x: 700, y: 20, w: 400, h: 60, html: '' },
+      { id: 'row', name: 'L:row', type: 'shape', shape: 'rect', fill: '#E5E7EB', x: 40, y: 200, w: 800, h: 200, layout: frameOf },
+      { id: 'it1', name: 'L:it1', type: 'shape', shape: 'rect', fill: '#E5E7EB', parentId: 'row', x: 48, y: 208, w: 300, h: 180, layout: { dir: 'col', gap: 4, pad: [4, 4, 4, 4] } },
+      { id: 'it2', name: 'L:it2', type: 'shape', shape: 'rect', fill: '#E5E7EB', parentId: 'row', x: 360, y: 208, w: 300, h: 180 },
+      { id: 'bar', name: 'L:bar', type: 'shape', shape: 'rect', fill: '#E5E7EB', x: 0, y: 700, w: 1280, h: 20 }] }
+    const useLike = rnd() < 0.5
+    const furniture = [{ id: 'band', name: 'LK:band', type: 'shape', shape: 'rect', fill: '#E5E7EB', x: 0, y: 0, w: 1280, h: 30, layout: frameOf },
+      { id: 'mark', name: 'LK:mark', type: 'text', parentId: 'band', x: 0, y: 0, w: 200, h: 30, html: 'FOOT' }]
+    const A: Obj[] = []
+    const roles = ['r1', 'r2', 'r3'].filter(() => rnd() < 0.6)
+    for (const r of roles) A.push({ role: r, html: `F${A.length}`, ...(rnd() < 0.5 ? { id: pick(POOL) } : {}) })
+    for (let k = Math.floor(rnd() * 4); k > 0; k--) {
+      const r = rnd(), base = { id: pick(POOL), x: 100 + k * 50, y: 450, w: 120, h: 80 }
+      A.push(r < 0.4 ? { ...base, type: 'shape', shape: 'rect', layout: frameOf } : r < 0.7 ? { ...base, type: 'image', src: PNG } : { ...base, type: 'shape', shape: 'rect' })
     }
-    const holders = rnd() < 0.7 ? [holder(1)] : [holder(1), holder(2)]
-    const kids = Array.from({ length: Math.floor(rnd() * 3) }, (_, k) => ({ type: 'text', name: `K${k}`, parentId: T, x: 50, y: 430 + k * 50, w: 200, h: 40, html: `KID ${k}` }))
-    const wire = rnd() < 0.6 ? [{ type: 'shape', shape: 'line', name: 'W', x: 100, y: 300, w: 200, h: 1, from: { el: T }, to: { el: rnd() < 0.3 ? T : pick(L.elements).id } }] : []
-    const content = roles.filter(() => rnd() < 0.6).map((r) => ({ role: r, html: `C ${r}` }))
-    const order = [...content, ...holders, ...kids, ...wire].sort(() => rnd() - 0.5)
-    const comments = rnd() < 0.3 ? [{ id: 'c1', elementId: T, text: 'note', author: 'a', ts: 1 }] : []
-    const input = { compact: true, slides: [{ id: 's', layout: L.id, ...(comments.length ? { comments } : {}), elements: order }] }
-    const check = (out: Obj[], cs: Obj[] | undefined, where: string, notes: { path: string; reason: string }[]) => {
-      const by = (n: string) => out.find((e) => e.name === n)
-      const mine = order.filter((e) => holders.includes(e as Obj)).map((h) => by((h as Obj).name)).filter(Boolean) as Obj[] // in the order written
-      if (mine.length !== holders.length) return fail(`${where}: an author element is lost`, { input })
-      const parent = (mine.find((e) => e.type === 'shape' && e.layout) ?? mine[0]).id
-      const end = mine[0].id
-      const ctx = { L: L.id, T, out: out.map((e) => `${e.id}${e.name ? '(' + e.name + ')' : ''}${e.parentId ? ' in ' + e.parentId : ''}`).join(', ') }
-      if (new Set(out.map((e) => e.id)).size !== out.length) fail(`${where}: two elements share an id`, ctx)
-      for (const k of kids) { const o = by(k.name); if (o && o.parentId !== parent) fail(`${where}: an author child is not in the author's frame`, { ...ctx, kid: k.name, in: o.parentId, want: parent }) }
-      for (const w of wire) {
-        const o = by('W')
-        if (!o) fail(`${where}: the author's connector is lost`, ctx)
-        if (o && o.from?.el !== end) fail(`${where}: the author's connector does not start on the author's element`, { ...ctx, from: o.from?.el, want: end })
-        if (o && w.to.el === T && o.to?.el !== end) fail(`${where}: the author's connector does not end on the author's element`, { ...ctx, to: o.to?.el, want: end })
+    for (let k = Math.floor(rnd() * 3); k > 0; k--) A.push({ type: 'text', x: 120, y: 470, w: 100, h: 30, html: `K${A.length}`, parentId: pick(POOL), ...(rnd() < 0.3 ? { id: pick(POOL) } : {}) })
+    for (let k = Math.floor(rnd() * 3); k > 0; k--) A.push({ type: 'shape', shape: 'line', x: 0, y: 600, w: 200, h: 1, from: { el: pick(POOL) }, to: { el: pick(POOL) } })
+    for (let i = A.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [A[i], A[j]] = [A[j], A[i]] }
+    A.forEach((a, i) => { if (a.role) a.html = `F${i}`; else a.name = `A${i}` })
+    const comments = Array.from({ length: Math.floor(rnd() * 3) }, (_, j) => ({ id: `c${j}`, elementId: pick(POOL), text: 'note', author: 'a', ts: 1 }))
+    const S = useLike ? 2 : 0
+    const slides = [...(useLike ? [{ id: 'a', elements: furniture }, { id: 'b', elements: JSON.parse(JSON.stringify(furniture)) }] : []),
+      { id: 't', layout: 'deckl', ...(useLike ? { like: 'a' } : {}), ...(comments.length ? { comments } : {}), elements: A }]
+    const input = { compact: true, layouts: [layout], slides }
+
+    // ---- the oracle: what the rule says, from the input
+    type Node = { key: string; id: string; given?: string; frame: boolean; written: number; author: boolean }
+    const nodes: Node[] = []
+    A.forEach((a, i) => {
+      if (a.role) nodes.push({ key: `F${i}`, id: layout.elements.find((e) => e.role === a.role)!.id, given: a.id, frame: false, written: i, author: true })
+      else nodes.push({ key: `A${i}`, id: a.id ?? `t-${a.type}-${i}`, frame: a.type === 'shape' && !!a.layout, written: i, author: true })
+    })
+    const pre = new Set(nodes.map((n) => n.id).concat(layout.elements.map((e) => e.id)))
+    if (useLike) for (const f of furniture) if (!pre.has(f.id)) nodes.push({ key: f.name, id: f.id, frame: !!(f as Obj).layout, written: Infinity, author: false })
+    for (const e of layout.elements) if (!A.some((a) => a.role === e.role && e.role)) nodes.push({ key: e.name, id: e.id, frame: !!(e as Obj).layout, written: Infinity, author: false })
+    // fillers keep the layout element's name: index them by marker instead
+    const carriers = (id: string, self?: string) => nodes.filter((n) => (n.id === id || n.given === id) && n.key !== self)
+    const keeps = new Map<string, Node>()
+    for (const n of nodes) if (!keeps.has(n.id)) keeps.set(n.id, n)
+    type Want = { holder: string; p: string; path: string; to: Node | null; cands: number }
+    const wants: Want[] = []
+    A.forEach((a, i) => {
+      if (a.role) return
+      for (const p of ['parentId', 'from', 'to']) {
+        const id = p === 'parentId' ? a.parentId : a[p]?.el
+        if (typeof id !== 'string') continue
+        const cs = carriers(id, `A${i}`).filter((n) => p !== 'parentId' || n.frame)
+        wants.push({ holder: `A${i}`, p, path: `/slides/${S}/elements/${i}/${p === 'parentId' ? 'parentId' : p + '/el'}`, to: cs[0] ?? null, cands: cs.length })
       }
-      if (comments.length && cs?.[0]?.elementId !== end) fail(`${where}: the author's comment is not on the author's element`, { ...ctx, on: cs?.[0]?.elementId, want: end })
-      // the layout's own elements keep the frame the layout gave them
-      for (const e of out) { const le = L.elements.find((x) => x.id === e.id); if (le && !e.name && (e.parentId ?? null) !== (le.parentId ?? null)) fail(`${where}: a layout element changed frame`, { ...ctx, e: e.id, in: e.parentId, was: le.parentId }) }
-      // every rename note is true: when a layout's element kept the id, nothing the author wrote is said to stay on it
-      if (out.some((e) => e.id === T && !e.name) && notes.some((n) => /still mean/.test(n.reason))) fail(`${where}: a note says an author reference stayed on another element`, { ...ctx, notes: notes.map((n) => n.reason) })
-      if (end !== T) followed++
+    })
+    comments.forEach((cm, j) => { const cs = carriers(cm.elementId); wants.push({ holder: `c${j}`, p: 'elementId', path: `/slides/${S}/comments/${j}/elementId`, to: cs[0] ?? null, cands: cs.length }) })
+
+    // ---- what came out
+    const check = (doc: Obj, notes: { path: string; reason: string }[], where: string) => {
+      const out = doc.slides[S].elements as Obj[]
+      const ctx = () => ({ input: slides[S], out: out.map((e) => `${e.id}${e.name ? '(' + e.name + ')' : ''}${typeof e.html === 'string' && /^F\d+$/.test(e.html) ? '[' + e.html + ']' : ''}${e.parentId ? ' in ' + e.parentId : ''}${e.from ? ' ' + e.from.el + '>' + e.to?.el : ''}`).join(', '), notes: notes.filter((n) => /\/(id|parentId|el|elementId)$/.test(n.path)).map((n) => `${n.path}: ${n.reason}`) })
+      const find = (key: string) => key.startsWith('F') && /^F\d+$/.test(key) ? out.find((e) => e.html === key) : out.find((e) => e.name === key && !(typeof e.html === 'string' && /^F\d+$/.test(e.html)))
+      if (new Set(out.map((e) => e.id)).size !== out.length) return fail(`${where}: two elements share an id`, ctx())
+      const finalId = new Map<string, string>()
+      for (const n of nodes) { const e = find(n.key); if (!e) return fail(`${where}: an element is missing (${n.key})`, ctx()); finalId.set(n.key, e.id) }
+      // the first carrier keeps each id; every other is renamed, with a note
+      for (const n of nodes) {
+        const keep = keeps.get(n.id) === n
+        if (keep !== (finalId.get(n.key) === n.id)) fail(`${where}: ${keep ? 'the first carrier of an id lost it' : 'a later carrier of an id kept it'}`, { key: n.key, id: n.id, ...ctx() })
+        if (!keep) {
+          const said = n.author ? notes.some((x) => x.path === `/slides/${S}/elements/${n.written}/id` && x.reason.includes(`so this element is now \`${finalId.get(n.key)}\``)) : notes.some((x) => x.reason.includes(`own \`${n.id}\` is now \`${finalId.get(n.key)}\``))
+          if (!said) fail(`${where}: a renamed element without its note`, { key: n.key, ...ctx() })
+          if (!n.author) renamedLayout++
+        }
+      }
+      // each reference the author wrote: on the first candidate, a note when there were several
+      for (const w of wants) {
+        refsChecked++
+        const h = w.p === 'elementId' ? doc.slides[S].comments?.find((x: Obj) => x.id === w.holder) : find(w.holder)
+        const got = w.p === 'elementId' ? h?.elementId : w.p === 'parentId' ? h?.parentId : h?.[w.p]?.el
+        const raw = w.p === 'elementId' ? comments.find((x) => x.id === w.holder)!.elementId : w.p === 'parentId' ? A[Number(w.holder.slice(1))].parentId : A[Number(w.holder.slice(1))][w.p].el
+        if (w.to) {
+          if (got !== finalId.get(w.to.key)) fail(`${where}: a reference not on the first candidate`, { ref: w, got, want: finalId.get(w.to.key), ...ctx() })
+          if (w.to.given === raw && w.to.id !== raw) viaGiven++
+        } else if (w.p !== 'parentId' && got !== raw) fail(`${where}: a reference with no candidate was changed`, { ref: w, got, ...ctx() })
+        const ns = notes.filter((x) => x.path === w.path)
+        if (w.cands > 1) { ambiguous++; if (ns.length !== 1 || !ns[0].reason.endsWith(`now \`${finalId.get(w.to!.key)}\``)) fail(`${where}: an ambiguous reference without its one note`, { ref: w, ns, ...ctx() }) } else if (ns.length) fail(`${where}: a note on a reference that was not ambiguous`, { ref: w, ns, ...ctx() })
+      }
+      // what the layout and the furniture made stays on their own elements
+      const it1 = find('L:it1'), it2 = find('L:it2'), mark = useLike ? find('LK:mark') : undefined
+      if (it1?.parentId !== finalId.get('L:row') || it2?.parentId !== finalId.get('L:row')) fail(`${where}: a layout item left the layout's row`, ctx())
+      if (mark && finalId.has('LK:band') && mark.parentId !== finalId.get('LK:band')) fail(`${where}: furniture left its own frame`, ctx())
     }
     let r: ReturnType<typeof expandDocWithStats>
     try { r = expandDocWithStats(JSON.parse(JSON.stringify(input))) } catch (err) { fail('expansion throws', { input, err: String(err) }); continue }
-    check(r.doc.slides[0].elements as unknown as Obj[], (r.doc.slides[0] as unknown as Obj).comments, 'expanded', r.stats.notes)
+    check(r.doc as unknown as Obj, r.stats.notes, 'expanded')
     if (c % 4 === 0) {
       viaLoader++
       let lr: ReturnType<typeof parseDocInputReport> = null
       try { lr = parseDocInputReport(JSON.stringify(input), false) } catch (err) { fail('loading throws', { input, err: String(err) }); continue }
       if (!lr) { fail('does not load', { input }); continue }
       if (lr.report.findings.findings.some((f) => f.code === 'duplicate-id')) fail('validate() reports a duplicate id', { input })
-      check(lr.doc.slides[0].elements as unknown as Obj[], (lr.doc.slides[0] as unknown as Obj).comments, 'loaded', lr.report.dropped)
+      check(lr.doc as unknown as Obj, lr.report.dropped, 'loaded')
     }
   }
-  ok(!fails.size && followed > M / 3, `${M} seeded slides with author elements named like a layout's (${followed} renamed with what names them, ${viaLoader} also through the loader): every child, connector end and comment the author wrote is on the author's element, no layout element changes frame, no note says otherwise${[...fails].map(([k, v]) => `\n        FAIL ${v.n}× ${k}: ${v.ex}`).join('')}`)
+  ok(!fails.size && ambiguous > N / 4 && renamedLayout > N / 10 && viaGiven > N / 40,
+    `${N} seeded slides mixing slot fillers, author elements, layout elements and \`like\` furniture on one pool of ids (${refsChecked} references, ${ambiguous} with several candidates, ${renamedLayout} layout or furniture elements renamed, ${viaGiven} found by the id the author gave a slot's content; ${viaLoader} also through the loader): the first carrier keeps each id, every reference is on the first candidate with one note when there were several, the layout's and the furniture's own stay on theirs${[...fails].map(([k, v]) => `\n        FAIL ${v.n}× ${k}: ${v.ex}`).join('')}`)
 }
 
 console.log('\na text whose html is not text loads with a note, through the real loader (FU-72)\n')
