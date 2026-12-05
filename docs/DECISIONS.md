@@ -18430,6 +18430,10 @@ only one loops.
 - **An op that is part of the way out, sent without the rest, is refused**
   naming the rest and giving the whole list. It is never refused with
   advice that only repeats it.
+- **The list arrives whole.** A reason is still 600 characters at most; what
+  is cut to make room is what came before the advice, then the connectors'
+  names in its cause. With more connectors than fit, it says how many must
+  leave and that `outline({ slide })` lists them.
 - **Findings leave out what keeps moving.** The report's deck is 13 passes
   on and the live deck one, so an element that keeps moving stands somewhere
   else in each. `findings` and `fixed` skip elements still moving after the

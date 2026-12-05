@@ -917,7 +917,7 @@ console.log('\na deck that keeps moving before the patch: no write to what moves
   const many = (n: number): BentoDoc => ({ ...st, slides: [plain as any, { ...cyc, elements: [...cyc.elements, ...[line('cl2', 400), line('cl3', 320)].slice(0, n - 1)] } as any] })
   const list = (ids: string[]) => JSON.stringify(ids.map((id) => ({ op: 'set', id: `2/${id}`, parentId: null })))
   for (const n of [2, 3]) {
-    const d = many(n), ids = ['cl', 'cl2', 'cl3'].slice(0, n), names = ids.map((id) => `2/${id} in frame cf`).join(', ')
+    const d = many(n), ids = ['cl', 'cl2', 'cl3'].slice(0, n), names = `${ids.map((id) => `2/${id}`).join(', ')} in frame cf`
     const one = rep(sweep(d, [{ op: 'set', id: '2/cl', parentId: null }]))
     ok(!one.ok && why(one, 0) === `2/cl keeps moving before this patch (connectors ${names} move it), so a write to it cannot be confirmed: ${ids.slice(1).map((id) => `2/${id}`).join(', ')} must leave in the same patch: send ${list(ids)}`, `${n} connectors: one taken out alone is refused, naming the rest and the whole list (${why(one, 0)})`)
     const part = rep(sweep(d, [{ op: 'set', id: '2/cl', parentId: null }, { op: 'notes', slide: 2, text: 'n' }], { partial: true }))
@@ -929,6 +929,19 @@ console.log('\na deck that keeps moving before the patch: no write to what moves
     const gd = go.next ? settleDeck(go.next) : { doc: d, moving: ['?'] }
     const then = go.next ? sweep(gd.doc, [{ op: 'set', id: '2/cf', layout: { hug: false }, w: 900 }]) : go
     ok(rep(go).committed && gd.moving.length === 0 && rep(then).committed && at(settleDeck(then.next!).doc, 'cf').w === 900, `${n} connectors: the advice sent as it is is taken, the deck settles, and the refused write then holds (${gd.moving.join(', ') || 'settled'})`)
+  }
+  {
+    // however many there are, the list arrives whole: a reason is bounded,
+    // and what it cuts is never the op list
+    const d = many(1), sl = d.slides[1] as Obj
+    sl.elements.push(...Array.from({ length: 7 }, (_, k) => line(`connector-${k + 2}`, 300 + 10 * k)))
+    const ids = sl.elements.filter((e: Obj) => e.from).map((e: Obj) => e.id)
+    const R = rep(sweep(d, [{ op: 'set', id: '2/cf', at: 1, w: 900 }]))
+    const adv = /send (\[.*\])$/.exec(why(R, 0))?.[1] ?? ''
+    ok(!R.ok && adv === list(ids) && why(R, 0).length <= 601 && why(R, 0).startsWith('at: not in a') && why(R, 0).includes('; 2/cf keeps moving before this patch (connectors in frame cf move it)'), `${ids.length} connectors: the reason ends with the whole op list, their names left to it to make room (${why(R, 0).length} characters, ${adv.length} of them the list)`)
+    sl.elements.push(...Array.from({ length: 5 }, (_, k) => line(`connector-${k + 9}`, 370 + 10 * k)))
+    const L = rep(sweep(d, [{ op: 'set', id: '2/cf', w: 900 }]))
+    ok(!L.ok && why(L, 0).endsWith('so a write to it cannot be confirmed: all 13 connectors in frame cf must leave in one patch, each with "parentId": null (outline({ slide: 2 }) lists them)'), `13 connectors, too many to list: the reason says how many and where to find them (${why(L, 0)})`)
   }
   {
     // the frame in an outer frame: the same list settles both

@@ -506,7 +506,7 @@ try {
     })
     ok(run.F && run.grows, `Shift+A on three shapes and two connectors makes frame ${run.F}, which grows on an unrelated commit`)
     ok(run.mk.committed && !run.mk.findings.some((f) => f.slide === 'cx') && !run.mk.fixed, `that commit reports no finding on slide 20, which it did not move (${run.mk.findings.map((f) => `${f.code} ${f.element}`).join(', ') || 'none'}, fixed ${run.mk.fixed})`)
-    const both = `connectors 20/cl in frame ${run.F}, 20/cl2 in frame ${run.F} move it`, list = '[{"op":"set","id":"20/cl","parentId":null},{"op":"set","id":"20/cl2","parentId":null}]'
+    const both = `connectors 20/cl, 20/cl2 in frame ${run.F} move it`, list = '[{"op":"set","id":"20/cl","parentId":null},{"op":"set","id":"20/cl2","parentId":null}]'
     ok(!run.fw.ok && !run.fw.committed && run.fw.skipped[0]?.reason === `20/${run.F} keeps moving before this patch (${both}), so a write to it cannot be confirmed: take them out of the frame, in this patch or before it: send ${list}`, `the frame's width is refused, naming it, both connectors and the way out as one op list (${run.fw.skipped[0]?.reason})`)
     ok(!run.cw.ok && run.cw.skipped[0]?.reason === `20/cl keeps moving before this patch (${both}), so a write to it cannot be confirmed: take them out of the frame, in this patch or before it: send ${list}`, `the connector's width is refused (${run.cw.skipped[0]?.reason})`)
     ok(!run.one.ok && run.one.skipped[0]?.reason === `20/cl keeps moving before this patch (${both}), so a write to it cannot be confirmed: 20/cl2 must leave in the same patch: send ${list}`, `one connector taken out alone is refused, naming the other (${run.one.skipped[0]?.reason})`)

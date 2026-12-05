@@ -222,6 +222,10 @@ function dropRefs(h: { themeRefs?: Record<string, string> }, k: string) {
   if (h.themeRefs && !Object.keys(h.themeRefs).length) delete h.themeRefs
 }
 const cut = (t: string, max: number) => (t.length > max ? `${t.slice(0, max)}…` : t)
+/** a reason with more said after it: what is said last (advice ending in an
+ *  op list to send) is kept whole, and what came before is cut to make room */
+const addReason = (was: string | undefined, say: string) =>
+  !was ? cut(say, REASON_MAX) : was.length + 2 + say.length <= REASON_MAX || say.length > REASON_MAX - 40 ? cut(`${was}; ${say}`, REASON_MAX) : `${cut(was, REASON_MAX - say.length - 3)}; ${say}`
 /** a value as a reply quotes it: short, whatever was sent */
 const short = (v: unknown) => cut(JSON.stringify(v) ?? String(v), 60)
 /** Where two values first differ, key order aside (the gate rebuilds objects
@@ -1211,7 +1215,7 @@ function unsettled(doc: BentoDoc, list: Op[], r: OpsOutcome, san: Sanitizers, fr
     const x = r.replies[k]
     x.ok = false
     delete x.unchanged
-    x.reason = cut(`${x.reason ? x.reason + '; ' : ''}the deck does not settle once laid out after it: ${what} keeps moving; ${tw ? `so does ${tw} before this patch: send ${tops} first` : /connector in frame/.test(what) ? 'keep a connector out of frames (leave out parentId)' : `place ${eid ? eid : 'it'} outside its frame, or send the op without the field that moves it`}`, REASON_MAX)
+    x.reason = addReason(x.reason, `the deck does not settle once laid out after it: ${what} keeps moving; ${tw ? `so does ${tw} before this patch: send ${tops} first` : /connector in frame/.test(what) ? 'keep a connector out of frames (leave out parentId)' : `place ${eid ? eid : 'it'} outside its frame, or send the op without the field that moves it`}`)
   }
 }
 
@@ -1237,16 +1241,24 @@ function stillMoving(doc: BentoDoc, r: OpsOutcome, stuck: string[], pre: string[
     const out = (c: El) => !now.some((x) => x.id === c.id && x.parentId)
     const rest = cs.filter((c) => !out(c)), mine = cs.some((c) => c.id === eid && out(c))
     const ops = (l: El[]) => JSON.stringify(l.map((c) => ({ op: 'set', id: a(c.id), parentId: null })))
+    // named by frame: "connectors 2/cl, 2/cl2 in frame cf"
+    const frames = [...new Set(cs.map((c) => c.parentId!))]
+    const named = frames.map((f) => `${cs.filter((c) => c.parentId === f).map((c) => a(c.id)).join(', ')} in frame ${f}`).join(', ')
     const [cause, way] = !rest.length ? [`the layout there never settles${p ? `, in frame ${p}` : ''}`, p ? 'take it out with "parentId": null first' : 'write what lays it out instead']
-      : [cs.length === 1 && cs[0].id === eid ? `a connector in frame ${p}` : `${cs.length > 1 ? 'connectors' : 'connector'} ${cs.map((c) => `${a(c.id)} in frame ${c.parentId}`).join(', ')} ${cs.length > 1 ? 'move' : 'moves'} it`,
+      : [cs.length === 1 && cs[0].id === eid ? `a connector in frame ${p}` : cs.length === 1 ? `connector ${named} moves it` : `connectors ${named} move it`,
         mine || rest.length < cs.length ? `${rest.map((c) => a(c.id)).join(', ')} must leave in the same patch: send ${ops(cs)}`
         : `take ${cs.length > 1 ? 'them' : 'it'} out of the frame, in this patch or before it: send ${ops(cs)}`]
     const x = r.replies[i]
-    const say = `${eid ? a(eid) : `slide ${n + 1}`} keeps moving before this patch (${cause}), so a write to it cannot be confirmed: ${way}`
-    if (x.reason?.includes(say)) continue
+    let say = `${eid ? a(eid) : `slide ${n + 1}`} keeps moving before this patch (${cause}), so a write to it cannot be confirmed: ${way}`
+    // the op list is what has to arrive whole: the names go first if need be
+    if (say.length > REASON_MAX) say = say.replace(` (${cause})`, ` (connectors in frame${frames.length > 1 ? 's' : ''} ${frames.join(', ')} move it)`)
+    // too many to list in a reason: how to find them instead
+    if (say.length > REASON_MAX) say = `${say.slice(0, say.indexOf(': ') + 2)}all ${cs.length} connectors in frame${frames.length > 1 ? 's' : ''} ${frames.join(', ')} must leave in one patch, each with "parentId": null (outline({ slide: ${n + 1} }) lists them)`
+    // one op writing two elements there: the way out is said once
+    if (x.reason?.includes(say) || (rest.length && x.reason?.includes(`send ${ops(cs)}`))) continue
     x.ok = false
     delete x.unchanged
-    x.reason = cut(x.reason ? `${x.reason}; ${say}` : say, REASON_MAX)
+    x.reason = addReason(x.reason, say)
   }
 }
 

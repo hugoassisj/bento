@@ -455,7 +455,9 @@ that keeps moving, and the way out as one op list to send as it is, e.g.
 `send [{"op":"set","id":"20/cl","parentId":null},{"op":"set","id":"20/cl2","parentId":null}]`.
 Those connectors have to leave in the same patch: one of them sent alone is
 refused, naming the rest. Sent together they are taken and the slide then
-settles, so the write that was refused can follow. `delete`, `remove` and
+settles, so the write that was refused can follow. (With more connectors
+than a reason has room to list, it says how many must leave and that
+`outline({ slide })` lists them.) `delete`, `remove` and
 `move` work there as anywhere, since what they do is exact. `findings` and
 `fixed` leave out elements that keep moving: where one stands depends on how
 many passes have run, which is no patch's doing. A field you write on a
