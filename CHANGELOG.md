@@ -68,8 +68,9 @@ pre-1.0.
   it a plain line again. With several lines selected, Tab and ⇧Tab move every
   one of them one level, whether it is a plain line, a paragraph, a heading
   (which stays a heading) or a bulleted or numbered item, and the text stays
-  selected, so typing still replaces it. ⌘Z straight after takes either back. Esc is still the way out of the box, and
-  Tab in a table still moves to the next cell.
+  selected, so typing still replaces it. ⌘Z straight after takes either
+  back. Esc is still the way out of the box, and Tab in a table still moves
+  to the next cell.
 - **Double-click a text box and the caret goes where you clicked.** Opening a
   box used to select all of its text, so fixing one word by double-clicking
   and typing replaced the whole box. Now a double-click (or, on a touch

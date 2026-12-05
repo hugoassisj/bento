@@ -18342,7 +18342,9 @@ section P of `scripts/test-draw-editor-browser.mjs`.
   without the Tab; this matters because select-all is how a box opens from
   Edit text, a double-click and a fresh insert. ⌘Z straight after restores
   the lines and the exact selection (`typedlist.ts` `shiftLines`).
-- **Code blocks** are left to their own Tab handling (indentation inside code).
+- **Code elements are out of scope here** (DT-10 covers Tab in code). In a
+  code element Tab still moves focus out of the box as it always did; none
+  of the above applies there.
 - **Guard.** `scripts/test-slides-tab-in-text-browser.mjs`;
   `scripts/test-slides-bullet-indent-browser.mjs` asserts the new top-level
   Shift+Tab.
