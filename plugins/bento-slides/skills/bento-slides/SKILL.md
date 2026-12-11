@@ -229,11 +229,14 @@ Each of these fails silently: nothing errors, the deck just comes out wrong.
    colour tokens and every unbound literal keep the old colour, in whatever
    notation they write it (`#FF9E8A`, `rgba(255,158,138,0.35)`), and
    `validate()` stays clean, so change them in the same edit (`drive.cjs`
-   lists every unbound place that still holds an old theme colour, compared
-   by its red, green and blue in any notation, as `stale-colour`, even when
-   another slot now holds that colour, as after a light and dark swap). An svg drawing in `doc.assets` that paints in the old
-   colour keeps it too; it is often a logo meant to, so ask before
-   recolouring its markup.
+   lists, as `stale-colour`, every place the app does not recolour from the
+   theme that still holds a changed slot's old colour or a colour token's
+   old value, compared by red, green and blue in any notation, even when
+   another slot now holds that colour, as after a light and dark swap; the
+   app itself says which places those are, and each message says whether
+   to bind the place or write the new colour). An svg drawing in
+   `doc.assets` that paints in the old colour keeps it too; it is often a
+   logo meant to, so ask before recolouring its markup.
 2. **A component copy without `sig` turns every difference into an override.**
    A copy with no `sig` reads its main as unmoved, so each key where it differs
    from the main is recorded in `component.over` and stops following the main.

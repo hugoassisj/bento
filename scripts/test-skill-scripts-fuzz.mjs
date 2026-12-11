@@ -22,7 +22,7 @@
 // runs on what the agent wrote (doc.json, the block's theme) take the same
 // fuzzed documents in this process.
 
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync, readdirSync } from 'node:fs'
 import { tmpdir, availableParallelism } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -77,8 +77,8 @@ put('doc.json', JSON.stringify((({ collab, ...d }) => d)(base())))
 const env = { ...process.env, NODE_PATH: '', HOME: work }
 delete env.MARGIN
 delete env.TIMEOUT
-const run = (script, args) => new Promise((done) => {
-  const c = spawn(process.execPath, [join(DIR, script), ...args], { cwd: work, env })
+const run = (script, args, extra = {}) => new Promise((done) => {
+  const c = spawn(process.execPath, [join(DIR, script), ...args], { cwd: work, env: { ...env, ...extra } })
   let out = '', err = ''
   c.stdout.on('data', (d) => { out += d }); c.stderr.on('data', (d) => { err += d })
   c.on('close', (status) => done({ script, args, status, out, err }))
@@ -151,6 +151,107 @@ try {
   const rb = parsed(before.out), ra = parsed(after.out)
   ok(before.status === 0 && after.status === 0 && rb?.asset === 'pic' && ra?.asset === 'pic' && rb.form === 'data URI' && ra.form === 'data URI' && rb.replaced === false && /the app's next save drops it/.test(rb.note ?? ''), `--data-uri before or after the key; a key the map lacks is not "replaced", and an unused one gets the note (${before.out.slice(0, 80) || before.err.slice(0, 80)})`)
 
+  // ---- runs that need no app code, moved here from test-skill-package.ts to keep that rig quick (FU-78) ----
+  console.log('\nthe package rig\'s script runs: drive.cjs arguments, -h and MARGIN, refusals, every script\'s {error, fix}\n')
+  const driveJs = readFileSync(join(DIR, 'drive.cjs'), 'utf8')
+  const nodeRun = (args, opts = {}) => new Promise((done) => {
+    const c = spawn(process.execPath, args, { cwd: opts.cwd, env: opts.env ?? process.env })
+    let stdout = '', stderr = ''
+    c.stdout.on('data', (d) => { stdout += d }); c.stderr.on('data', (d) => { stderr += d })
+    c.on('close', (status) => done({ status, stdout, stderr }))
+  })
+  await Promise.all([(async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'skill-drive-args-'))
+  try {
+    writeFileSync(join(dir, 'drive.cjs'), driveJs)
+    const env = { ...process.env, NODE_PATH: '' }
+    const [help, none] = await Promise.all([nodeRun([join(dir, 'drive.cjs'), '--help'], { env }), nodeRun([join(dir, 'drive.cjs'), 'doc.json', 'shots'], { env })])
+    ok(help.status === 0 && /any order/.test(help.stdout), '`drive.cjs --help` prints the usage and needs no browser package')
+    ok(none.status === 2 && /no \.bento\.html/.test(none.stderr), 'without a deck it stops with exit 2 before loading a browser')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+  })(), (async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'skill-drive-r1-'))
+  try {
+    writeFileSync(join(dir, 'drive.cjs'), driveJs)
+    const env = { ...process.env, NODE_PATH: '' }
+    const [h, bad] = await Promise.all([nodeRun([join(dir, 'drive.cjs'), '-h'], { env }), nodeRun([join(dir, 'drive.cjs'), 'deck.bento.html'], { env: { ...env, MARGIN: 'wide' } })])
+    ok(h.status === 0, '`drive.cjs -h` prints the usage')
+    ok(bad.status === 2 && /MARGIN must be a number/.test(bad.stderr), 'a MARGIN that is not a number stops with exit 2')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+  })(), (async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'skill-drive-refuse-'))
+  try {
+    const put = (f, body) => { writeFileSync(join(dir, f), body); return f }
+    const wrap = (j) => `<html><script type="application/bento+json" id="bento-doc">${JSON.stringify(j)}</script></html>`
+    const env = { ...process.env, NODE_PATH: '' }
+    const refuse = async (args) => { const r = await nodeRun([join(DIR, 'drive.cjs'), ...args], { cwd: dir, env }); let e = null; try { e = JSON.parse(r.stderr) } catch { /* below */ } return { status: r.status, e } }
+    const cases = [
+      ['a password-protected deck', [put('enc.bento.html', wrap({ format: 'bento/enc', v: 1 }))], /password-protected/],
+      ['another app\'s document', [put('sp.bento.html', wrap({ format: 'bento/spaces', pages: [] }))], /bento\/spaces document/],
+      ['a read-only player file', [put('ro.bento.html', wrap({ format: 'bento/slides', readonly: true, slides: [{ id: 's', elements: [] }] }))], /read-only player/],
+      ['a file with no document block', [put('none.html', '<html></html>')], /no #bento-doc block/],
+      ['a doc.json that is not JSON', [put('ok.bento.html', wrap({ format: 'bento/slides', slides: [{ id: 's', elements: [] }] })), put('bad.json', '```json\n{}\n```')], /is not JSON/],
+    ]
+    const refusals = await Promise.all(cases.map(([, args]) => refuse(args)))
+    for (const [i, [what, , msg]] of cases.entries()) {
+      const r = refusals[i]
+      ok(r.status === 1 && msg.test(r.e?.error ?? '') && typeof r.e?.fix === 'string' && r.e.fix.length > 10, `${what}: refused with its reason and a fix (${r.e?.error ?? r.status})`)
+    }
+    ok(readFileSync(join(dir, 'ok.bento.html'), 'utf8') === wrap({ format: 'bento/slides', slides: [{ id: 's', elements: [] }] }), '…and the deck is left as it was')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+  })(), (async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'skill-errors-'))
+  try {
+    const put = (f, body) => { writeFileSync(join(dir, f), body); return f }
+    const wrap = (inner) => `<html><script type="application/bento+json" id="bento-doc">${inner}</script></html>`
+    const full = JSON.stringify({ format: 'bento/slides', slides: [{ id: 's', background: '#FFFFFF', transition: 'none', notes: '', elements: [] }] })
+    put('ok.bento.html', wrap(full)); put('doc.json', full)
+    put('none.html', '<html></html>'); put('broken.bento.html', wrap('{"format": "bento/slides", "slides": [')); put('enc.bento.html', wrap('{"format":"bento/enc","v":1}'))
+    put('compact.bento.html', wrap('{"compact":true,"format":"bento/slides","slides":[{"elements":[{"role":"title","md":"x"}]}]}')); put('spaces.bento.html', wrap('{"format":"bento/spaces","pages":[]}'))
+    put('compact.json', '{"compact":true,"slides":[{"elements":[]}]}'); put('fenced.json', '```json\n{}\n```'); put('nodoc.json', '{"slides":[]}')
+    const snapshot = () => readdirSync(dir).map((f) => `${f}:${readFileSync(join(dir, f), 'utf8')}`).join('\n')
+    const before = snapshot()
+    const env = { ...process.env, NODE_PATH: '', MARGIN: undefined }
+    const cases = [
+      ['inspect.mjs', [], 2, /no deck given/], ['inspect.mjs', ['nope.bento.html'], 1, /does not exist/], ['inspect.mjs', ['none.html'], 1, /no #bento-doc block/],
+      ['inspect.mjs', ['broken.bento.html'], 1, /block is not JSON/], ['inspect.mjs', ['enc.bento.html'], 1, /password-protected/], ['inspect.mjs', ['spaces.bento.html'], 1, /bento\/spaces document/],
+      ['inspect.mjs', ['compact.bento.html'], 1, /compact document/], ['inspect.mjs', ['ok.bento.html', '--slide', '9'], 1, /no slide 9/],
+      ['splice.mjs', ['ok.bento.html'], 2, /needs the deck and the document/], ['splice.mjs', ['nope.bento.html', 'doc.json'], 1, /does not exist/], ['splice.mjs', ['ok.bento.html', 'nope.json'], 1, /does not exist/],
+      ['splice.mjs', ['none.html', 'doc.json'], 1, /no #bento-doc block/], ['splice.mjs', ['broken.bento.html', 'doc.json'], 1, /block is not JSON/], ['splice.mjs', ['enc.bento.html', 'doc.json'], 1, /password-protected/],
+      ['splice.mjs', ['spaces.bento.html', 'doc.json'], 1, /bento\/spaces document/], ['splice.mjs', ['ok.bento.html', 'compact.json'], 1, /compact document/],
+      ['splice.mjs', ['ok.bento.html', 'fenced.json'], 1, /is not JSON/], ['splice.mjs', ['ok.bento.html', 'nodoc.json'], 1, /not a full bento\/slides document/],
+      ['drive.cjs', [], 2, /no \.bento\.html given/], ['drive.cjs', ['doc.json', 'shots'], 2, /no \.bento\.html given/], ['drive.cjs', ['nope.bento.html'], 1, /does not exist/],
+      ['drive.cjs', ['ok.bento.html', 'nope.json'], 1, /does not exist/], ['drive.cjs', ['ok.bento.html'], 2, /MARGIN must be a number/, { MARGIN: 'wide' }],
+      ['drive.cjs', ['broken.bento.html', 'doc.json'], 1, /block is not JSON/], ['drive.cjs', ['compact.bento.html'], 1, /compact document/],
+    ]
+    const runAsync = (script, args, extra) => new Promise((done) => {
+      const c = spawn(process.execPath, [join(DIR, script), ...args], { cwd: dir, env: { ...env, ...(extra ?? {}) } })
+      let stdout = '', stderr = ''
+      c.stdout.on('data', (d) => { stdout += d }); c.stderr.on('data', (d) => { stderr += d })
+      c.on('close', (status) => done({ status, stdout, stderr }))
+    })
+    const results = await Promise.all(cases.map(([script, args, , , extra]) => runAsync(script, args, extra)))
+    for (const [k, [script, args, code, msg]] of cases.entries()) {
+      const r = results[k]
+      let e = null
+      try { e = JSON.parse(r.stderr.trim()) } catch { /* below */ }
+      ok(r.status === code && !!e && msg.test(e.error) && typeof e.fix === 'string' && e.fix.length > 10 && !/\n\s+at /.test(r.stderr) && r.stdout === '', `${script} ${args.join(' ') || '(no arguments)'}: exit ${code}, {error, fix} (${e?.error ?? r.stderr.trim().split('\n')[0].slice(0, 80)})`)
+    }
+    ok(snapshot() === before, 'no file was changed by any of them')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+  })()])
+
+  console.log('\nTIMEOUT at its extremes: one usage line, never a warning (FU-78)\n')
+  // a browser wait is a 32-bit count of milliseconds: past 2,147,483 s Node prints a TimeoutOverflowWarning and waits 1 ms
+  const bad = ['Infinity', '-Infinity', '3000000', '1e9', '2147484', '2147483.5', '1e400', 'NaN', '', 'abc', '0', '-1', '1e-400', '30s']
+  const timeouts = await Promise.all([...bad, '2147483', ' 90 '].map((t) => run('drive.cjs', ['missing.bento.html'], { TIMEOUT: t })))
+  bad.forEach((t, i) => { const r = timeouts[i], e = parsed(r.err.trim())
+    ok(r.status === 2 && verdict(r) === '' && r.err.trim().split('\n').length === 1 && !/Warning/.test(r.err) && /^TIMEOUT must be a number of seconds above 0 and at most 2147483, not "/.test(e?.error ?? '') && /TIMEOUT=90/.test(e?.fix ?? ''),
+      `TIMEOUT=${JSON.stringify(t)}: one usage {error, fix}, exit 2, no warning (${(e?.error ?? r.err).slice(0, 90)})`) })
+  for (const [t, r] of [['2147483', timeouts[bad.length]], [' 90 ', timeouts[bad.length + 1]]]) {
+    ok(r.status === 1 && /missing\.bento\.html does not exist/.test(parsed(r.err.trim())?.error ?? '') && !/Warning/.test(r.err), `TIMEOUT=${JSON.stringify(t)} is taken: drive.cjs goes on to the deck (${(parsed(r.err.trim())?.error ?? r.err).slice(0, 60)})`)
+  }
+
   console.log(`\nfuzzed decks (${COUNT} variants, seed ${process.argv[3] ?? 20261203})\n`)
   const jobs = []
   for (let i = 0; i < COUNT; i++) {
@@ -180,11 +281,15 @@ try {
   const thrown = []
   for (let i = 0; i < Math.max(1000, COUNT * 25); i++) {
     const m = mutate(placed(), [...VALUES, '#F7A600', 'rgba(247,166,0', 'hsl(,,)', 'rgb(300%,x,1)'])
-    for (const [name, fn] of [['roleLosses(doc.json)', () => drive.roleLosses(m, built)], ['staleColours(block theme)', () => drive.staleColours(m.theme, now)]]) {
+    // staleColours also takes the app's answers (the sentinel copy, each token's mode, where a binding took): fuzzed too
+    const again = mutate(placed(), [...VALUES, '#F7A600', '#2A9D8F']), odd = pick([null, 7, 'x', [], { ink: 'light' }, { ink: 'nope', x: null }, { ink: { toString: 1 } }])
+    const opts = pick([undefined, null, 7, { rederived: again }, { rederived: again, modeOf: odd, oldModeOf: odd }, { rederived: again.slides, bindable: pick([null, new Set(['x']), 'x']), drawings: pick([null, 'x', { a: '#F7A600' }, { b: 7 }]) }])
+    const theme2 = pick([now, m, again, null, { ...now, theme: m.theme }])
+    for (const [name, fn] of [['roleLosses(doc.json)', () => drive.roleLosses(m, built)], ['staleColours(block theme)', () => drive.staleColours(m.theme, now)], ['staleColours(block theme, app answers)', () => drive.staleColours(m.theme, theme2, opts)]]) {
       try { fn() } catch (e) { thrown.push(`${name}: ${String(e.message).slice(0, 100)} on ${JSON.stringify(m).slice(0, 160)}`) }
     }
   }
-  ok(!thrown.length, `roleLosses and staleColours take ${Math.max(1000, COUNT * 25)} fuzzed documents without throwing${thrown.length ? ` (${thrown.length}: ${thrown[0]})` : ''}`)
+  ok(!thrown.length, `roleLosses and staleColours (with and without the app's answers) take ${Math.max(1000, COUNT * 25)} fuzzed documents without throwing${thrown.length ? ` (${thrown.length}: ${thrown[0]})` : ''}`)
 } finally {
   rmSync(work, { recursive: true, force: true })
 }

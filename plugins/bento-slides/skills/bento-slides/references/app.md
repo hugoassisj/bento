@@ -14,9 +14,11 @@ in first (`npm i playwright && npx playwright install chromium`), and no
 network: the app's offline switch is on, so a deck with `collab` keys does
 not join its live room. `--help` prints the usage, `MARGIN=64` before the
 command sets `validate()`'s side margin (in 1280-wide units), and
-`TIMEOUT=90` gives the app 90 s instead of 30 to open the deck, both times
-it opens it: in the editor to load and check, and in the show for the
-pictures.
+`TIMEOUT=90` gives the app 90 s instead of 30 to open the deck, each time
+it opens it: in the editor to load and check, in a second page that checks
+a theme change for copies of the old colours, and in the show for the
+pictures. `TIMEOUT` is a number of seconds above 0 and at most 2147483 (the
+longest wait a browser timer takes); anything else is a usage error.
 
 - `doc.json` is a whole document, full or compact (`"compact": true`): it
   replaces the deck's content and keeps its `docId` and `collab`, so start an
@@ -40,17 +42,28 @@ pictures.
     `svg-asset-prefixed`, `svg-asset-missing` and `svg-asset-not-markup` (an
     svg element's `asset` must be a bare key holding raw `<svg>` markup) and
     `asset-ref-unprefixed` (an image or media `src` must say `asset:<key>`),
-    and, after a load that changed a theme colour, `stale-colour` for each
-    place still holding the old colour, compared by red, green and blue in
-    any notation (`#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, `hsl()`)
-    and at any alpha: `theme.chartPalette`, chart colours and gradient stops,
-    `theme.table`, colour tokens, unbound literals on slides and in the
-    deck's `layouts`. A key bound by `themeRefs` (the element's or the
-    slide's) is skipped, since the app recoloured it; an unbound copy is
-    reported even when another slot now holds the old colour (a light and
-    dark swap, an accent moved to `accent2`): the message names the slot the
-    copy follows and the slot that holds the old colour now. An svg drawing that paints in it is noted at `info`, since a logo
-    may be meant to keep it). `counts` totals them by severity.
+    and, after a load that changed a theme colour or a colour token's value,
+    `stale-colour` for each place still holding an old one, compared by red,
+    green and blue in any notation (`#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`,
+    `rgba()`, `hsl()`) and at any alpha. Which places the theme reaches is
+    the app's own answer: the script has the app derive a copy of the deck,
+    in a page of its own, with every slot and token set to a sentinel
+    colour, and a string that stays as it was is one the theme does not
+    reach: `theme.chartPalette`, chart colours and gradient stops,
+    `theme.table`, unbound literals on slides and in the deck's `layouts`,
+    and anything under a ref the app ignores (a slot ref on a whole
+    `fillGradient` or `shadow`). Such a string is reported when it holds a
+    changed slot's old colour, even when another slot now holds that colour
+    (a light and dark swap, an accent moved to `accent2`), or a colour
+    token's old value in the mode the deck shows. Each message says what to
+    do at that path: bind it (the `themeRefs` entry to write, which the app
+    was seen to take there on a copy), write the new colour (the path
+    cannot carry a binding), or, for a token, change its value in the mode
+    the deck shows (`theme.tokens.mode`, else the first mode) and leave its
+    other modes alone; a token value equal to a colour the theme has now is
+    not reported. An svg drawing on a slide or in a layout that paints in
+    an old colour is noted at `info`, since a logo may be meant to keep
+    it). `counts` totals them by severity.
   - After a load, `findings` lists only what the load added: the deck's own
     findings from before it are counted under `before` (`stillThere`,
     `gone`, `byCode`), matched by code, slide, element and path. `--all`
@@ -67,18 +80,18 @@ pictures.
   `renderFailed`); otherwise the script opens the deck in the show
   (`shots: "show"`).
 - When it cannot do the job it prints `{ "error", "fix" }` to stderr and
-  exits 1 (2 for a usage error: no deck given, a bad `MARGIN`), leaving the
-  deck as it was: a deck or `doc.json` that does not exist, a file with no
-  document block or an unreadable one, a compact document in the block, a
-  password-protected deck, another app's document, a read-only player file,
-  a `layouts` entry without `elements` (the app does not open such a deck),
-  a `doc.json` that is not JSON or not a document, no browser package, or an
-  app that did not finish opening the deck in time, for the check or for the
-  pictures (its fix names `TIMEOUT`; the pictures come after the save, so
-  that one says the deck was saved), or a `doc.json` the app's `loadDoc`
-  stops on (it names each element whose `html` or `md` is not a string). An
-  error it has no advice for still comes as one line: `drive.cjs stopped:`
-  and the error's first line, without the stack.
+  exits 1 (2 for a usage error: no deck given, a bad `MARGIN` or `TIMEOUT`),
+  leaving the deck as it was: a deck or `doc.json` that does not exist, a
+  file with no document block or an unreadable one, a compact document in
+  the block, a password-protected deck, another app's document, a read-only
+  player file, a `layouts` entry without `elements` (the app does not open
+  such a deck), a `doc.json` that is not JSON or not a document, no browser
+  package, or an app that did not finish opening the deck in time, for the
+  check or for the pictures (its fix names `TIMEOUT`; the pictures come
+  after the save, so that one says the deck was saved), or a `doc.json` the
+  app's `loadDoc` stops on (it names each element whose `html` or `md` is
+  not a string). An error it has no advice for still comes as one line:
+  `drive.cjs stopped:` and the error's first line, without the stack.
 - Leave out `doc.json` to check and photograph a deck without changing it.
 
 ## The page's API (`window.bento`)

@@ -59,6 +59,7 @@ import { readFileSync, readdirSync, statSync, mkdtempSync, writeFileSync, rmSync
 import { join, dirname, basename } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync, spawn } from 'node:child_process'
+import { Script } from 'node:vm'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 // @ts-ignore: a plain module, no types
@@ -69,15 +70,18 @@ import { expandDocWithStats, layoutRoles, LAYOUT_ALIASES } from '../slides/src/c
 import { parseDocInputReport } from '../slides/src/compactload.ts'
 import { derive, deriveMemory } from '../slides/src/derive.ts'
 import { TOKEN_KEYS, SLIDE_TOKEN_KEYS } from '../slides/src/untrusted.ts'
-import { TOKEN_TYPES, tokenValue } from '../slides/src/tokens.ts'
+import { TOKEN_TYPES, tokenValue, tokenSignature, activeMode } from '../slides/src/tokens.ts'
 import { codeFontStack } from '../slides/src/render.ts'
 import { validateDoc } from '../slides/src/validate.ts'
-import { PALETTE_SLOTS, paletteOf } from '../slides/src/palette.ts'
+import { PALETTE_SLOTS, paletteOf, paletteSignature } from '../slides/src/palette.ts'
 import { referencedAssetKeys } from '../slides/src/assets.ts'
 import { LIMITS, sanitizeAssets } from '../slides/src/untrusted.ts'
-import { starterDoc } from '../slides/src/starterdeck.ts'
+import { starterDoc as makeStarter } from '../slides/src/starterdeck.ts'
 import { CHART_PRESETS } from '../kernel/src/charts.ts'
 import { LANGS } from '../kernel/src/tokenize.ts'
+// The starter is built once (it takes about 100 ms) and each part gets its own copy.
+let starterOnce: ReturnType<typeof makeStarter> | undefined
+const starterDoc = () => structuredClone(starterOnce ??= makeStarter())
 
 let failures = 0
 let checks = 0
@@ -86,8 +90,28 @@ function ok(cond: boolean, msg: string) {
   if (!cond) { failures++; console.log(`  FAIL  ${msg}`) }
   else console.log(`  ok    ${msg}`)
 }
+/**
+ * A part that runs scripts in child processes goes on while the rig carries
+ * on with what it checks in this process; its lines are printed, in order,
+ * at the end. `body` gets its own `ok`, which counts as the rig's does.
+ */
+type Ok = (cond: boolean, msg: string) => void
+const deferredRuns: Array<Promise<string[]>> = []
+function deferred(title: string, body: (ok: Ok) => Promise<void>) {
+  const lines = [`\n${title}\n`]
+  const mine: Ok = (cond, msg) => { checks++; if (!cond) failures++; lines.push(`  ${cond ? 'ok  ' : 'FAIL'}  ${msg}`) }
+  deferredRuns.push(body(mine).then(() => lines, (e) => { checks++; failures++; lines.push(`  FAIL  ${title}: ${String(e).slice(0, 300)}`); return lines }))
+}
 const root = process.cwd()
 const read = (f: string) => readFileSync(join(root, f), 'utf8')
+/** One node run, as spawnSync gives it, without holding the rig up: the runs of a section go side by side. */
+type Ran = { status: number | null; stdout: string; stderr: string }
+const nodeRun = (args: string[], opts: { cwd?: string; env?: NodeJS.ProcessEnv } = {}) => new Promise<Ran>((done) => {
+  const c = spawn(process.execPath, args, { cwd: opts.cwd, env: opts.env ?? process.env })
+  let stdout = '', stderr = ''
+  c.stdout.on('data', (d) => { stdout += d }); c.stderr.on('data', (d) => { stderr += d })
+  c.on('close', (status) => done({ status, stdout, stderr }))
+})
 const flat = (s: string) => s.replace(/\s+/g, ' ')
 const same = (a: Iterable<string>, b: Iterable<string>) => [...new Set(a)].sort().join() === [...new Set(b)].sort().join()
 const show = (s: Iterable<string>) => [...s].sort().join(', ')
@@ -107,9 +131,10 @@ const all = files(DIR)
 // The planner question (where the two rigs run) takes about a second of its
 // own; it starts now, in a child process, and is read where it is asked.
 const plannerProbe = `const p = await import(${JSON.stringify(pathToFileURL(join(root, 'scripts/lib/check-plan.mjs')).href)});
-  const view = p.treeView(${JSON.stringify(root)}); const graph = p.buildGraph(view); const cat = p.loadCatalog(view); p.annotate(cat, graph);
+  const view = p.treeView(${JSON.stringify(root)}); const graph = p.buildGraph(view); const cat = p.loadCatalog(view);
+  cat.steps = cat.steps.filter((s) => (s.scripts ?? []).some((f) => /test-skill-(package|scripts-browser|stale-colour)/.test(f))); p.annotate(cat, graph);
   const out = {};
-  for (const s of cat.steps) for (const f of s.scripts ?? []) if (/test-skill-(package|scripts-browser)/.test(f)) out[f.split('/').pop()] = { tier: s.tier.tier, needs: s.needs, reads: [...s.reads.keys()].filter((r) => r.startsWith(${JSON.stringify(`${DIR}/`)})) };
+  for (const s of cat.steps) for (const f of s.scripts ?? []) if (/test-skill-(package|scripts-browser|stale-colour)/.test(f)) out[f.split('/').pop()] = { tier: s.tier.tier, needs: s.needs, reads: [...s.reads.keys()].filter((r) => r.startsWith(${JSON.stringify(`${DIR}/`)})) };
   console.log(JSON.stringify(out))`
 const plannerRun = new Promise<{ stdout: string; stderr: string }>((done) => {
   const c = spawn(process.execPath, ['--input-type=module', '-e', plannerProbe], { cwd: root })
@@ -276,7 +301,7 @@ console.log('\nsets the skill lists, against the code\n')
 const ds = ref('design-system.md')
 const fr = ref('frames.md')
 const ia = ref('interaction.md')
-const bindable = ticks(section(ds, /^## Bindings/m).split('An element property can be bound when its name is one of')[1]?.split('On a slide')[0] ?? '')
+const bindable = ticks(section(ds, /^## Bindings/m).split('The app keeps a ref on an element only when its path starts with one of')[1]?.split('on a slide, only')[0] ?? '')
 ok(same(bindable, TOKEN_KEYS), `design-system.md lists exactly the bindable element keys (${bindable.length}; code ${TOKEN_KEYS.size})`)
 ok(same(['background'], SLIDE_TOKEN_KEYS), 'on a slide only `background` binds')
 const tokenTypes = ticks(/The types are ([\s\S]*?`shadow`)/.exec(ds)?.[1] ?? '').filter((t) => /^[a-zA-Z]+$/.test(t))
@@ -524,7 +549,9 @@ ok(!!driveJs && driveJs.startsWith('// node drive.cjs') && !/```js/.test(app), '
   const dir = mkdtempSync(join(tmpdir(), 'skill-drive-'))
   try {
     writeFileSync(join(dir, 'drive.cjs'), driveJs)
-    ok(spawnSync(process.execPath, ['--check', join(dir, 'drive.cjs')], { encoding: 'utf8' }).status === 0, 'drive.cjs is valid JavaScript')
+    let parses = true
+    try { new Script(readFileSync(join(dir, 'drive.cjs'), 'utf8'), { filename: 'drive.cjs' }) } catch { parses = false }
+    ok(parses, 'drive.cjs is valid JavaScript')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 ok(driveJs.includes("localStorage.setItem('bento-offline', 'on')") && /addInitScript/.test(driveJs), 'drive.cjs turns the offline switch on before the page loads')
@@ -561,12 +588,16 @@ const ed = ref('editing.md')
 const script = (f: string) => existsSync(join(root, DIR, 'scripts', f)) ? read(`${DIR}/scripts/${f}`) : ''
 const inspectJs = script('inspect.mjs'), spliceJs = script('splice.mjs')
 ok(inspectJs.startsWith('// node inspect.mjs') && spliceJs.startsWith('// node splice.mjs') && !/```js/.test(ed), 'the skill carries scripts/inspect.mjs and scripts/splice.mjs, and editing.md describes them without a copy of the code')
-for (const f of ['inspect.mjs', 'splice.mjs']) {
-  const h = spawnSync(process.execPath, [join(root, DIR, 'scripts', f), '--help'], { encoding: 'utf8' })
-  ok(h.status === 0 && h.stdout.startsWith(`// node ${f}`) && !/SPDX/.test(h.stdout), `scripts/${f} --help prints its usage`)
-}
+deferred('references/editing.md: the two scripts, run (their --help)', async (ok) => {
+  const helps = await Promise.all(['inspect.mjs', 'splice.mjs'].map((f) => nodeRun([join(root, DIR, 'scripts', f), '--help'])))
+  for (const [i, f] of ['inspect.mjs', 'splice.mjs'].entries()) {
+    const h = helps[i]
+    ok(h.status === 0 && h.stdout.startsWith(`// node ${f}`) && !/SPDX/.test(h.stdout), `scripts/${f} --help prints its usage`)
+  }
+})
 const bindList = [...(/const BINDABLE = \[([\s\S]*?)\]/.exec(inspectJs)?.[1] ?? '').matchAll(/'([A-Za-z]+)'/g)].map((m) => m[1])
 ok(same(bindList, [...TOKEN_KEYS].filter((k) => k !== 'w' && k !== 'h')), 'inspect.mjs counts the bindable keys less w and h')
+deferred('references/editing.md: the two scripts, run (inspect, then splice)', async (ok) => {
 const tmp = mkdtempSync(join(tmpdir(), 'skill-package-'))
 try {
   writeFileSync(join(tmp, 'inspect.mjs'), inspectJs)
@@ -581,8 +612,20 @@ try {
   const after = '</script>\n<script type="bento/lzma-b91">payload</script></body></html>\n'
   const deckFile = join(tmp, 'deck.bento.html')
   writeFileSync(deckFile, before + '\n' + text.replace(/</g, '\\u003c') + '\n' + after)
-  const run = (args: string[]) => spawnSync(process.execPath, args, { cwd: tmp, encoding: 'utf8' })
-  const ins = run(['inspect.mjs', deckFile])
+  const run = (args: string[]) => nodeRun(args, { cwd: tmp })
+  // every file first, then the runs that only read side by side; the splice and the refusal after it read what it wrote
+  const empty = join(tmp, 'empty.bento.html')
+  writeFileSync(empty, before + after)
+  // the agent's edit: read without collab and assets, change the title, give a wrong docId
+  const work = JSON.parse(JSON.stringify(start))
+  delete work.collab; delete work.assets
+  work.title = 'Edited <deck>'
+  work.docId = 'not-the-real-one'
+  writeFileSync(join(tmp, 'doc.json'), JSON.stringify(work))
+  writeFileSync(join(tmp, 'compact.json'), JSON.stringify({ compact: true, slides: [{ elements: [] }] }))
+  const enc = join(tmp, 'enc.bento.html')
+  writeFileSync(enc, before + '{"format":"bento/enc","v":1,"salt":"","iv":"","data":""}' + after)
+  const [ins, emptyRun, encRun] = await Promise.all([run(['inspect.mjs', deckFile]), run(['inspect.mjs', empty]), run(['splice.mjs', enc, 'doc.json'])])
   ok(ins.status === 0, `inspect.mjs runs${ins.stderr ? `: ${ins.stderr.slice(0, 200)}` : ''}`)
   ok(!ins.stdout.includes(FIXTURE_KEY) && !ins.stdout.includes('iVBORw0KGgo'), 'inspect.mjs prints no collab value and no picture data')
   let out: Record<string, any> = {}
@@ -595,17 +638,8 @@ try {
   const card = out.components?.['sd-cmp-card']?.main?.ids ?? []
   ok(card.length > 0 && card.every((id: string) => start.slides.some((sl: any) => sl.elements.some((e: any) => e.id === id && e.component?.main))), `inspect.mjs lists a component main's element ids (${card.length})`)
   ok(Array.isArray(out.textExtent) && out.textExtent[0] >= 0 && out.textExtent[1] <= 1280, `inspect.mjs reports the text extent (${JSON.stringify(out.textExtent)})`)
-  const empty = join(tmp, 'empty.bento.html')
-  writeFileSync(empty, before + after)
-  ok(run(['inspect.mjs', empty]).stdout.trim() === '{"empty": true}', 'inspect.mjs says when the block is empty')
-
-  // the agent's edit: read without collab and assets, change the title, give a wrong docId
-  const work = JSON.parse(JSON.stringify(start))
-  delete work.collab; delete work.assets
-  work.title = 'Edited <deck>'
-  work.docId = 'not-the-real-one'
-  writeFileSync(join(tmp, 'doc.json'), JSON.stringify(work))
-  const sp = run(['splice.mjs', deckFile, 'doc.json'])
+  ok(emptyRun.stdout.trim() === '{"empty": true}', 'inspect.mjs says when the block is empty')
+  const sp = await run(['splice.mjs', deckFile, 'doc.json'])
   ok(sp.status === 0, `splice.mjs runs${sp.stderr ? `: ${sp.stderr.slice(0, 200)}` : ''}`)
   const html = readFileSync(deckFile, 'utf8')
   ok(html.startsWith(before) && html.endsWith(after), 'splice.mjs leaves the rest of the file byte for byte')
@@ -620,15 +654,13 @@ try {
   ok(JSON.stringify(back.assets) === JSON.stringify(start.assets), 'assets left out of doc.json are put back')
   ok(JSON.stringify(back.slides) === JSON.stringify(start.slides), 'a "$&" and "$$" in the text survive the splice')
   ok(!!parseDoc(inner), 'the written block opens')
-  writeFileSync(join(tmp, 'compact.json'), JSON.stringify({ compact: true, slides: [{ elements: [] }] }))
-  const refused = run(['splice.mjs', deckFile, 'compact.json'])
+  const refused = await run(['splice.mjs', deckFile, 'compact.json'])
   ok(refused.status !== 0 && readFileSync(deckFile, 'utf8') === html, 'splice.mjs refuses a compact document and leaves the file alone')
-  const enc = join(tmp, 'enc.bento.html')
-  writeFileSync(enc, before + '{"format":"bento/enc","v":1,"salt":"","iv":"","data":""}' + after)
-  ok(run(['splice.mjs', enc, 'doc.json']).status !== 0, 'splice.mjs refuses a password-protected deck')
+  ok(encRun.status !== 0, 'splice.mjs refuses a password-protected deck')
 } finally {
   rmSync(tmp, { recursive: true, force: true })
 }
+})
 
 // ---- every complete JSON example loads ------------------------------------------
 console.log('\nevery complete JSON example loads clean\n')
@@ -667,6 +699,46 @@ const flatSkill = flat(body)
 const roleTheme = { background: '#14213D', color: '#F5F1E8', accent: '#E4572E', fontFamily: "'Instrument Sans', system-ui, sans-serif",
   tokens: { set: { paper: { type: 'color', values: { default: '#F5F1E8' } }, display: { type: 'fontFamily', values: { default: "'Fraunces', Georgia, serif" } } } } }
 const loadOpen = (j: unknown) => { const p = parseDocInputReport(JSON.stringify(j), false)!; derive(p.doc, deriveMemory(p.doc)); return p }
+/**
+ * What drive.cjs asks the app in a page (rederiveInPage), asked here of the
+ * same derive: the deck with every slot and colour token one unused colour,
+ * derived with the memory of the deck as it was (as after a theme edit in the
+ * app), and the mode each token shows. The browser rig asks the page itself.
+ */
+const SENTINEL = '#0A1B2C'
+const modesOf = (t: any) => Object.fromEntries(Object.keys(t?.tokens?.set ?? {}).map((n) => [n, activeMode(t.tokens)]))
+function appAnswers(built: any) {
+  const c = JSON.parse(JSON.stringify(built))
+  const mem = { palette: paletteSignature(c), tokens: tokenSignature(c) }
+  const t = c.theme
+  t.background = SENTINEL; t.color = SENTINEL; t.accent = SENTINEL
+  for (const k of Object.keys(t.palette ?? {})) t.palette[k] = SENTINEL
+  const pure = (v: unknown) => typeof v === 'string' && /^\s*(?:#[0-9a-f]{3,8}|(?:rgba?|hsla?)\([^()]*\))\s*$/i.test(v)
+  for (const tok of Object.values<any>(t.tokens?.set ?? {})) for (const m of Object.keys(tok?.values ?? {})) {
+    if (pure(tok.values[m])) tok.values[m] = SENTINEL
+    else if (pure(tok.values[m]?.color)) tok.values[m].color = SENTINEL
+  }
+  derive(c, mem)
+  return { rederived: c, modeOf: modesOf(built.theme) }
+}
+type StaleFn = (t: unknown, d: unknown, o?: Record<string, unknown>) => Array<Record<string, any>>
+/** staleColours as drive.cjs calls it: the app's answers, then a copy with a themeRefs entry on each stale string, loaded and derived again, for where one takes */
+function staleIn(stale: StaleFn | undefined, oldTheme: any, built: any, extra: Record<string, unknown> = {}) {
+  if (!stale) return []
+  const opts = { ...appAnswers(built), oldModeOf: modesOf(oldTheme), ...extra }
+  const first: any = stale(oldTheme, built, opts)
+  const trials: Array<{ holder: any[]; path: string; target: string }> = first.trials ?? []
+  if (!trials.length) return first
+  const holderOf = (d: any, [kind, a, b]: any[]) => kind === 'slide' ? d.slides.find((x: any) => x.id === a) : kind === 'element' ? d.slides.find((x: any) => x.id === a)?.elements.find((x: any) => x.id === b)
+    : kind === 'layout' ? d.layouts?.[a] : d.layouts?.[a]?.elements.find((x: any) => x.id === b)
+  const leaf = (h: any, path: string) => path.split('.').reduce((c, k) => (c && typeof c === 'object' ? c[k] : undefined), h)
+  const trial = JSON.parse(JSON.stringify(built))
+  for (const t of trials) { const h = holderOf(trial, t.holder); if (h) h.themeRefs = { ...(h.themeRefs ?? {}), [t.path]: t.target } }
+  const opened = loadOpen(trial).doc, again = appAnswers(opened).rederived
+  const key = (t: { holder: any[]; path: string; target: string }) => JSON.stringify([...t.holder, t.path, t.target])
+  const bindable = new Set(trials.filter((t) => { const x = leaf(holderOf(opened, t.holder), t.path), y = leaf(holderOf(again, t.holder), t.path); return typeof x === 'string' && x !== y }).map(key))
+  return stale(oldTheme, built, { ...opts, bindable })
+}
 {
   const styled = loadOpen({ format: 'bento/slides', compact: true, theme: roleTheme, slides: [{ id: 'a', layout: 'title-content', elements: [
     { role: 'title', type: 'text', html: 'Bound title', color: '#F5F1E8', fontFamily: "'Fraunces', Georgia, serif", themeRefs: { color: '$paper', fontFamily: '$display' } }] }] })
@@ -785,15 +857,7 @@ console.log('\nvalidate margin units (finding 4)\n')
 
 console.log('\ndrive.cjs arguments (finding 5)\n')
 {
-  const dir = mkdtempSync(join(tmpdir(), 'skill-drive-args-'))
-  try {
-    writeFileSync(join(dir, 'drive.cjs'), driveJs)
-    const env = { ...process.env, NODE_PATH: '' }
-    const help = spawnSync(process.execPath, [join(dir, 'drive.cjs'), '--help'], { encoding: 'utf8', env })
-    ok(help.status === 0 && /any order/.test(help.stdout), '`drive.cjs --help` prints the usage and needs no browser package')
-    const none = spawnSync(process.execPath, [join(dir, 'drive.cjs'), 'doc.json', 'shots'], { encoding: 'utf8', env })
-    ok(none.status === 2 && /no \.bento\.html/.test(none.stderr), 'without a deck it stops with exit 2 before loading a browser')
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+  // its runs (--help, no deck) are in test-skill-scripts-fuzz.mjs, with the other runs that need no app code
   ok(/const deck = args\.find\(\(a\) => \/\\\.html\?\$\/i\.test\(a\)\)/.test(driveJs) && /const json = args\.find\(\(a\) => \/\\\.json\$\/i\.test\(a\)\)/.test(driveJs), 'drive.cjs takes its arguments by kind, so the document is optional')
   ok(/the document and the folder are each optional/.test(flat(app)), 'app.md says the document and the folder are optional')
 }
@@ -817,24 +881,26 @@ console.log('\nthe smaller corrections\n')
   ok(/otherwise the script opens the deck in the show \(`shots: "show"`\)/.test(flat(app)) && /out\.shots = shotsOf \? 'renderAll' : 'show'/.test(driveJs), 'app.md and drive.cjs say the pictures come from renderAll where the shell has it, else from the show')
   const reportText = flat([skillRaw, ...Object.values(refs)].join('\n')).match(/`dropped` lists what the document gate discarded/g) ?? []
   ok(reportText.length === 1, `the load report is explained once (${reportText.length})`)
+  deferred('the smaller corrections (inspect.mjs on token modes)', async (ok) => {
   const dir = mkdtempSync(join(tmpdir(), 'skill-modes-'))
   try {
     writeFileSync(join(dir, 'inspect.mjs'), inspectJs)
     const d: any = { format: 'bento/slides', slides: [{ id: 's', elements: [] }], theme: { background: '#FFFFFF', color: '#000000', accent: '#F7A600', fontFamily: 'x',
       tokens: { modes: ['light', 'dark'], mode: 'dusk', set: { ink: { type: 'color', values: { zzz: '#999999', dark: '#222222', light: '#111111' } }, gap: { type: 'number', values: { zzz: 1, dark: 2 } } } } } }
     writeFileSync(join(dir, 'deck.bento.html'), `<script type="application/bento+json" id="bento-doc">${JSON.stringify(d)}</script>`)
-    const out = JSON.parse(spawnSync(process.execPath, [join(dir, 'inspect.mjs'), join(dir, 'deck.bento.html')], { encoding: 'utf8' }).stdout || '{}')
+    const out = JSON.parse((await nodeRun([join(dir, 'inspect.mjs'), join(dir, 'deck.bento.html')])).stdout || '{}')
     const app2 = { slides: [], layouts: [], theme: d.theme } as never
     ok(out.tokens?.mode === 'light' && JSON.stringify(out.tokens?.modes) === '["light","dark"]', `inspect.mjs reads modes in declared order and an unknown mode as the first (${out.tokens?.mode})`)
     ok(out.tokens?.set?.ink?.[1] === tokenValue(app2, 'ink') && out.tokens?.set?.gap?.[1] === tokenValue(app2, 'gap'), `inspect.mjs gives the value the app uses (ink ${out.tokens?.set?.ink?.[1]}, gap ${out.tokens?.set?.gap?.[1]})`)
   } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
 }
 
 console.log('\nscripts: the folder\'s scripts, the CLI first when present\n')
 {
   ok(/`scripts\/inspect\.mjs` reads a deck, `scripts\/splice\.mjs` writes a full document into it, and with a headless browser `scripts\/drive\.cjs` loads, checks, photographs and saves in one call \(`--help` on each\)\. When the folder also has `scripts\/bento\.mjs`, it is the default/.test(flat(s3)), 'SKILL.md names the three scripts in scripts/, and scripts/bento.mjs first when present')
   const cli = join(root, DIR, 'scripts/bento.mjs')
-  if (existsSync(cli)) ok(spawnSync(process.execPath, [cli, '--help'], { encoding: 'utf8' }).status === 0, 'scripts/bento.mjs --help runs')
+  if (existsSync(cli)) ok((await nodeRun([cli, '--help'])).status === 0, 'scripts/bento.mjs --help runs')
   else ok(!!inspectJs && !!spliceJs && !!driveJs, 'no scripts/bento.mjs here: the three scripts are in scripts/')
 }
 
@@ -906,14 +972,7 @@ console.log('\ndrive.cjs details (item 5)\n')
 {
   ok(/page\.goto\(pathToFileURL\(resolve\(deck\)\)\.href\)/.test(driveJs) && /require\('node:url'\)/.test(driveJs), 'drive.cjs opens the deck by pathToFileURL (a # in the path, a drive letter)')
   ok(/args\.includes\('-h'\)/.test(driveJs) && /renderFailed/.test(driveJs) && /MARGIN must be a number/.test(driveJs), 'drive.cjs takes -h, reports a slide renderAll could not draw, and checks MARGIN')
-  const dir = mkdtempSync(join(tmpdir(), 'skill-drive-r1-'))
-  try {
-    writeFileSync(join(dir, 'drive.cjs'), driveJs)
-    const env = { ...process.env, NODE_PATH: '' }
-    ok(spawnSync(process.execPath, [join(dir, 'drive.cjs'), '-h'], { encoding: 'utf8', env }).status === 0, '`drive.cjs -h` prints the usage')
-    const bad = spawnSync(process.execPath, [join(dir, 'drive.cjs'), 'deck.bento.html'], { encoding: 'utf8', env: { ...env, MARGIN: 'wide' } })
-    ok(bad.status === 2 && /MARGIN must be a number/.test(bad.stderr), 'a MARGIN that is not a number stops with exit 2')
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+  // its runs (-h, a bad MARGIN) are in test-skill-scripts-fuzz.mjs
 }
 
 console.log('\na document without assets keeps the deck\'s (round 2, finding 2)\n')
@@ -983,26 +1042,8 @@ console.log('\ndrive.cjs: every entry of its report names the fix (round 2, chec
 
 console.log('\ndrive.cjs refuses, before a browser starts, what the editor cannot open\n')
 {
-  const dir = mkdtempSync(join(tmpdir(), 'skill-drive-refuse-'))
-  try {
-    const put = (f: string, body: string) => { writeFileSync(join(dir, f), body); return f }
-    const wrap = (j: unknown) => `<html><script type="application/bento+json" id="bento-doc">${JSON.stringify(j)}</script></html>`
-    const env = { ...process.env, NODE_PATH: '' }
-    const refuse = (args: string[]) => { const r = spawnSync(process.execPath, [join(root, DIR, 'scripts/drive.cjs'), ...args], { cwd: dir, encoding: 'utf8', env }); let e: any = null; try { e = JSON.parse(r.stderr) } catch { /* below */ } return { status: r.status, e } }
-    const cases: Array<[string, string[], RegExp]> = [
-      ['a password-protected deck', [put('enc.bento.html', wrap({ format: 'bento/enc', v: 1 }))], /password-protected/],
-      ['another app\'s document', [put('sp.bento.html', wrap({ format: 'bento/spaces', pages: [] }))], /bento\/spaces document/],
-      ['a read-only player file', [put('ro.bento.html', wrap({ format: 'bento/slides', readonly: true, slides: [{ id: 's', elements: [] }] }))], /read-only player/],
-      ['a file with no document block', [put('none.html', '<html></html>')], /no #bento-doc block/],
-      ['a doc.json that is not JSON', [put('ok.bento.html', wrap({ format: 'bento/slides', slides: [{ id: 's', elements: [] }] })), put('bad.json', '```json\n{}\n```')], /is not JSON/],
-    ]
-    for (const [what, args, msg] of cases) {
-      const r = refuse(args)
-      ok(r.status === 1 && msg.test(r.e?.error ?? '') && typeof r.e?.fix === 'string' && r.e.fix.length > 10, `${what}: refused with its reason and a fix (${r.e?.error ?? r.status})`)
-    }
-    ok(readFileSync(join(dir, 'ok.bento.html'), 'utf8') === wrap({ format: 'bento/slides', slides: [{ id: 's', elements: [] }] }), '…and the deck is left as it was')
-    ok(/When it cannot do the job it prints `\{ "error", "fix" \}` to stderr and exits 1 \(2 for a usage error: no deck given, a bad `MARGIN`\), leaving the deck as it was/.test(flat(app)), 'app.md says how it refuses')
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+  // the refusals themselves run in test-skill-scripts-fuzz.mjs
+  ok(/When it cannot do the job it prints `\{ "error", "fix" \}` to stderr and exits 1 \(2 for a usage error: no deck given, a bad `MARGIN` or `TIMEOUT`\), leaving the deck as it was/.test(flat(app)), 'app.md says how it refuses')
 }
 
 console.log('\nembed and table-linked charts (round 2, item 4)\n')
@@ -1094,52 +1135,22 @@ console.log('\nrole images and stacked ids, measured (round 3, finding 2)\n')
 
 console.log('\nevery script fails as JSON naming a fix, and changes nothing (round 3, finding 3)\n')
 {
+  deferred('inspect --slide lists the ids an edit refers to (round 3, finding 3)', async (ok) => {
   const dir = mkdtempSync(join(tmpdir(), 'skill-errors-'))
   try {
     const put = (f: string, body: string) => { writeFileSync(join(dir, f), body); return f }
     const wrap = (inner: string) => `<html><script type="application/bento+json" id="bento-doc">${inner}</script></html>`
-    const full = JSON.stringify({ format: 'bento/slides', slides: [{ id: 's', background: '#FFFFFF', transition: 'none', notes: '', elements: [] }] })
-    put('ok.bento.html', wrap(full)); put('doc.json', full)
-    put('none.html', '<html></html>'); put('broken.bento.html', wrap('{"format": "bento/slides", "slides": [')); put('enc.bento.html', wrap('{"format":"bento/enc","v":1}'))
-    put('compact.bento.html', wrap('{"compact":true,"format":"bento/slides","slides":[{"elements":[{"role":"title","md":"x"}]}]}')); put('spaces.bento.html', wrap('{"format":"bento/spaces","pages":[]}'))
-    put('compact.json', '{"compact":true,"slides":[{"elements":[]}]}'); put('fenced.json', '```json\n{}\n```'); put('nodoc.json', '{"slides":[]}')
-    const snapshot = () => readdirSync(dir).map((f) => `${f}:${readFileSync(join(dir, f), 'utf8')}`).join('\n')
-    const before = snapshot()
-    const env = { ...process.env, NODE_PATH: '', MARGIN: undefined as unknown as string }
-    const cases: Array<[string, string[], number, RegExp, Record<string, string>?]> = [
-      ['inspect.mjs', [], 2, /no deck given/], ['inspect.mjs', ['nope.bento.html'], 1, /does not exist/], ['inspect.mjs', ['none.html'], 1, /no #bento-doc block/],
-      ['inspect.mjs', ['broken.bento.html'], 1, /block is not JSON/], ['inspect.mjs', ['enc.bento.html'], 1, /password-protected/], ['inspect.mjs', ['spaces.bento.html'], 1, /bento\/spaces document/],
-      ['inspect.mjs', ['compact.bento.html'], 1, /compact document/], ['inspect.mjs', ['ok.bento.html', '--slide', '9'], 1, /no slide 9/],
-      ['splice.mjs', ['ok.bento.html'], 2, /needs the deck and the document/], ['splice.mjs', ['nope.bento.html', 'doc.json'], 1, /does not exist/], ['splice.mjs', ['ok.bento.html', 'nope.json'], 1, /does not exist/],
-      ['splice.mjs', ['none.html', 'doc.json'], 1, /no #bento-doc block/], ['splice.mjs', ['broken.bento.html', 'doc.json'], 1, /block is not JSON/], ['splice.mjs', ['enc.bento.html', 'doc.json'], 1, /password-protected/],
-      ['splice.mjs', ['spaces.bento.html', 'doc.json'], 1, /bento\/spaces document/], ['splice.mjs', ['ok.bento.html', 'compact.json'], 1, /compact document/],
-      ['splice.mjs', ['ok.bento.html', 'fenced.json'], 1, /is not JSON/], ['splice.mjs', ['ok.bento.html', 'nodoc.json'], 1, /not a full bento\/slides document/],
-      ['drive.cjs', [], 2, /no \.bento\.html given/], ['drive.cjs', ['doc.json', 'shots'], 2, /no \.bento\.html given/], ['drive.cjs', ['nope.bento.html'], 1, /does not exist/],
-      ['drive.cjs', ['ok.bento.html', 'nope.json'], 1, /does not exist/], ['drive.cjs', ['ok.bento.html'], 2, /MARGIN must be a number/, { MARGIN: 'wide' }],
-      ['drive.cjs', ['broken.bento.html', 'doc.json'], 1, /block is not JSON/], ['drive.cjs', ['compact.bento.html'], 1, /compact document/],
-    ]
-    const runAsync = (script: string, args: string[], extra?: Record<string, string>) => new Promise<{ status: number | null; stdout: string; stderr: string }>((done) => {
-      const c = spawn(process.execPath, [join(root, DIR, 'scripts', script), ...args], { cwd: dir, env: { ...env, ...(extra ?? {}) } })
-      let stdout = '', stderr = ''
-      c.stdout.on('data', (d) => { stdout += d }); c.stderr.on('data', (d) => { stderr += d })
-      c.on('close', (status) => done({ status, stdout, stderr }))
-    })
-    const results = await Promise.all(cases.map(([script, args, , , extra]) => runAsync(script, args, extra)))
-    for (const [k, [script, args, code, msg]] of cases.entries()) {
-      const r = results[k]
-      let e: any = null
-      try { e = JSON.parse(r.stderr.trim()) } catch { /* below */ }
-      ok(r.status === code && !!e && msg.test(e.error) && typeof e.fix === 'string' && e.fix.length > 10 && !/\n\s+at /.test(r.stderr) && r.stdout === '', `${script} ${args.join(' ') || '(no arguments)'}: exit ${code}, {error, fix} (${e?.error ?? r.stderr.trim().split('\n')[0].slice(0, 80)})`)
-    }
-    ok(snapshot() === before, 'no file was changed by any of them')
+    // every script's refusals, each one {error, fix} and no file changed, run in test-skill-scripts-fuzz.mjs
     // inspect --slide lists the ids an edit refers to
     const st = starterDoc() as unknown as Record<string, any>
     put('starter.bento.html', wrap(JSON.stringify(st).replace(/</g, '\\u003c')))
-    const one = JSON.parse(spawnSync(process.execPath, [join(root, DIR, 'scripts/inspect.mjs'), 'starter.bento.html', '--slide', '2'], { cwd: dir, encoding: 'utf8' }).stdout || '{}')
+    const [oneRun, byIdRun] = await Promise.all([nodeRun([join(root, DIR, 'scripts/inspect.mjs'), 'starter.bento.html', '--slide', '2'], { cwd: dir }), nodeRun([join(root, DIR, 'scripts/inspect.mjs'), 'starter.bento.html', '--slide', st.slides[1].id], { cwd: dir })])
+    const one = JSON.parse(oneRun.stdout || '{}')
     ok(one.id === st.slides[1].id && JSON.stringify(one.elements?.map((e: any) => e.id)) === JSON.stringify(st.slides[1].elements.map((e: any) => e.id)), `inspect --slide 2 lists that slide's element ids in paint order (${one.elements?.length})`)
-    const byId = JSON.parse(spawnSync(process.execPath, [join(root, DIR, 'scripts/inspect.mjs'), 'starter.bento.html', '--slide', st.slides[1].id], { cwd: dir, encoding: 'utf8' }).stdout || '{}')
+    const byId = JSON.parse(byIdRun.stdout || '{}')
     ok(byId.n === 2, '…and takes the slide id too')
   } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
   ok(/On failure each script prints one line of JSON, `\{ "error", "fix" \}`, to stderr and exits 1 \(2 for a usage error\), leaving the files as they were/.test(flat(ed)), 'editing.md says how the scripts fail')
 }
 
@@ -1155,11 +1166,11 @@ console.log('\nchanging the accent leaves copies behind (round 3, finding 4)\n')
   ok(holds(changed.theme.chartPalette) && holds(changed.theme.table) && holds(changed.slides[0].elements[2].option) && holds(changed.slides[0].elements[1].fill) && !holds(changed.slides[0].elements[0].fill), 'after an accent change in the JSON, chartPalette, theme.table, chart colours and an unbound literal keep the old accent; only the bound fill follows')
   ok(validateDoc(changed as never).findings.every((f) => f.severity === 'info' || f.code === 'unknown-key'), '…and validate() reports nothing about it')
   ok(/Copies are not uses: when you change the accent or another theme colour, `theme\.chartPalette`, each chart's `option\.color`, series colours and gradient stops, `theme\.table`, colour tokens and every unbound literal keep the old colour/.test(flat(gotchas)) && /`validate\(\)` stays clean, so change them in the same edit/.test(flat(gotchas)), 'gotcha 1 names the copies to update')
-  const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as { staleColours?: (t: unknown, d: unknown) => Array<Record<string, any>> }
-  const stale = (drive.staleColours ?? (() => []))(accentDeck(A).theme, changed).map((f) => `${f.element ?? ''}:${f.path}`).sort()
+  const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as { staleColours?: StaleFn }
+  const stale = staleIn(drive.staleColours, accentDeck(A).theme, changed).map((f) => `${f.element ?? ''}:${f.path}`).sort()
   ok(stale.join(' ') === ':theme.chartPalette[0] :theme.table.headerBg c:option.color[0] c:option.series[0].itemStyle.color loose:fill', `drive.cjs's stale-colour finds exactly the copies (${stale.join(' ')})`)
   ok((drive.staleColours ?? (() => [1]))(accentDeck(A).theme, loadOpen(accentDeck(A)).doc).length === 0, '…and nothing when no theme colour changed')
-  const drawn = (drive.staleColours ?? (() => []))(accentDeck(A).theme, changed, { logo: `<svg><circle fill="${A.toLowerCase()}"/></svg>`, other: '<svg><circle fill="#000"/></svg>' }).filter((f) => f.path?.startsWith('assets.'))
+  const drawn = staleIn(drive.staleColours, accentDeck(A).theme, changed, { drawings: { logo: `<svg><circle fill="${A.toLowerCase()}"/></svg>`, other: '<svg><circle fill="#000"/></svg>' } }).filter((f) => f.path?.startsWith('assets.'))
   ok(drawn.length === 1 && drawn[0].path === 'assets.logo' && drawn[0].severity === 'info', 'an svg drawing painting in the old accent is noted, at info')
   ok(/An svg drawing in `doc\.assets` that paints in the old colour keeps it too; it is often a logo meant to, so ask before recolouring its markup/.test(flat(gotchas)), 'gotcha 1 says so')
 }
@@ -1214,7 +1225,7 @@ console.log('\nthe deck\'s own findings set apart; pictures named by slide (roun
 // ---- FU-63 review round 1 ------------------------------------------------------
 console.log('\nstale-colour reads every notation, gradients and tokens (FU-63 round 1, finding 2)\n')
 {
-  const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as { staleColours?: (t: unknown, d: unknown, a?: Record<string, string>) => Array<Record<string, any>>; coloursIn?: (s: string) => Array<{ rgb: number[] }> }
+  const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as { staleColours?: StaleFn; coloursIn?: (s: string) => Array<{ rgb: number[] }> }
   const rgb = (t: string) => JSON.stringify((drive.coloursIn ?? (() => []))(t).map((c) => c.rgb))
   ok(rgb('#FF9E8A') === '[[255,158,138]]' && rgb('#fa0') === '[[255,170,0]]' && rgb('#FF9E8A80') === '[[255,158,138]]' && rgb('rgba(255,158,138,0.35)') === '[[255,158,138]]'
     && rgb('rgb(255 158 138 / 35%)') === '[[255,158,138]]' && rgb('rgb(100%,62%,54%)') === '[[255,158,138]]' && rgb('linear-gradient(90deg, rgba(255,158,138,0) 0%, #FF9E8A 100%)') === '[[255,158,138],[255,158,138]]',
@@ -1226,22 +1237,25 @@ console.log('\nstale-colour reads every notation, gradients and tokens (FU-63 ro
   const opened = parseDoc(JSON.stringify(next))!
   derive(opened, deriveMemory(opened))
   const momentum = st.slides.flatMap((sl: any) => sl.elements.map((e: any) => ({ sl, e }))).find(({ e }: any) => e.type === 'chart' && e.option?.series?.[0]?.name === 'Momentum')
-  const found = (drive.staleColours ?? (() => []))(st.theme, opened)
+  const found = staleIn(drive.staleColours, st.theme, opened)
   const stops = found.filter((f) => f.element === momentum?.e.id && /areaStyle\.color\.colorStops\[\d\]\.color$/.test(f.path ?? ''))
   ok(!!momentum && stops.length === 2 && stops.every((f) => /rgba\(255,158,138/.test(f.message)), `after the starter's accent change, the "Momentum" chart's two rgba gradient stops are reported (${stops.map((f) => f.path).join(', ')})`)
   ok(found.every((f) => f.code === 'stale-colour' && /rgba\(255,158,138|#FF9E8A/i.test(f.message)), `…and nothing that is not a copy of the old accent (${found.length} in all; the deck's other rgba uses are bound and were recoloured)`)
   // a colour token still holding the old accent
   const tokDeck = { format: 'bento/slides', theme: { background: '#FFFFFF', color: '#111111', accent: NEW, fontFamily: 'x', tokens: { modes: ['light', 'dark'], set: { brand: { type: 'color', values: { light: OLD, dark: 'rgba(255,158,138,0.5)' } }, gap: { type: 'number', values: { light: 8, dark: 8 } } } } },
     slides: [{ id: 's', background: '#FFFFFF', transition: 'none', notes: '', elements: [] }] }
-  const tok = (drive.staleColours ?? (() => []))({ ...tokDeck.theme, accent: OLD }, tokDeck).map((f) => f.path).sort().join(' ')
-  ok(tok === 'theme.tokens.set.brand.values.dark theme.tokens.set.brand.values.light', `a colour token still holding the old accent is reported, in each mode (${tok})`)
+  const tok = staleIn(drive.staleColours, { ...tokDeck.theme, accent: OLD }, tokDeck).map((f) => f.path).sort().join(' ')
+  ok(tok === 'theme.tokens.set.brand.values.light', `a colour token still holding the old accent is reported in the mode the deck shows (no mode chosen: the first), not in the other (${tok})`)
+  const darkDeck = JSON.parse(JSON.stringify(tokDeck)); darkDeck.theme.tokens.mode = 'dark'
+  const tokDark = staleIn(drive.staleColours, { ...darkDeck.theme, accent: OLD }, darkDeck).map((f) => f.path).sort().join(' ')
+  ok(tokDark === 'theme.tokens.set.brand.values.dark', `with "mode": "dark" only the dark value is judged (${tokDark})`)
   ok(/in whatever notation they write it \(`#FF9E8A`, `rgba\(255,158,138,0\.35\)`\)/.test(flat(gotchas)) && /compared by red, green and blue in any notation/.test(flat(app)), 'gotcha 1 and app.md say any notation counts')
 }
 
 console.log('\nthe scripts name what they cannot read (FU-63 round 1, findings 3 and 4)\n')
 {
   ok(/Shapes the app tolerates and drops when it opens the deck \(a `null` element, a `null` token\) are listed under `problems`/.test(flat(ed)) && /For a compact block the fix is to copy the app the skill bundles \(`assets\/Bento_Slides\.bento\.html`\) to a new name and load the block's JSON into that copy with `drive\.cjs`/.test(flat(ed)), 'editing.md documents problems and the compact-block fix (scripts/test-skill-scripts-fuzz.mjs runs them)')
-  ok(/`TIMEOUT=90` gives the app 90 s instead of 30 to open the deck, both times it opens it: in the editor to load and check, and in the show for the pictures/.test(flat(app)) && /an app that did not finish opening the deck in time/.test(flat(app)), 'app.md documents TIMEOUT and the boot failure')
+  ok(/`TIMEOUT=90` gives the app 90 s instead of 30 to open the deck, each time it opens it: in the editor to load and check, in a second page that checks a theme change for copies of the old colours, and in the show for the pictures\. `TIMEOUT` is a number of seconds above 0 and at most 2147483/.test(flat(app)) && /an app that did not finish opening the deck in time/.test(flat(app)), 'app.md documents TIMEOUT and the boot failure')
 }
 
 console.log('\na picture placed by role keeps what applyLayout keeps (FU-63 round 1, finding 1)\n')
@@ -1259,17 +1273,17 @@ console.log('\na picture placed by role keeps what applyLayout keeps (FU-63 roun
 
 console.log('\nstale-colour leaves a colour the theme still has (a light and dark swap)\n')
 {
-  const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as { staleColours: (t: unknown, d: unknown) => Array<Record<string, any>> }
+  const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as { staleColours: StaleFn }
   const st = starterDoc() as unknown as Record<string, any>
   const d = JSON.parse(JSON.stringify(st)); const { background, color } = d.theme; d.theme.background = color; d.theme.color = background
   const o = parseDoc(JSON.stringify(d))!; derive(o, deriveMemory(o))
-  const found = drive.staleColours(st.theme, o)
+  const found = staleIn(drive.staleColours, st.theme, o)
   ok(found.length === 0, `swapping the starter's background and color leaves no stale colour: every use of the two is bound and was recoloured (${found.length})`)
 }
 
-console.log('\nstale-colour skips only what themeRefs binds, never an unbound copy (FU-63 round 2, finding 1)\n')
+console.log('\nstale-colour skips only what the app recolours, never an unbound copy (FU-63 round 2, finding 1; FU-78)\n')
 {
-  const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as { staleColours: (t: unknown, d: unknown) => Array<Record<string, any>> }
+  const drive = createRequire(join(root, DIR, 'scripts/drive.cjs'))(join(root, DIR, 'scripts/drive.cjs')) as { staleColours: StaleFn }
   const el = (id: string, o: Record<string, unknown>) => ({ id, type: 'text', x: 96, y: 96, w: 400, h: 60, html: id, fontSize: 24, fontWeight: 400, color: '#111111', align: 'left', valign: 'top', lineHeight: 1.2, rotation: 0, opacity: 1, ...o })
   // the review's first repro: a light and dark swap, a text box whose ink is an unbound literal
   const light = { format: 'bento/slides', theme: { background: '#FFFFFF', color: '#111111', accent: '#E4572E', fontFamily: 'x' },
@@ -1278,21 +1292,46 @@ console.log('\nstale-colour skips only what themeRefs binds, never an unbound co
       { id: 'card', type: 'shape', shape: 'rect', x: 0, y: 0, w: 100, h: 100, fill: '#FFFFFF', stroke: 'none', strokeWidth: 0, radius: 0, rotation: 0, opacity: 1, shadow: { x: 0, y: 4, blur: 8, color: 'rgba(17,17,17,0.2)' }, themeRefs: { shadow: 'tx1' } }] }] }
   const dark = JSON.parse(JSON.stringify(light)); dark.theme.background = '#111111'; dark.theme.color = '#FFFFFF'
   const swapped = loadOpen(dark).doc
-  const sw = drive.staleColours(light.theme, swapped).map((f) => `${f.element ?? f.slide ?? ''}:${f.path}`).sort()
-  ok(sw.join(' ') === 'card:fill loose:color lt:layouts[0].elements[0].color', `after a swap the unbound #111111 text, the unbound white card and the layout's unbound title are reported; the bound text, the bound tint, the bound shadow and the bound slide and layout backgrounds are not (${sw.join(' ')})`)
-  const looseMsg = drive.staleColours(light.theme, swapped).find((f) => f.element === 'loose')?.message ?? ''
-  ok(/color is still #111111, the old theme color; the theme now says #FFFFFF \(slot tx1\)\. bg1 now holds the old colour: bind this copy to bg1 only if it is meant to keep that colour/.test(looseMsg), `the message says the old colour moved to another slot (${looseMsg})`)
+  const swFound = staleIn(drive.staleColours, light.theme, swapped)
+  const sw = swFound.map((f) => `${f.element ?? f.slide ?? ''}:${f.path}`).sort()
+  ok(sw.join(' ') === 'card:fill card:shadow.color loose:color lt:layouts[0].elements[0].color', `after a swap the unbound #111111 text, the unbound white card, the shadow colour under a ref on the whole shadow (the app ignores that ref) and the layout's unbound title are reported; the bound text, the bound tint and the bound slide and layout backgrounds are not (${sw.join(' ')})`)
+  const looseMsg = swFound.find((f) => f.element === 'loose')?.message ?? ''
+  ok(/color is still #111111, the old theme color \(slot tx1, now #FFFFFF\)\. .*bg1 instead, which now holds the old colour, if it is meant to keep that colour/.test(looseMsg), `the message says the old colour moved to another slot (${looseMsg})`)
   // the second repro: the accent changes to teal and the old coral becomes accent2; unbound coral copies stay reported
   const CORAL = '#FF9E8A', TEAL = '#2A9D8F'
   const deck = (accent: string, accent2?: string) => ({ format: 'bento/slides', theme: { background: '#FFFFFF', color: '#111111', accent, fontFamily: 'x', chartPalette: [CORAL, '#5E7699'], ...(accent2 ? { palette: { accent2 } } : {}) },
     slides: [{ id: 's', background: '#FFFFFF', transition: 'none', notes: '', elements: [
       { id: 'c', type: 'chart', x: 96, y: 96, w: 600, h: 400, rotation: 0, opacity: 1, preset: 'bar', option: { color: [CORAL], series: [{ type: 'bar', data: [1, 2], areaStyle: { color: { type: 'linear', colorStops: [{ offset: 0, color: 'rgba(255,158,138,0.35)' }] } } }] } },
       el('loose', { color: CORAL }), el('bound', { color: CORAL, themeRefs: { color: 'accent1' } })] }] })
-  const moved = drive.staleColours(deck(CORAL).theme, loadOpen(deck(TEAL, CORAL)).doc)
+  const moved = staleIn(drive.staleColours, deck(CORAL).theme, loadOpen(deck(TEAL, CORAL)).doc)
   const mv = moved.map((f) => `${f.element ?? ''}:${f.path}`).sort()
   ok(mv.join(' ') === ':theme.chartPalette[0] c:option.color[0] c:option.series[0].areaStyle.color.colorStops[0].color loose:color', `an accent moved to accent2 leaves every unbound coral copy reported, the bound text not (${mv.join(' ')})`)
-  ok(/A key bound by `themeRefs` \(the element's or the slide's\) is skipped, since the app recoloured it; an unbound copy is reported even when another slot now holds the old colour \(a light and dark swap, an accent moved to `accent2`\)/.test(flat(app)) && /lists every unbound place that still holds an old theme colour, compared by its red, green and blue in any notation, as `stale-colour`, even when another slot now holds that colour/.test(flat(gotchas)), 'app.md and gotcha 1 say bound keys are skipped and unbound copies always reported')
-  ok(moved.every((f) => /the theme now says #2A9D8F \(slot accent1\)\. accent2 now holds the old colour: bind this copy to accent2 only if it is meant to keep that colour/.test(f.message)), 'each says accent2 holds the old colour now and how to keep it on purpose')
+  ok(moved.every((f) => /the old theme accent \(slot accent1, now #2A9D8F\)\./.test(f.message) && /accent2 (instead, which )?now holds/.test(f.message)), 'each says accent2 holds the old colour now and how to keep it on purpose')
+  ok(/a string that stays as it was is one the theme does not reach: `theme\.chartPalette`, chart colours and gradient stops, `theme\.table`, unbound literals on slides and in the deck's `layouts`, and anything under a ref the app ignores \(a slot ref on a whole `fillGradient` or `shadow`\)\. Such a string is reported when it holds a changed slot's old colour, even when another slot now holds that colour \(a light and dark swap, an accent moved to `accent2`\), or a colour token's old value in the mode the deck shows/.test(flat(app))
+    && /lists, as `stale-colour`, every place the app does not recolour from the theme that still holds a changed slot's old colour or a colour token's old value, compared by red, green and blue in any notation, even when another slot now holds that colour/.test(flat(gotchas)), 'app.md and gotcha 1 say what is reported: what the app does not recolour, judged by the app')
+}
+
+console.log('\nwhat design-system.md says a ref does, against the app (FU-78)\n')
+{
+  // a palette change as the app makes it: the deck derived again with the memory of the deck before
+  const recolour = (d: any, accent: string) => { const o = loadOpen(d).doc as any; const mem = { palette: paletteSignature(o), tokens: tokenSignature(o) }; o.theme.accent = accent; derive(o, mem); return o.slides[0].elements as any[] }
+  const OLD = '#FF9E8A', NEW = '#2A9D8F'
+  const grad = { angle: 90, stops: [{ at: 0, color: OLD }, { at: 1, color: '#FFFFFF' }] }, sh = { x: 0, y: 4, blur: 8, color: OLD }
+  const els = recolour({ format: 'bento/slides', theme: { background: '#FFFFFF', color: '#111111', accent: OLD, fontFamily: 'x' }, slides: [{ id: 's', background: '#FFFFFF', transition: 'none', notes: '', elements: [
+    R('wholeGrad', '#EEEEEE', { fillGradient: grad, themeRefs: { fillGradient: 'accent1' } }), R('stopRef', '#EEEEEE', { fillGradient: grad, themeRefs: { 'fillGradient.stops.0.color': 'accent1' } }),
+    R('wholeShadow', '#EEEEEE', { shadow: sh, themeRefs: { shadow: 'accent1' } }), R('shadowColor', '#EEEEEE', { shadow: sh, themeRefs: { 'shadow.color': 'accent1' } })] }] }, NEW)
+  const by = (id: string) => els.find((e) => e.id === id)
+  ok(by('wholeGrad').fillGradient.stops[0].color === OLD && by('wholeShadow').shadow.color === OLD && by('wholeGrad').themeRefs?.fillGradient === 'accent1', 'a slot ref on a whole gradient or shadow is kept and ignored: nothing under it is recoloured')
+  ok(by('stopRef').fillGradient.stops[0].color === NEW && by('shadowColor').shadow.color === NEW, 'a slot ref on the stop\'s or the shadow\'s own colour recolours it')
+  const kept = parseDocInputReport(JSON.stringify({ format: 'bento/slides', theme: { background: '#FFFFFF', color: '#111111', accent: OLD, fontFamily: 'x', tokens: { set: { brand: { type: 'color', values: { default: OLD } } } } }, slides: [{ id: 's', background: '#FFFFFF', transition: 'none', notes: '', elements: [
+    { id: 'c', type: 'chart', x: 0, y: 0, w: 100, h: 100, rotation: 0, opacity: 1, preset: 'bar', option: { color: [OLD], series: [{ type: 'bar', data: [1] }] }, themeRefs: { 'option.color.0': 'accent1' } },
+    { ...T('t', OLD), html: `<span style="color:${OLD}">t</span>`, themeRefs: { html: 'accent1' } }, R('tokShadow', '#EEEEEE', { shadow: sh, themeRefs: { shadow: '$brand' } })] }] }), false)!
+  derive(kept.doc, deriveMemory(kept.doc))
+  const ke = kept.doc.slides[0].elements as any[]
+  ok(!ke[0].themeRefs && !ke[1].themeRefs, 'a ref on a chart\'s option.color or a text box\'s html is dropped on load')
+  ok(!ke[2].themeRefs, 'a colour token on a whole shadow does not stay bound: on load its literal is not the token\'s value')
+  ok(/A palette slot ref rewrites one string: the one at exactly its path\. Bind a gradient stop or a shadow's colour by its own path \(`fillGradient\.stops\.0\.color`, `shadow\.color`\)\. A slot ref on a whole object or list \(`fillGradient`, `fills`, `shadow`, `strokes`, `strokeGradient`\) is kept but the app ignores it: nothing under it is recoloured/.test(flat(ds))
+    && /Any other ref \(a chart's `option\.color`, a text box's `html`\) is dropped on load/.test(flat(ds)) && /On load the app drops a token ref whose literal is not the token's value, so a token whose value cannot sit at that path \(a colour token on `shadow`\) does not stay bound/.test(flat(ds)), 'design-system.md says so')
 }
 
 console.log('\nthe review notes: fresh decks bind, layout-only frames, light and dark, one asset, path (FU-63 round 1)\n')
@@ -1327,6 +1366,7 @@ console.log('\nthe review notes: fresh decks bind, layout-only frames, light and
     ok(/a white panel \(`fill: "#FFFFFF"`, unbound\) holding text bound to `tx1` ends up with light text on white, and a table whose `style\.headerBg` is bound to `tx1` under a literal `#FFFFFF` `headerColor` ends up with white on light/.test(flat(ds)), 'design-system.md names the half-bound pairs a swap breaks')
   }
   }
+  deferred('splice.mjs --asset: one asset replaced, everything else as it was', async (ok) => {
   // splice.mjs --asset: one asset replaced, everything else as it was
   const dir = mkdtempSync(join(tmpdir(), 'skill-asset-'))
   try {
@@ -1336,21 +1376,23 @@ console.log('\nthe review notes: fresh decks bind, layout-only frames, light and
     writeFileSync(join(dir, 'deck.bento.html'), `<html><script type="application/bento+json" id="bento-doc">\n${JSON.stringify(doc).replace(/</g, '\\u003c')}\n</script><p>tail</p></html>`)
     writeFileSync(join(dir, 'new.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>')
     writeFileSync(join(dir, 'new.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
-    const sp = (args: string[]) => spawnSync(process.execPath, [join(root, DIR, 'scripts/splice.mjs'), 'deck.bento.html', ...args], { cwd: dir, encoding: 'utf8' })
+    const sp = (args: string[]) => nodeRun([join(root, DIR, 'scripts/splice.mjs'), 'deck.bento.html', ...args], { cwd: dir })
     const read2 = () => JSON.parse(/<script[^>]*>([\s\S]*?)<\/script>/.exec(readFileSync(join(dir, 'deck.bento.html'), 'utf8'))![1])
-    const a1 = sp(['--asset', 'mark', 'new.svg']), r1 = (() => { try { return JSON.parse(a1.stdout) } catch { return null } })(), d1 = read2()
+    const a1 = await sp(['--asset', 'mark', 'new.svg']), r1 = (() => { try { return JSON.parse(a1.stdout) } catch { return null } })(), d1 = read2()
     ok(a1.status === 0 && r1?.replaced === true && r1.form === 'svg markup' && JSON.stringify(r1.usedBy) === '["s/logo (svg)"]' && d1.assets.mark.startsWith('<svg') && d1.assets.other === doc.assets.other && d1.docId === 'keep' && d1.collab.key === 'FIXTURE' && JSON.stringify(d1.slides) === JSON.stringify(doc.slides), `splice.mjs --asset replaces one svg as raw markup and keeps the rest (${a1.stdout.trim().slice(0, 120) || a1.stderr.slice(0, 120)})`)
-    const a2 = sp(['--asset', 'photo', 'new.png']), d2 = read2()
+    const a2 = await sp(['--asset', 'photo', 'new.png']), d2 = read2()
     ok(a2.status === 0 && d2.assets.photo === 'data:image/png;base64,iVBORw==' && readFileSync(join(dir, 'deck.bento.html'), 'utf8').endsWith('</script><p>tail</p></html>'), 'a .png goes in as a data URI, and the file outside the block is unchanged')
-    const a3 = sp(['--asset', 'asset:mark', 'new.svg'])
+    const a3 = await sp(['--asset', 'asset:mark', 'new.svg'])
     ok(a3.status === 1 && /not usable as an asset key/.test(a3.stderr), 'a prefixed key is refused with a fix')
   } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
   ok(/node scripts\/splice\.mjs deck\.bento\.html --asset logo logo\.svg/.test(flat(ed)), 'editing.md documents --asset')
   ok(/`findings`: `\{ severity, code, message, fix \}`, plus `slide`, `element` and `path` where the finding has one/.test(flat(app)), 'app.md says slide, element and path appear only where they apply')
 }
 
 console.log('\n--asset names every user, refuses what the app would drop, and reads its flags anywhere (FU-63 round 2, finding 3)\n')
 {
+  deferred('--asset names every user, refuses what the app would drop, and reads its flags anywhere (its runs)', async (ok) => {
   const dir = mkdtempSync(join(tmpdir(), 'skill-asset2-'))
   try {
     const at = (id: string, o: Record<string, unknown>) => ({ id, x: 0, y: 0, w: 10, h: 10, rotation: 0, opacity: 1, ...o })
@@ -1391,6 +1433,7 @@ console.log('\n--asset names every user, refuses what the app would drop, and re
       && Object.keys(sanitizeAssets({ a: 'x'.repeat(LIMITS.asset + 1), b: 'x'.repeat(10) })).join() === 'b', `a 400 MB file is refused as too big to embed, at the limit past which the app drops an asset (${herr?.error?.slice(0, 120) ?? huge.stderr.slice(0, 120)})`)
     ok(/It refuses a file whose stored form would pass 32 MiB \(the app's document gate drops a longer asset\), a form the key's users cannot read/.test(flat(ed)) && /`--data-uri` may come before or after the key/.test(flat(ed)), 'editing.md documents what --asset names and refuses')
   } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
 }
 
 console.log('\ndrive.cjs: one line for a load the app stops on, and TIMEOUT for both page opens (FU-63 round 2, findings 2 and 4)\n')
@@ -1405,5 +1448,6 @@ console.log('\ndrive.cjs: one line for a load the app stops on, and TIMEOUT for 
   ok(/still comes as one line: `drive\.cjs stopped:` and the error's first line, without the stack/.test(flat(app)) && /it names each element whose `html` or `md` is not a string/.test(flat(app)), 'app.md says what a load the app stops on and an unforeseen error look like')
 }
 
+for (const lines of await Promise.all(deferredRuns)) for (const l of lines) console.log(l)
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

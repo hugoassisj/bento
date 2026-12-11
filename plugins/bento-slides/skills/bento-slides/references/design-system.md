@@ -19,12 +19,26 @@ path:
 
 - A path is a property name, or a dotted path into one:
   `fillGradient.stops.0.color`, `shadow.color`.
-- An element property can be bound when its name is one of `fill`,
-  `fillGradient`, `fills`, `stroke`, `strokeWidth`, `strokeGradient`,
-  `strokes`, `strokeDashes`, `radius`, `radii`, `opacity`, `color`,
-  `colorGradient`, `textStroke`, `fontSize`, `fontFamily`, `fontWeight`,
-  `letterSpacing`, `lineHeight`, `shadow`, `blur`, `backdropFilter`,
-  `layout`, `w`, `h`, `style`. On a slide, only `background`.
+- The app keeps a ref on an element only when its path starts with one of
+  `fill`, `fillGradient`, `fills`, `stroke`, `strokeWidth`,
+  `strokeGradient`, `strokes`, `strokeDashes`, `radius`, `radii`,
+  `opacity`, `color`, `colorGradient`, `textStroke`, `fontSize`,
+  `fontFamily`, `fontWeight`, `letterSpacing`, `lineHeight`, `shadow`,
+  `blur`, `backdropFilter`, `layout`, `w`, `h`, `style`; on a slide, only
+  `background`. Any other ref (a chart's `option.color`, a text box's
+  `html`) is dropped on load.
+- A palette slot ref rewrites one string: the one at exactly its path. Bind
+  a gradient stop or a shadow's colour by its own path
+  (`fillGradient.stops.0.color`, `shadow.color`). A slot ref on a whole
+  object or list (`fillGradient`, `fills`, `shadow`, `strokes`,
+  `strokeGradient`) is kept but the app ignores it: nothing under it is
+  recoloured.
+- A `$token` ref writes the token's whole value at its path, in the mode
+  the deck shows (a colour keeps the property's own opacity): a colour
+  token on a colour string, a shadow token on `shadow`, a number token on
+  `radius`. On load the app drops a token ref whose literal is not the
+  token's value, so a token whose value cannot sit at that path (a colour
+  token on `shadow`) does not stay bound.
 - A shell that knows nothing of bindings reads ordinary literals, which is why
   the literal has to be right: write it equal to what the ref resolves to.
 - What the app does on open, and what silently undoes a binding, is gotcha 1
