@@ -424,6 +424,18 @@ jobs:
         # assets; role-placement losses are reported, every entry with its
         # fix. The network stays closed.
         run: node scripts/test-skill-scripts-browser.mjs
+      - name: The skill's stale-colour check agrees with the app
+        # drive.cjs lists the places a theme change left in an old colour by
+        # asking the app which places it recolours (a copy of the deck derived
+        # with sentinel colours). Named cases with the app's answer: refs on a
+        # whole gradient or shadow and on one stop, in slides and layouts; a
+        # shadow token; token modes judged in the mode the deck shows; a light
+        # and dark swap; an accent moved; chart, table and svg copies; the
+        # starter restyled four ways with no false report; following each
+        # advice leaves nothing to report. Then seeded decks against an oracle
+        # that changes the theme in the app's Tokens tab and diffs the colours
+        # the canvas draws. The network stays closed.
+        run: node scripts/test-skill-stale-colour.mjs
 
   slides-editor-browser:
     # The editor revamp's browser rigs (#897), in a job of their own. They
