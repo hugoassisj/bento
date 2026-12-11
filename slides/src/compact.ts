@@ -91,7 +91,9 @@
  *     through every palette pass); a name there binds the copy instead.
  *   - `"like": "<slide id>"` starts a slide from an EARLIER one: its
  *     background, slide-level `themeRefs`, transition and recurring furniture
- *     (elements whose ids recur on other slides, role'd slots excepted).
+ *     (elements whose ids recur on other slides; never a role'd slot or any
+ *     other element of that slide's layout, nor one of an id this slide
+ *     already carries).
  *   - Theme-first defaults: a text element's omitted `fontFamily` stays
  *     ABSENT (it renders in the theme font, as in a full document), a shape's
  *     omitted `fill` is bound to `accent1`, a slide's omitted background is
@@ -1013,9 +1015,21 @@ export function expandDocWithStats(input: unknown): { doc: BentoDoc; stats: Expa
       // recurring furniture: the source's elements whose ids recur on another
       // slide (a logo, a footer), under this slide's own; never a role'd slot,
       // which holds that slide's content
+      // A layout's own elements (its frames, its filled slots) are never
+      // furniture: they belong to that slide's layout. Nor is an author
+      // element that a layout element's id displaces there (it is renamed on
+      // its own slide), and of two the author wrote with one id, only the
+      // first, the one that keeps it. A slide that already carries an id
+      // keeps its own element and takes no furniture of that id.
       const elsewhere = new Set(built.filter((b) => b !== like).flatMap((b) => (b.elements as Obj[]).map((e) => e.id)).filter((id) => typeof id === 'string'))
       const have = new Set((slide.elements as unknown as Obj[]).map((e) => e.id))
-      const furniture = (JSON.parse(JSON.stringify((like.elements as Obj[]).filter((e) => typeof e.id === 'string' && elsewhere.has(e.id) && !e.role && !have.has(e.id))))) as Obj[]
+      const layoutOwn = (e: Obj) => !track.from.has(e) && (track.filler.has(e) || (track.by.get(e) ?? '').startsWith('layout '))
+      const srcEls = like.elements as Obj[]
+      const layoutIds = new Set(srcEls.filter(layoutOwn).map((e) => e.id))
+      const at = (e: Obj) => { const m = /\/elements\/(\d+)$/.exec(track.from.get(e) ?? ''); return m ? Number(m[1]) : -1 }
+      const firstOf = new Map<unknown, Obj>()
+      for (const e of [...srcEls].sort((x, y) => at(x) - at(y))) if (!layoutOwn(e) && !firstOf.has(e.id)) firstOf.set(e.id, e)
+      const furniture = (JSON.parse(JSON.stringify(srcEls.filter((e) => typeof e.id === 'string' && elsewhere.has(e.id) && !e.role && !have.has(e.id) && !layoutOwn(e) && !layoutIds.has(e.id) && firstOf.get(e.id) === e)))) as Obj[]
       for (const e of furniture) track.by.set(e, `slide \`${like.id}\` (\`like\`)`)
       slide.elements = [...furniture, ...(slide.elements as unknown as Obj[])] as unknown as SlideElement[]
     }
@@ -1049,7 +1063,10 @@ export function expandDocWithStats(input: unknown): { doc: BentoDoc; stats: Expa
     }
   }
   const slides = doc.slides as Obj[]
-  for (let si = 0; si < slides.length; si++) resolveIds(slides, si, track, stats)
+  const renamed: Array<{ note: { reason: string }; id: string; si: number; el: Obj }> = []
+  for (let si = 0; si < slides.length; si++) resolveIds(slides, si, track, stats, renamed)
+  // morph pairs by id across slides: say so once every slide's ids are final
+  for (const { note, id, si } of renamed) if (slides.some((s, j) => j !== si && (s.elements as Obj[]).some((e) => (e.morphId || e.id) === id))) note.reason += `; it no longer morphs with \`${id}\` on other slides`
   for (const slide of slides) for (const e of slide.elements as Obj[]) if (track.fit.has(e)) stats.autoHeight.push({ slide: slide.id as string, id: e.id as string })
   for (const [st, held] of track.stacked) st.ids = held.map((e) => e.id as string)
   return { doc: doc as unknown as BentoDoc, stats }
@@ -1092,52 +1109,68 @@ const refPath = (p: RefKey | 'elementId') => (p === 'from' || p === 'to' ? `${p}
  * (a frame child's `parentId`, a connector's `from`/`to`, a chart's
  * `source.tableId`, a comment's `elementId`).
  *
- * Every element on the slide is ranked in the author's order: an element the
- * author wrote, kept as its own, at the place it was written; one that filled
- * a layout slot (or a stacked `<slot>-N`) at the place its content was
- * written; a `use` copy's members at the place of the `use`; and after all of
- * them, the layout's own elements and `like` furniture, in slide order.
- *
- * - An id carried by more than one element is kept by the first in that
- *   order; every other is renamed (minted the way a missing id is), with a
- *   note on it, or for a layout or `like` element on the author element that
- *   kept the id.
- * - A reference the author wrote to an id means the first element in that
- *   order that carries it: as its id on the slide, or, for an element that
- *   filled a slot (and so took the slot's id), as the id the author gave it.
- *   A frame child considers only frames, a chart's source only tables. When
- *   more than one element was a candidate, one note at the reference names
- *   the element it stays on.
- * - A reference made by expansion itself (a layout's item in its row, a slot's
+ * - **Ids.** The layout's own elements, the slots the author filled (and
+ *   stacked `<slot>-N`) and `like` furniture keep their ids: the editor finds
+ *   a slot by its id (Apply layout, the frame layouts' double-click, morph by
+ *   id). After them, the author's elements kept as their own (and a `use`
+ *   copy's members, at the `use`) in the order written: the first to carry
+ *   an id nobody before it carries keeps it. Every other carrier is renamed
+ *   (minted the way a missing id is), with a note at its written path.
+ * - **References the author wrote** mean the first element, in the order
+ *   written, that the author wrote with that id: an element kept as its own
+ *   (by the id written, even if it is renamed), one that filled a slot (by
+ *   the slot's id or the id the author gave it), a copy's member. Only when
+ *   no element of the author's has that id does it mean the layout's or
+ *   `like` furniture's. A reference never names its own element; a frame
+ *   child considers only frames, a chart's source only tables. When more
+ *   than one element was a candidate, one note at the reference names the
+ *   element it stays on.
+ * - **References expansion made** (a layout's item in its row, a slot's
  *   content in its item, a copy's member in the copy's frame, `like`
- *   furniture in its own frame) means the element of that id from the same
- *   source, and follows it if it is renamed.
+ *   furniture in its own frame) mean the element of that id from the same
+ *   source. Furniture whose frame was not copied (the slide carries its own
+ *   element of that id) is placed on its own, with a note, never in another
+ *   element's frame.
  *
  * Builds (`fx`) are on the element and move with it; morph pairs by id across
- * slides, so a renamed element's note says it no longer morphs with that id.
+ * slides, so a renamed element's note says it no longer morphs with that id
+ * when another slide carries it (added once every slide is resolved).
  */
-function resolveIds(slides: Obj[], si: number, track: Track, stats: ExpandStats): void {
+function resolveIds(slides: Obj[], si: number, track: Track, stats: ExpandStats, renamed: Array<{ note: { reason: string }; id: string; si: number; el: Obj }>): void {
   const slide = slides[si]
   const els = slide.elements as Obj[]
   const comments = (Array.isArray(slide.comments) ? slide.comments : []).filter(isObj) as Obj[]
   const written = (e: Obj): string | undefined => { const d = track.filler.get(e); return d ? track.from.get(d) : track.from.get(e) }
   const at = (e: Obj) => { const m = /\/elements\/(\d+)$/.exec(written(e) ?? ''); return m ? Number(m[1]) : Infinity }
+  // the author's order: what they wrote (slot content where it was written), then the layout's and furniture
   const order = els.map((e, i) => ({ e, i, w: at(e) })).sort((x, y) => x.w - y.w || x.i - y.i).map((x) => x.e)
+  // the order ids are kept in: the layout's own elements and furniture, then
+  // its filled slots (a stacked `<slot>-N` the layout itself also names gives
+  // way), in slide order; then what the author wrote, in the order written
+  const layoutSide = (e: Obj) => !track.from.has(e)
+  const idOrder = [...els.filter((e) => layoutSide(e) && !track.filler.has(e)), ...els.filter((e) => track.filler.has(e)), ...order.filter((e) => !layoutSide(e))]
   // the id the author gave an element that filled a slot: it carries that one too, for references
   const given = (e: Obj): string | undefined => { const d = track.filler.get(e); const v = d ? track.raw.get(d)?.id : undefined; return typeof v === 'string' && v && v !== e.id ? v : undefined }
   const carriers = (id: string) => order.filter((e) => e.id === id || given(e) === id)
   const placedBy = (e: Obj): string | undefined => track.from.has(e) || track.filler.has(e) ? undefined : track.by.get(e)
-  const what = (e: Obj) => { const w = written(e); return w ? `the element written at ${w}` : placedBy(e) ? `${placedBy(e)}'s \`${e.id}\`` : `\`${e.id}\`` }
+  const what = (e: Obj) => {
+    const w = written(e)
+    if (track.filler.has(e)) return `layout slot \`${e.id}\`, filled by the element written at ${w}`
+    return w ? `the element written at ${w}` : placedBy(e) ? `${placedBy(e)}'s \`${e.id}\`` : `\`${e.id}\``
+  }
 
   // each reference's element, chosen before any id changes
   type Ref = { holder: Obj; p: RefKey | 'elementId'; to: Obj; path?: string; note?: string }
   const refs: Ref[] = []
+  const kinds = (p: RefKey | 'elementId') => (p === 'parentId' ? 'frames' : p === 'tableId' ? 'tables' : 'elements')
   const resolve = (id: string, p: RefKey | 'elementId', path: string | undefined, self?: Obj): Ref | null => {
     const cands = carriers(id).filter((e) => e !== self && mayName(p, e))
     if (!cands.length) return null
-    const kind = p === 'parentId' ? 'frames' : p === 'tableId' ? 'tables' : 'elements'
-    return { holder: self as Obj, p, to: cands[0], path, note: cands.length > 1 ? `names \`${id}\`, which ${cands.length} ${kind} on this slide carry; it means the first written of them, ${what(cands[0])}` : undefined }
+    const authors = !layoutSide(cands[0]) || track.filler.has(cands[0])
+    return { holder: self as Obj, p, to: cands[0], path, note: cands.length > 1 ? `names \`${id}\`, which ${cands.length} ${kinds(p)} on this slide had; it means ${authors ? 'the first of them the author wrote' : 'the first of them'}, ${what(cands[0])}` : undefined }
   }
+  const furnitureOf = (e: Obj) => { const b = track.by.get(e); return !track.from.has(e) && !track.filler.has(e) && !!b && b.endsWith('(`like`)') ? b : undefined }
+  const dropParent: Array<{ holder: Obj; id: string; by: string; own: boolean }> = []
   for (const k of els) for (const p of REFS) {
     const id = refOf(k, p)
     if (!id) continue
@@ -1150,8 +1183,12 @@ function resolveIds(slides: Obj[], si: number, track: Track, stats: ExpandStats)
     // made by expansion: the element of that id from the same source
     const src = (e: Obj) => track.from.get(e) ?? track.by.get(e)
     const same = els.find((e) => e !== k && e.id === id && src(e) === src(k) && mayName(p, e))
-    if (same) refs.push({ holder: k, p, to: same })
-    else { const r = resolve(id, p, undefined, k); if (r) refs.push({ ...r, note: undefined }) }
+    if (same) { refs.push({ holder: k, p, to: same }); continue }
+    // furniture whose frame stayed behind: on its own, never in another element's frame
+    const fb = furnitureOf(k)
+    if (fb && p === 'parentId') { dropParent.push({ holder: k, id, by: fb, own: els.some((e) => e !== k && e.id === id) }); continue }
+    const r = resolve(id, p, undefined, k)
+    if (r) refs.push({ ...r, note: undefined })
   }
   comments.forEach((c, j) => {
     if (typeof c.elementId !== 'string' || !c.elementId) return
@@ -1159,29 +1196,45 @@ function resolveIds(slides: Obj[], si: number, track: Track, stats: ExpandStats)
     if (r) refs.push({ ...r, holder: c })
   })
 
-  // one id, one element: the first in the author's order keeps it
+  // one id, one element: the layout's side keeps its ids, then the author's first
   const taken = new Set(els.map((e) => e.id))
   const keeper = new Map<unknown, Obj>()
-  for (const el of order) {
+  for (const el of idOrder) {
     const id = el.id as string
     const first = keeper.get(id)
     if (!first) { keeper.set(id, el); continue }
     const i = els.indexOf(el)
+    const was = what(el)
     let fresh = mintId(slide, el, i)
     for (let n = 2; taken.has(fresh); n++) fresh = `${mintId(slide, el, i)}-${n}`
     taken.add(fresh)
     el.id = fresh
-    const morphs = !el.morphId && slides.some((s, j) => j !== si && (s.elements as Obj[]).some((e) => (e.morphId || e.id) === id))
-    const tail = morphs ? `; it no longer morphs with \`${id}\` on other slides` : ''
-    const mine = written(el), theirs = written(first)
-    if (mine) stats.notes.push({ path: `${mine}/id`, reason: `id \`${id}\` is already used on this slide by ${theirs ? 'an element written before this one' : what(first)}, so this element is now \`${fresh}\`${tail}` })
-    else stats.notes.push({ path: theirs ? `${theirs}/id` : `/slides/${si}/elements/${i}/id`, reason: `this element keeps the id \`${id}\`; ${placedBy(el) ?? 'the element'}'s own \`${id}\` is now \`${fresh}\`${tail}` })
+    const mine = written(el) && !track.filler.has(el) ? written(el) : undefined
+    const by = layoutSide(first) ? `${what(first)} (a layout's elements and \`like\` furniture keep their ids)` : 'an element written before this one'
+    const note = mine
+      ? { path: `${mine}/id`, reason: `id \`${id}\` is already used on this slide by ${by}, so this element is now \`${fresh}\`` }
+      : { path: track.filler.has(el) ? `${written(el)}/id` : `/slides/${si}/${(placedBy(el) ?? '').endsWith('(`like`)') ? 'like' : 'layout'}`, reason: `${what(first)} keeps the id \`${id}\`; ${track.filler.has(el) ? `${was},` : `${placedBy(el) ?? 'the element'}'s own \`${id}\``} is now \`${fresh}\`` }
+    stats.notes.push(note)
+    if (!el.morphId) renamed.push({ note, id, si, el })
   }
 
   // an element that filled a slot answers to the id the author gave it: say so where something named it
-  const followed = new Map<Obj, number>()
-  for (const r of refs) { const g = given(r.to); if (g && (r.p === 'elementId' ? r.holder.elementId : refOf(r.holder, r.p as RefKey)) === g) followed.set(r.to, (followed.get(r.to) ?? 0) + 1) }
-  for (const [e, n] of followed) stats.notes.push({ path: `${written(e)}/id`, reason: `id \`${given(e)}\` is now \`${e.id}\`, the id it takes in the layout slot it fills; ${n} reference${n > 1 ? 's' : ''} to \`${given(e)}\` follow${n > 1 ? '' : 's'} it` })
+  const followed = new Map<Obj, { n: number; several: number }>()
+  for (const r of refs) {
+    const g = given(r.to)
+    if (!g || (r.p === 'elementId' ? r.holder.elementId : refOf(r.holder, r.p as RefKey)) !== g) continue
+    const f = followed.get(r.to) ?? { n: 0, several: 0 }
+    f.n++
+    if (r.note) f.several++
+    followed.set(r.to, f)
+  }
+  for (const [e, { n, several }] of followed) {
+    const refsTo = `${n} reference${n > 1 ? 's' : ''} to \`${given(e)}\``
+    const tail = several === 0 ? `${refsTo} follow${n > 1 ? '' : 's'} it`
+      : several === n ? `${refsTo} name${n > 1 ? '' : 's'} it as the first of several elements written with that id, as ${n > 1 ? 'each' : 'its'} note says`
+      : `${refsTo} name${n > 1 ? '' : 's'} it (${several} as the first of several elements written with that id, as ${several > 1 ? 'their notes say' : 'its note says'})`
+    stats.notes.push({ path: `${written(e)}/id`, reason: `id \`${given(e)}\` is now \`${e.id}\`, the id it takes in the layout slot it fills; ${tail}` })
+  }
 
   // every reference to its element's id, as it now is
   for (const r of refs) {
@@ -1189,6 +1242,10 @@ function resolveIds(slides: Obj[], si: number, track: Track, stats: ExpandStats)
     if (r.p === 'elementId') r.holder.elementId = id
     else setRef(r.holder, r.p, id)
     if (r.note && r.path) stats.notes.push({ path: `${r.path}/${refPath(r.p)}`, reason: `${r.p === 'elementId' ? 'the comment' : `\`${refPath(r.p).replace('/', '.')}\``} ${r.note}, now \`${id}\`` })
+  }
+  for (const { holder, id, by, own } of dropParent) {
+    delete holder.parentId
+    stats.notes.push({ path: `/slides/${si}/like`, reason: `${by}'s \`${holder.id}\` sat in frame \`${id}\` there, which is not copied here${own ? ` (this slide has its own \`${id}\`)` : ''}, so it is placed on its own` })
   }
 }
 
