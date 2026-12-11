@@ -62,7 +62,7 @@ export const ENTRIES = [
   { rig: 'test-check.mjs', tier: 'fast', why: 'the planner, tiers, cache and sweep gate, against a scratch repository' },
 
   // ---- fuzzers: a shallow pass in the quick check, the deep one in the sweep
-  { rig: 'test-skill-scripts-fuzz.mjs', tier: 'fast', why: 'the skill scripts never answer with a stack trace: 4 fuzzed decks per script and every named case here (about a second idle, under 5 s on a machine loaded four times over), 200 in the sweep', sweepEnv: { FUZZ_COUNT: '200' } },
+  { rig: 'test-skill-scripts-fuzz.mjs', tier: 'fast', why: 'the skill scripts never answer with a stack trace: 4 fuzzed decks per script and every named case here, with the argument and refusal runs the package rig used to make (about 80 short script runs, 4 s of CPU; 8.6 s on four cores under a load of 20, where the package rig went from 10.3 s to 6.3 s), 200 in the sweep', sweepEnv: { FUZZ_COUNT: '200' } },
   { rig: 'test-skill-stale-colour.mjs', tier: 'full', why: 'drives a browser: drive.cjs on about twenty decks beside an oracle that recolours each in the app (108 s here on four cores under a load of 15); 6 seeded decks in a full check, 30 in the sweep', sweepEnv: { SEEDS: '30' } },
 
   // ---- the headless loads: one browser boot per app, when its shell is built
