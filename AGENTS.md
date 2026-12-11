@@ -140,14 +140,17 @@ the element's `/id`. A text's `html` (or `md`) is a string: a number is taken
 as its digits, `null` as an empty text (the slot keeps its prompt), and an
 object, list or boolean is left out, each with a note at its path; with both,
 a string wins over a number and `html` over `md`. `text` is not a key of a
-text element (write `html` or `md`). When several elements on a slide carry
-one id, the first in your order keeps it (an element in a slot counts where
-you wrote it; the layout's own elements and `like` furniture count after all
-of yours) and the others are renamed. A frame child, connector end, chart
-`source.tableId` or comment naming that id means the first of them (a frame
-child only a frame, a chart only a table), including an element you placed
-in a slot by the id you gave it; when there was a choice, `dropped` says
-which one it stayed on. An `image` role takes
+text element (write `html` or `md`). The layout's own elements, the slots
+you fill (an element in a slot takes the slot's id) and `like` furniture keep
+their ids, because the editor finds a slot by its id; an element of yours
+with one of those ids, or with an id you already used on the slide, is
+renamed. A frame child, connector end, chart `source.tableId` or comment
+naming an id means the first of your own elements with it, in the order you
+wrote them (one renamed, or one you placed in a slot, by the id you gave it),
+and the layout's or the furniture's only when none of yours has it; never
+the element that holds the reference, a frame child only a frame, a chart
+only a table. When there was a choice, `dropped` says which one it stayed
+on. An `image` role takes
 an image element and puts the picture in the slot; a `chart` role takes a chart
 or a table the same way. In `stats`, `big-number`, `timeline` and
 `chart-figures` the slots sit in auto-layout frames and follow the deck's
@@ -272,7 +275,8 @@ out follows them:
   each with `"component": { "id": …, "key": …, "main": true }`.
 - `"like": "<slide id>"` on a slide starts it from an earlier slide: its
   background (and binding), transition and recurring furniture (elements whose
-  ids recur on other slides, such as a logo or footer).
+  ids recur on other slides, such as a logo or footer; never that slide's
+  layout, and none of an id this slide already has).
 
 ```json
 { "compact": true,

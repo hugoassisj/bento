@@ -109,14 +109,19 @@ pre-1.0.
   that is not text at all, loading the deck failed outright. A number now
   shows as written, an empty value leaves the slot's prompt, anything else
   is left out, and the load report says which element and why.
-- **When two things on a slide share a name, the first one written wins.**
-  In a deck an assistant loads, a frame named like part of the layout (its
-  row of statistics, a column) keeps that name and the boxes put inside it,
-  instead of handing them to the layout's own row, where they pushed the
-  statistics aside. A line or a comment aimed at a shared name goes to the
-  first thing written with it, the layout's own parts counting last, and
-  the load report says where it went; a line drawn to a title placed by its
-  role reaches that title.
+- **Your own frame keeps its contents beside a layout's.** In a deck an
+  assistant loads, a frame named like part of the layout (its row of
+  statistics, a column) keeps the boxes put inside it, instead of handing
+  them to the layout's own row, where they pushed the statistics aside. The
+  layout keeps its own names, so Apply layout no longer deletes such a frame
+  or picture, a double-click still opens the row's empty slots, and a title
+  still morphs with the title before it. A line or a comment aimed at a
+  shared name goes to the first of your own things with it, and the load
+  report says where it went; a line drawn to a title placed by its role
+  reaches that title.
+- **A slide `like` another no longer copies its layout.** A two-statistic
+  slide started from a three-statistic one closes up to two columns instead
+  of showing an empty third.
 
 ## [1.3.0] — 2026-11-22
 

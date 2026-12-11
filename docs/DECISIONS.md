@@ -18573,3 +18573,71 @@ quick check, mixing slot fillers, author elements, layout elements and
 loader), `scripts/test-slides-compact-layouts.ts` (every repro from both
 FU-70 reviews) and `scripts/test-slides-compact-layout-roles-browser.mjs`
 (the line drawn from the title, the child drawn inside the layout's row).
+
+## 2026-12-11 — slides: a layout's ids stay with the layout; author references resolve among the author's own (FU-81)
+
+**Replaces** "one resolver for every reference by id in compact input (FU-70
+round 2)" (2026-12-05). Its ordering ranked the layout's own elements after
+everything the author wrote, so an author element written first kept a
+layout element's id. The editor finds a slot by its id (`model.ts`
+`applyLayout`, the frame layouts' double-click in `editor.ts` and
+`editor/canvas.ts` `framedPlaceholderAt`, morph by `morphId || id`), so Apply
+layout deleted that element, the double-click stopped opening the row's
+slots and morph paired the wrong element. Still one resolver
+(`resolveIds` in `slides/src/compact.ts`), now with this rule:
+
+- **Ids.** The layout's own elements, the slots the author filled (a filler
+  IS the slot and carries its id, a stacked `<slot>-N` too) and `like`
+  furniture keep their ids. Then the author's other elements (and a `use`
+  copy's members, at the `use`), in the order written: the first to carry an
+  id nobody before it carries keeps it. Every other carrier is renamed
+  `<slideId>-<type>-<index>` (suffixed if taken), with one note at its
+  written `/id` naming who kept the id; when another slide carries that id
+  and the element has no `morphId`, the note adds that it no longer morphs
+  with it.
+- **References the author wrote** (a frame child's `parentId`, a connector's
+  `from.el` / `to.el`, a chart's `source.tableId`, a comment's `elementId`):
+  the candidates are the elements with that id in the author's order: each
+  element the author wrote at the place it was written (by the id written,
+  renamed or not; a filler by the slot's id and by the id the author gave
+  it; a copy's member at its `use`), then furniture, then the layout's own.
+  So a layout or furniture element is meant only when no element of the
+  author's has the id. A reference never names its own element; a
+  `parentId` considers frames only, a `source.tableId` tables only. The
+  reference takes the first candidate; with more than one, one note at the
+  reference's path names it. A filler whose given id was named says so once
+  at its `/id`, and when those references had a choice the note says they
+  name it as the first of several, not that they simply follow it. With no
+  candidate the reference is left as written.
+- **References expansion made** (a layout's item in its row, a slot's
+  content in its item, a copy's member in its frame, furniture in its own
+  frame) bind to the element of that id from the same source.
+- **`like` furniture** (FU-38): the source slide's elements whose ids recur
+  on another slide, never a role'd slot, under this slide's own. Stated here
+  because the resolver depends on it: furniture of an id the slide already
+  carries (its own element or its layout's) is skipped, so furniture never
+  displaces anything. New: a layout's own elements (its frames, its filled
+  slots) are never furniture, nor is an author element its layout displaced
+  on the source (renamed there), and of two the author wrote there with one
+  id only the one that kept it. Furniture whose frame was not copied (the
+  slide has its own element of that id) is placed on its own with a note at
+  `/slides/N/like`, never in another element's frame.
+- **Ruled out:** builds (`fx`) sit on the element and move with it; `groupId`
+  and `group` are tags shared on purpose; `link` names a slide or a URL; a
+  `use`'s `component` names a component.
+- **Not changed:** a load note the gate writes after expansion (an unknown
+  type, an invalid value) carries the element's index in the expanded slide,
+  not the index written, on a layout slide. That predates AI-09 (the same on
+  `main` at `86fb9bc`); left as it is.
+
+Guarded by `scripts/test-slides-compact-layouts.ts` (Apply layout through
+the editor's `applyLayout`, morph keys, `like` 3 → 2 statistics, furniture
+on its own, every repro of the FU-70 reviews; a sample of the role orderings
+in the quick check, every ordering in the sweep, `ORDERS=all`),
+`scripts/test-slides-agent-decks.ts` (a property whose oracle restates this
+rule, with `like` sources on a layout of their own: 400 slides in the quick
+check, 5,000 in the sweep) and
+`scripts/test-slides-compact-layout-roles-browser.mjs` (Apply layout by
+clicks with the same and another layout, the double-click in a Statistics
+row beside an author frame `lst-row`, the morph ghost, the two-column
+geometry of the `like` slide).
