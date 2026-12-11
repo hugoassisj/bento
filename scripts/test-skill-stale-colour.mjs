@@ -229,7 +229,9 @@ try {
     ok(set(res.r2swap.stale) === 'card:fill card:shadow.color loose:color lt:layouts[0].elements[0].color', `after a swap: the unbound ink, the white card, the shadow under a ref on the whole shadow (the app ignores it), the layout's unbound title; the bound text, layout body and backgrounds are not (${set(res.r2swap.stale)})`)
     const m = res.moved.stale
     ok(set(m) === ':theme.chartPalette[0] c:option.color[0] c:option.series[0].areaStyle.color.colorStops[0].color loose:color', `the accent moved to accent2: every unbound coral copy, not the bound text (${set(m)})`)
-    ok(m.filter((f) => f.path !== 'color').every((f) => /This path cannot carry a themeRefs binding \(the app does not re-derive it from the theme\), so write the new colour #2A9D8F there, or leave it if it is meant to keep the colour accent2 now holds/.test(f.message)), 'chartPalette and the chart colours: write the new colour (no binding is possible there)')
+    // the colour to write keeps the copy's own alpha: the 0.35 area stop gets the new accent at 0.35, not opaque
+    const newAt = (f) => (/colorStops/.test(f.path) ? 'rgba\\(42,157,143,0\\.35\\)' : '#2A9D8F')
+    ok(m.filter((f) => f.path !== 'color').every((f) => new RegExp(`This path cannot carry a themeRefs binding \\(the app does not re-derive it from the theme\\), so write the new colour ${newAt(f)} there, or leave it if it is meant to keep the colour accent2 now holds`).test(f.message)), `chartPalette and the chart colours: write the new colour, at the copy's own alpha (no binding is possible there) (${m.find((f) => /colorStops/.test(f.path))?.message})`)
     ok(/Bind it: themeRefs \{"color": "accent1"\}.*or bind it to accent2 instead/.test(m.find((f) => f.element === 'loose')?.message ?? ''), 'the loose text: bind it, or bind it to accent2 to keep the colour')
   }
 

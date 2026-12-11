@@ -228,6 +228,21 @@ function rgbOf(token) {
   return [0, 8, 4].map((n) => Math.round(255 * (lig - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)))))
 }
 const coloursIn = (text) => (String(text).match(COLOUR) || []).map((m) => ({ text: m, rgb: rgbOf(m) })).filter((c) => c.rgb)
+/** A colour's alpha, 0 to 1 (1 when it writes none): #rgba, #rrggbbaa, rgba(), hsla(), "/ alpha". */
+function alphaOf(token) {
+  const t = token.toLowerCase()
+  if (t[0] === '#') { const h = t.slice(1); return h.length === 4 ? parseInt(h[3] + h[3], 16) / 255 : h.length === 8 ? parseInt(h.slice(6), 16) / 255 : 1 }
+  const parts = t.slice(t.indexOf('(') + 1, -1).split(/[\s,/]+/).filter(Boolean)
+  if (parts.length < 4) return 1
+  const a = parts[3].endsWith('%') ? parseFloat(parts[3]) / 100 : parseFloat(parts[3])
+  return Number.isFinite(a) ? Math.min(1, Math.max(0, a)) : 1
+}
+/** `colour` written at the alpha `like` has: itself when that is 1, else rgba() ("#E8B04B" like "rgba(255,158,138,0.35)" is "rgba(232,176,75,0.35)"). */
+function atAlphaOf(colour, like) {
+  const a = alphaOf(like), rgb = typeof colour === 'string' ? rgbOf(colour) : null
+  if (a >= 1 || !rgb) return colour
+  return `rgba(${rgb.join(',')},${+a.toFixed(3)})`
+}
 const sameRgb = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 1)
 /** A string that is one colour and nothing else ("#ff9e8a", "rgba(0, 0, 0, .3)"). */
 const pureColour = (s) => { if (typeof s !== 'string') return null; const c = coloursIn(s); return c.length === 1 && s.trim().toLowerCase() === c[0].text.toLowerCase() ? c[0] : null }
@@ -400,11 +415,11 @@ function staleColours(oldTheme, doc, opts = {}) {
       message = `${pre}${path} is still ${as}${as.toLowerCase() === String(s.was).toLowerCase() ? '' : ` (the colour of ${s.was})`}, the old theme ${named}. `
       message += canBind
         ? `Bind it: themeRefs {"${dotted(path)}": "${slotOf(s.k)}"} makes the app write the slot's colour there now and after every theme edit${moved.length ? `, or bind it to ${moved.join(' or ')} instead, which now ${moved.length > 1 ? 'hold' : 'holds'} the old colour, if it is meant to keep that colour` : ''}.`
-        : `This path cannot carry a themeRefs binding (the app does not re-derive it from the theme), so write the new colour ${after[s.k]} there${moved.length ? `, or leave it if it is meant to keep the colour ${moved.join(' and ')} now ${moved.length > 1 ? 'hold' : 'holds'}` : ''}.`
+        : `This path cannot carry a themeRefs binding (the app does not re-derive it from the theme), so write the new colour ${atAlphaOf(after[s.k], as)} there${moved.length ? `, or leave it if it is meant to keep the colour ${moved.join(' and ')} now ${moved.length > 1 ? 'hold' : 'holds'}` : ''}.`
     } else {
       message = `${pre}${path} is still ${as}, the value token $${tok.name} had in mode "${tok.om}"; it now says ${tok.n.text} in mode "${tok.nm}". `
       message += canBind ? `Write ${tok.n.text} there and bind it: themeRefs {"${dotted(path)}": "$${tok.name}"}, both in one edit, since on load the app drops a token binding whose literal is not the token's value.`
-        : `This path cannot carry a binding to the token, so write the new colour ${tok.n.text} there, unless the old one is meant to stay.`
+        : `This path cannot carry a binding to the token, so write the new colour ${atAlphaOf(tok.n.text, as)} there, unless the old one is meant to stay.`
     }
     out.push({ severity: 'warning', code: 'stale-colour', ...at, path: pre + path, message })
   }
