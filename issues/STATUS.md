@@ -70,7 +70,7 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | FH-01 | fh-01-placeholder-prompt-not-content | main | ready | confirming review PASSED 2026-12-03 ([`reviews/FH-01-02-03-confirm.md`](reviews/FH-01-02-03-confirm.md)). P0; +66 B; upstream candidate |
 | FH-02 | fh-02-tab-in-plain-text-box | FH-01 | carried | round 3 (final) FAILED 2026-12-05 ([`reviews/FH-02-FH-03-round-3.md`](reviews/FH-02-FH-03-round-3.md)) on three small defects: a false decision line about code blocks; a whitespace-only text after a break makes the next line move; a selection edge between list items loses the selection. A–D fixed; 2,700-box checker otherwise clean; behaves like `main`. Carried by FU-76. +2,565 B over FH-01 |
 | FH-03 | fh-03-caret-where-clicked | FH-02 | carried | round 3 (final) failed only through FH-02; its own code passed (caret 48/48, touch 29/29). Carried by FU-76. +755 B |
-| FU-76 | fu-76-tab-whitespace-and-list-edges | FH-03 | review | implemented 2026-12-11 (tip `daeade59`): whitespace-only text (nbsp included) never makes a line count; `settleSelection` moves container-level edges into adjacent text without crossing a `<br>`, ⌘Z restores the original; decision line and nits fixed. Tab rig 100/100 (94/99 on base); edge sweep 174/174 (169); reviewer fuzzers 16×250 and own 824-edge checker clean. +528 B over FH-03. Round 1 owed |
+| FU-76 | fu-76-tab-whitespace-and-list-edges | FH-03 | review | round 1 FAILED 2026-12-11 ([`reviews/FU-76-round-1.md`](reviews/FU-76-round-1.md)): a bullet holding only a no-break space moves when it should not and stays when selected (real input); a bolded space between words no longer counts; settling changes which empty items count (API only). Round-3 findings fixed; 552 real-gesture cases otherwise match FH-03. +528 B. Fixing; round 2 after |
 | FH-05 | fh-05-empty-state-title-layout | FH-01 | ready | |
 | FH-06 | fh-06-drop-image-on-canvas | main | ready? | |
 | FH-10 | fh-10-toasts-announced | main | ready | |
@@ -98,7 +98,7 @@ Every branch's added or changed rigs and upstream's quick check were run on the 
 
 The owner's instruction on 2026-12-03: continue the original plan, solve every planned issue ruthlessly, **no bugs allowed** (any reproducible defect in a branch's own code fails its review). Rule-skipped issues (format change, needs upstream, kernel, proposal, parked) stay skipped unless named. Batches of about five agents; this list is the order.
 
-1. **In flight:** FU-71 round-1 fix (carries AI-07 + FU-48); FU-74 round 1 review (carries the Replace from JSON stack); FU-76 round 1 review (carries FH-02 + FH-03); FU-78 round 1 review (carries the skill stack); FU-70 implementation (carries AI-09 + AI-09b).
+1. **In flight:** FU-71 round-1 fix (carries AI-07 + FU-48); FU-74 round 1 review (carries the Replace from JSON stack); FU-76 round-1 fix (carries FH-02 + FH-03); FU-78 round 1 review (carries the skill stack); FU-70 implementation (carries AI-09 + AI-09b).
 2. Reviews owed: MP-13 round 3, FU-35 round 1 (with DS-10), FU-36 round 1 (with AI-12). Confirmation reviews for the wave-1 "ready?" branches, grouped: FH-01 + FH-02 + FH-03; MP-03 + MP-07 + DS-08 + DS-09; DT-02 + MP-06 + FH-06.
 3. Reworks whose findings were lost (audit, fix, then review): F-01, DS-01, DS-11, MP-12, DT-03, DT-10.
 4. Revive dependents once parents pass: F-02, DS-02 (F-01); SC-04 (SC-01); DT-07 (DT-03); AI-15, AI-16, AI-18 (AI-07, FU-39, FU-36); AI-17 (AI-01, AI-04).
