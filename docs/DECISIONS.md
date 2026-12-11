@@ -18395,3 +18395,22 @@ loss) change role placement. When any of them lands the rows fail; whoever
 builds the next skill package re-measures each row with `loadDoc` and
 rewrites the table, the gotcha and the rows together, instead of relaxing
 the test.
+
+## 2026-12-11 — The skill's stale-colour check asks the app, not a copy of its rules
+
+`drive.cjs`'s `stale-colour` check failed three review rounds (FU-63) by
+re-implementing how the app binds colours. Each time it got one rule wrong:
+refs on a whole object, shadow tokens, inactive token modes, which paths can
+carry a ref. It now asks the app. In a separate page it loads the deck, sets
+every changed slot and colour token to a sentinel and lets the editor's own
+derive run through an undo and a redo, so nothing is stored or saved. A
+string that does not move is one the theme does not reach. Whether a path
+can carry a binding is answered the same way: a copy with trial refs goes
+through the app's load gate and derive.
+
+Keep it that way. A change to the app's binding rules (FU-79 may make a ref
+on a whole `fillGradient` or `shadow` work, or refuse it) needs no change to
+`drive.cjs`. If the check misreports, fix how it asks the app, not by adding
+a rule beside it. `scripts/test-skill-stale-colour.mjs` holds the report to an
+oracle that recolours the deck in the Tokens tab and diffs what the canvas
+draws.
