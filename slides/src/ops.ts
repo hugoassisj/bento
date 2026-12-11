@@ -233,7 +233,7 @@ const wayOut = (c: El, id: string) => {
 /** a reason with more said after it: what is said last (advice ending in an
  *  op list to send) is kept whole, and what came before is cut to make room */
 const addReason = (was: string | undefined, say: string) =>
-  !was ? cut(say, REASON_MAX) : was.length + 2 + say.length <= REASON_MAX || say.length > REASON_MAX - 40 ? cut(`${was}; ${say}`, REASON_MAX) : `${cut(was, REASON_MAX - say.length - 3)}; ${say}`
+  !was ? cut(say, REASON_MAX) : was.length + 2 + say.length <= REASON_MAX || say.length > REASON_MAX - 4 ? cut(`${was}; ${say}`, REASON_MAX) : `${cut(was, REASON_MAX - say.length - 3)}; ${say}`
 /** a value as a reply quotes it: short, whatever was sent */
 const short = (v: unknown) => cut(JSON.stringify(v) ?? String(v), 60)
 /** Where two values first differ, key order aside (the gate rebuilds objects
@@ -1218,7 +1218,8 @@ function unsettled(doc: BentoDoc, list: Op[], r: OpsOutcome, san: Sanitizers, fr
   // every connector in a frame that keeps moving there has to leave it
   const tcs = tn < 0 ? [] : (doc.slides[tn].elements as El[]).filter((c) => c.parentId && (c.from || c.to) && pre.includes(`${doc.slides[tn].id}/${c.id}`))
   const tw = tcs.length ? `${tn + 1}/${eid}` : undefined
-  const tops = JSON.stringify(tcs.map((c) => wayOut(c, `${tn + 1}/${c.id}`)))
+  // (by slide id: it holds whether or not this patch moves slides)
+  const tops = JSON.stringify(tcs.map((c) => wayOut(c, `${doc.slides[tn].id}/${c.id}`)))
   for (const k of bad) {
     const x = r.replies[k]
     x.ok = false
@@ -1248,7 +1249,9 @@ function stillMoving(doc: BentoDoc, r: OpsOutcome, stuck: string[], pre: string[
     const cs = els.filter((x) => x.parentId && (x.from || x.to) && pre.includes(`${sid}/${x.id}`))
     const out = (c: El) => !now.some((x) => x.id === c.id && x.parentId)
     const rest = cs.filter((c) => !out(c)), mine = cs.some((c) => c.id === eid && out(c))
-    const ops = (l: El[]) => JSON.stringify(l.map((c) => wayOut(c, a(c.id))))
+    // the list names the slide by id: it holds whether or not this patch
+    // (taken in part, or moving or adding slides) renumbers the deck
+    const ops = (l: El[]) => JSON.stringify(l.map((c) => wayOut(c, `${sid}/${c.id}`)))
     const gone = cs.filter((c) => wayOut(c, '').op === 'delete')
     // named by frame: "connectors 2/cl, 2/cl2 in frame cf"
     const frames = [...new Set(cs.map((c) => c.parentId!))]
@@ -1259,10 +1262,12 @@ function stillMoving(doc: BentoDoc, r: OpsOutcome, stuck: string[], pre: string[
         : `take ${cs.length > 1 ? 'them' : 'it'} out of the frame, in this patch or before it${gone.length ? ` (${gone.map((c) => a(c.id)).join(', ')} ${gone.length > 1 ? 'have' : 'has'} grown past what a deck holds, so ${gone.length > 1 ? 'they go' : 'it goes'})` : ''}: send ${ops(cs)}`]
     const x = r.replies[i]
     let say = `${eid ? a(eid) : `slide ${n + 1}`} keeps moving before this patch (${cause}), so a write to it cannot be confirmed: ${way}`
-    // the op list is what has to arrive whole: the names go first if need be
-    if (say.length > REASON_MAX) say = say.replace(` (${cause})`, ` (connectors in frame${frames.length > 1 ? 's' : ''} ${frames.join(', ')} move it)`)
+    // the op list is what has to arrive whole: the names go first if need
+    // be (room is kept for the start of a reason the op already has)
+    const room = REASON_MAX - (x.reason ? Math.min(x.reason.length, 57) + 3 : 0)
+    if (say.length > room) say = say.replace(` (${cause})`, ` (connectors in frame${frames.length > 1 ? 's' : ''} ${frames.join(', ')} move it)`)
     // too many to list in a reason: how to find them instead
-    if (say.length > REASON_MAX) say = `${say.slice(0, say.indexOf(': ') + 2)}all ${cs.length} connectors in frame${frames.length > 1 ? 's' : ''} ${frames.join(', ')} must leave in one patch, each with "parentId": null (outline({ slide: ${n + 1} }) lists them)`
+    if (say.length > room) say = `${say.slice(0, say.indexOf(': ') + 2)}all ${cs.length} connectors in frame${frames.length > 1 ? 's' : ''} ${frames.join(', ')} must leave in one patch, each with "parentId": null (outline({ slide: ${n + 1} }) lists them)`
     // one op writing two elements there: the way out is said once
     if (x.reason?.includes(say) || (rest.length && x.reason?.includes(`send ${ops(cs)}`))) continue
     x.ok = false

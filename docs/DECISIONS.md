@@ -18443,3 +18443,6 @@ only one loops.
   running, a cycle with several connectors grows them past what the gate
   takes, and any set on such an element is refused for that field. The list
   then deletes it instead of taking it out, so it still settles the slide.
+- **The list names slides by id** (`cx/cl`), not by position: a patch taken
+  in part that moves or adds slides renumbers the deck, and the list still
+  has to be sendable as it is.

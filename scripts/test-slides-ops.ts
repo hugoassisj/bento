@@ -874,9 +874,9 @@ console.log('\na deck that keeps moving before the patch: no write to what moves
   const same = JSON.stringify(m)
   // the review's two repros: refused, naming the element, the cause and the way out
   const fw = rep(sweep(m, [{ op: 'set', id: '2/cf', w: 900 }]))
-  ok(!fw.ok && !fw.committed && why(fw, 0) === '2/cf keeps moving before this patch (connector 2/cl in frame cf moves it), so a write to it cannot be confirmed: take it out of the frame, in this patch or before it: send [{"op":"set","id":"2/cl","parentId":null}]' && JSON.stringify(m) === same, `the frame's width is refused (${why(fw, 0)})`)
+  ok(!fw.ok && !fw.committed && why(fw, 0) === '2/cf keeps moving before this patch (connector 2/cl in frame cf moves it), so a write to it cannot be confirmed: take it out of the frame, in this patch or before it: send [{"op":"set","id":"cx/cl","parentId":null}]' && JSON.stringify(m) === same, `the frame's width is refused (${why(fw, 0)})`)
   const cw = rep(sweep(m, [{ op: 'set', id: '2/cl', w: 50 }]))
-  ok(!cw.ok && why(cw, 0) === '2/cl keeps moving before this patch (a connector in frame cf), so a write to it cannot be confirmed: take it out of the frame, in this patch or before it: send [{"op":"set","id":"2/cl","parentId":null}]', `the connector's width is refused (${why(cw, 0)})`)
+  ok(!cw.ok && why(cw, 0) === '2/cl keeps moving before this patch (a connector in frame cf), so a write to it cannot be confirmed: take it out of the frame, in this patch or before it: send [{"op":"set","id":"cx/cl","parentId":null}]', `the connector's width is refused (${why(cw, 0)})`)
   // any op that writes it or places something in its frame, unchanged or not
   const writes: [string, unknown][] = [
     ['a fill on a frame child that moves', { op: 'set', id: '2/rb', fill: '#ff0000' }],
@@ -884,10 +884,10 @@ console.log('\na deck that keeps moving before the patch: no write to what moves
     ['an insert into the moving frame', { op: 'insert', slide: 2, type: 'shape', shape: 'rect', w: 40, h: 40, fill: '#00ff00', parentId: '2/cf' }],
     ['a reorder in the moving frame (of a child that does not move)', { op: 'set', id: '2/ra', at: 2 }],
   ]
-  for (const [what, op] of writes) { const R = rep(sweep(m, [op])); ok(!R.ok && why(R, 0).endsWith('so a write to it cannot be confirmed: take it out of the frame, in this patch or before it: send [{"op":"set","id":"2/cl","parentId":null}]'), `${what} is refused (${why(R, 0)})`) }
+  for (const [what, op] of writes) { const R = rep(sweep(m, [op])); ok(!R.ok && why(R, 0).endsWith('so a write to it cannot be confirmed: take it out of the frame, in this patch or before it: send [{"op":"set","id":"cx/cl","parentId":null}]'), `${what} is refused (${why(R, 0)})`) }
   // a slide added from it would move as well: the way out is the original's
   const dup = rep(sweep(m, [{ op: 'add', after: 2, from: 2, id: 'dupcx' }]))
-  ok(!dup.ok && why(dup, 0).includes('dupcx/cl (a connector in frame cf) keeps moving; so does 2/cl before this patch: send [{"op":"set","id":"2/cl","parentId":null}] first'), `add … from it is refused with the original's way out (${why(dup, 0)})`)
+  ok(!dup.ok && why(dup, 0).includes('dupcx/cl (a connector in frame cf) keeps moving; so does 2/cl before this patch: send [{"op":"set","id":"cx/cl","parentId":null}] first'), `add … from it is refused with the original's way out (${why(dup, 0)})`)
   // ops that write nothing that moves are taken; with partial, beside a refused one
   const fine = sweep(m, [{ op: 'notes', slide: 2, text: 'still mine' }, { op: 'set', id: '2/ra', fill: '#123456' }, { op: 'edits', id: '1/pt', text: 'Kept' }])
   const fn = fine.next ? settleDeck(fine.next).doc : m
@@ -915,7 +915,7 @@ console.log('\na deck that keeps moving before the patch: no write to what moves
   // to leave, as one op list, and sending it as it is settles the slide
   const line = (id: string, y: number) => ({ ...cyc.elements[3], id, y })
   const many = (n: number): BentoDoc => ({ ...st, slides: [plain as any, { ...cyc, elements: [...cyc.elements, ...[line('cl2', 400), line('cl3', 320)].slice(0, n - 1)] } as any] })
-  const list = (ids: string[]) => JSON.stringify(ids.map((id) => ({ op: 'set', id: `2/${id}`, parentId: null })))
+  const list = (ids: string[]) => JSON.stringify(ids.map((id) => ({ op: 'set', id: `cx/${id}`, parentId: null })))
   for (const n of [2, 3]) {
     const d = many(n), ids = ['cl', 'cl2', 'cl3'].slice(0, n), names = `${ids.map((id) => `2/${id}`).join(', ')} in frame cf`
     const one = rep(sweep(d, [{ op: 'set', id: '2/cl', parentId: null }]))
@@ -931,6 +931,14 @@ console.log('\na deck that keeps moving before the patch: no write to what moves
     ok(rep(go).committed && gd.moving.length === 0 && rep(then).committed && at(settleDeck(then.next!).doc, 'cf').w === 900, `${n} connectors: the advice sent as it is is taken, the deck settles, and the refused write then holds (${gd.moving.join(', ') || 'settled'})`)
   }
   {
+    // taken in part with its slide moved: the list still names the right
+    // connectors on the deck as committed (by slide id), and settles it
+    const R = sweep(m, [{ op: 'move', slide: 2, to: 1 }, { op: 'set', id: '2/cf', w: 900 }], { partial: true })
+    const adv = JSON.parse(/send (\[.*\])$/.exec(why(rep(R), 1))?.[1] ?? '[]')
+    const go = R.next ? sweep(R.next, adv) : R
+    ok(rep(R).committed && R.next!.slides[0].id === 'cx' && rep(go).committed && moving(go.next!).length === 0, `with partial and its slide moved, the advice sent as it is still settles the slide (${why(rep(R), 1)})`)
+  }
+  {
     // a cycle left running grows its connectors past what the gate takes
     // (a set on one is refused for that): the advice deletes that one
     const d = JSON.parse(JSON.stringify(many(2))) as BentoDoc, sl = d.slides[1] as Obj
@@ -938,18 +946,18 @@ console.log('\na deck that keeps moving before the patch: no write to what moves
     const R = rep(sweep(d, [{ op: 'set', id: '2/cf', fill: '#ff0000' }]))
     const adv = JSON.parse(/send (\[.*\])$/.exec(why(R, 0))?.[1] ?? '[]')
     const go = sweep(d, adv)
-    ok(!R.ok && why(R, 0).includes('(2/cl has grown past what a deck holds, so it goes): send [{"op":"delete","id":"2/cl"},{"op":"set","id":"2/cl2","parentId":null}]') && rep(go).committed && moving(go.next!).length === 0, `a connector grown past the gate's range: the advice deletes it, takes the other out, and the slide settles (${why(R, 0)})`)
+    ok(!R.ok && why(R, 0).includes('(2/cl has grown past what a deck holds, so it goes): send [{"op":"delete","id":"cx/cl"},{"op":"set","id":"cx/cl2","parentId":null}]') && rep(go).committed && moving(go.next!).length === 0, `a connector grown past the gate's range: the advice deletes it, takes the other out, and the slide settles (${why(R, 0)})`)
   }
   {
     // however many there are, the list arrives whole: a reason is bounded,
     // and what it cuts is never the op list
     const d = many(1), sl = d.slides[1] as Obj
-    sl.elements.push(...Array.from({ length: 7 }, (_, k) => line(`connector-${k + 2}`, 300 + 10 * k)))
+    sl.elements.push(...Array.from({ length: 6 }, (_, k) => line(`connector-${k + 2}`, 300 + 10 * k)))
     const ids = sl.elements.filter((e: Obj) => e.from).map((e: Obj) => e.id)
     const R = rep(sweep(d, [{ op: 'set', id: '2/cf', at: 1, w: 900 }]))
     const adv = /send (\[.*\])$/.exec(why(R, 0))?.[1] ?? ''
     ok(!R.ok && adv === list(ids) && why(R, 0).length <= 601 && why(R, 0).startsWith('at: not in a') && why(R, 0).includes('; 2/cf keeps moving before this patch (connectors in frame cf move it)'), `${ids.length} connectors: the reason ends with the whole op list, their names left to it to make room (${why(R, 0).length} characters, ${adv.length} of them the list)`)
-    sl.elements.push(...Array.from({ length: 5 }, (_, k) => line(`connector-${k + 9}`, 370 + 10 * k)))
+    sl.elements.push(...Array.from({ length: 6 }, (_, k) => line(`connector-${k + 8}`, 360 + 10 * k)))
     const L = rep(sweep(d, [{ op: 'set', id: '2/cf', w: 900 }]))
     ok(!L.ok && why(L, 0).endsWith('so a write to it cannot be confirmed: all 13 connectors in frame cf must leave in one patch, each with "parentId": null (outline({ slide: 2 }) lists them)'), `13 connectors, too many to list: the reason says how many and where to find them (${why(L, 0)})`)
   }
