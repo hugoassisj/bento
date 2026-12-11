@@ -170,3 +170,33 @@ Commit messages that mention a product name or "session" and cannot be reworded 
   - #1101 "Morph blueprint mode": adds a per-element `morph: { animatePath, duration, infinite }` and edits the Animate inspector and `present.ts`. Overlaps `MP-05`; sits beside `MP-02` and `MP-12`. Do not build `MP-05` until this settles.
   - #1082 "brand a slide deck": a custom logo and name in the editor's top bar (`theme.brand`). No overlap with theme presets (`F-02`), but it edits the same schema and model files.
 - Upstream PR #532 (the Assistant) has not moved since September.
+
+## What upstream changed (86fb9bc → a787d6c4, checked 2026-12-11), and what it means here
+
+The fork's `main` is 30 commits behind upstream and has nothing of its own. Upstream released slides 1.3.1 (2026-12-05) and 1.3.2 (2026-12-10). **Nothing below has been applied yet:** every branch is still on `86fb9bc`.
+
+**Rules that changed (bind every branch once the base moves)**
+
+- **Mutant suites are gone** (#1123): `scripts/test-mutant-anchors.mjs` and every `*-mutants` rig are removed. Drop that command from the briefs when the base moves.
+- **Red on base** (#1123, #1125; #1143 open): `node scripts/check.mjs --affected` now runs each changed rig against the base's source, and it must fail there. A change with no behaviour change carries a `Red-on-base: <rig> none — <reason>` line in the pull request's last commit. This is the same discipline as our "fails before" rule, now enforced by the tool. Branches that changed a rig only for speed (FU-57/FU-74 `pastejson`, FU-70 `agent-decks`, FU-63/FU-78 fuzz) will need that line.
+- **Decks shared live are not edited in place** (1.3.2): `scripts/bento-edit.ts` (`bento.page/tools/bento-edit.mjs`) writes the document and its sync state together. `AGENTS.md`, `docs/agents.md` and the skill's `SKILL.md` say so upstream. The skill stack (AI-01 → FU-78), AI-02, AI-03 and AI-04 must teach and honour it (`splice.mjs` must refuse or delegate when `collab.sync` is present).
+
+**Product changes that touch our work**
+
+- **Undo rewritten for live decks** (`store.ts`, new `undodelta.ts`): undo takes back only your own change. Every branch whose review asserted byte-exact undo must be re-checked on the new base; `store.ts` conflicts on F-03, F-04, DT-10.
+- **`html?: string` on every element type** (`model.ts`, `store.ts` `carryTextFields`): a box keeps its text when its type changes. Touches FU-72/FU-70 (compact `html` on non-text elements), DT-10 (fence to code) and FH-02.
+- **Morph blueprint paths** (#1101, merged): new `blueprint.ts`, `Morph` on text and code elements, `present.ts` +559 lines, `inspector/animate.ts`. **MP-05's hold is lifted** (still format-change, skipped by rule). MP-12 conflicts in `present.ts`; the Replace stack (FU-39 → FU-74) conflicts in `animate.ts`.
+- **Brand a deck** (#1082, merged): `theme.brand`, top-bar changes in `editor.ts`. Conflicts on AI-09b, DS-05, F-01, FU-70.
+- **Open upstream PR #1133** (another contributor): "print one page per click step", upstream issue #966. It overlaps MP-14's first option. Do not propose MP-14 before seeing how #1133 lands; rebase the other two options (notes pages, background quality) onto it.
+- **The maintainer is carrying the slides editor's arrangement to the other apps** (#1137–#1151: talk, type, dash, draw, form, mail, spaces "as slides has it"). The Assistant PR #532 is still open, so AS-01 to AS-10 stay blocked.
+
+**Dry-run merge of `a787d6c4` into all 73 branches** ([list](reviews/upstream-a787d6c4-merge-dry-run.txt)): 6 clean, 67 conflict. Most conflicts are the keep-both files (`CHANGELOG.md`, `docs/DECISIONS.md`, `packed.ts`, the validate-slides action, `test-tiers.mjs`). Code or rig conflicts needing a hand:
+
+- `editor.ts`: AI-09b, DS-05, F-01, FU-70.
+- `store.ts`: F-03, F-04, DT-10.
+- `inspector/animate.ts`: FU-39, FU-57, FU-74.
+- `present.ts`: MP-12.
+- Rigs: DS-01 (`polish3`), DS-04 (`ux-craft`), DS-10, FU-35, MP-15 (`menus-ia`).
+- Skill and agent docs, `release.mjs`: AI-01, AI-02, AI-03, FU-28a, FU-34, FU-63, FU-78.
+
+**Consequence for "ready":** all 38 ready verdicts were given on `86fb9bc`. Each needs the merge, the new quick check (red on base) and its rigs re-run before it is proposed.

@@ -1,0 +1,73 @@
+CONFLICT ai-01-skill-package-rebuild: .github/actions/validate-slides/action.yml docs/DECISIONS.md docs/agents.md plugins/bento-slides/skills/bento-slides/SKILL.md 
+CONFLICT ai-02-generated-agent-reference: .github/actions/validate-slides/action.yml AGENTS.md docs/DECISIONS.md docs/agents.md 
+CONFLICT ai-03-agent-docs-corrections: .github/actions/validate-slides/action.yml docs/agents.md 
+CONFLICT ai-04-bento-agent-cli: .github/actions/validate-slides/action.yml CHANGELOG.md 
+CONFLICT ai-05-bento-check-report: CHANGELOG.md 
+CONFLICT ai-06-window-bento-render: CHANGELOG.md 
+CONFLICT ai-07-outline-patch-stats: .github/actions/validate-slides/action.yml CHANGELOG.md docs/DECISIONS.md 
+CONFLICT ai-09-layout-role-never-drops: docs/DECISIONS.md 
+CONFLICT ai-09b-four-new-layouts: docs/DECISIONS.md slides/src/editor/editor.ts 
+CONFLICT ai-10-frames-fit-text-stretch-hug: docs/DECISIONS.md 
+CONFLICT ai-11-loaddoc-findings-after-layout: .github/actions/validate-slides/action.yml 
+CONFLICT ai-12-binding-losses-stale-token: .github/actions/validate-slides/action.yml 
+CONFLICT ai-13-accent-one-operation: .github/actions/validate-slides/action.yml CHANGELOG.md 
+CONFLICT ai-14-replace-from-json-robust: .github/actions/validate-slides/action.yml slides/src/i18n/packed.ts 
+CONFLICT ds-01-auto-layout-presets-worded-labels: scripts/test-slides-polish3-browser.mjs slides/src/i18n/packed.ts 
+CONFLICT ds-03-frames-adopt-dropped: docs/DECISIONS.md slides/src/i18n/packed.ts 
+CONFLICT ds-04-library-tab-components: scripts/test-slides-ux-craft-browser.mjs slides/src/i18n/packed.ts 
+CONFLICT ds-05-theme-colour-edit-per-mode: slides/src/editor/editor.ts slides/src/i18n/packed.ts 
+CONFLICT ds-07-token-chips-value-and-name: slides/src/i18n/packed.ts 
+CONFLICT ds-09-toolbar-jump-on-selection: docs/DECISIONS.md 
+CONFLICT ds-10-worded-arrange-menu-tidy-up: .github/actions/validate-slides/action.yml CHANGELOG.md docs/DECISIONS.md scripts/test-slides-menus-ia-browser.mjs slides/src/i18n/packed.ts 
+CONFLICT ds-11-design-token-import-export: .github/actions/validate-slides/action.yml slides/src/i18n/packed.ts 
+CONFLICT dt-02-chart-type-switch-keeps-data: .github/actions/validate-slides/action.yml slides/src/i18n/packed.ts 
+CONFLICT dt-03-chart-from-table-numbers: .github/actions/validate-slides/action.yml slides/src/i18n/packed.ts 
+CONFLICT dt-10-code-block-tab-paste-language: .github/actions/validate-slides/action.yml docs/DECISIONS.md slides/src/i18n/packed.ts slides/src/store.ts 
+CONFLICT f-01-layouts-follow-theme: .github/actions/validate-slides/action.yml docs/DECISIONS.md slides/src/editor/editor.ts 
+CONFLICT f-03-text-boxes-size-themselves: CHANGELOG.md docs/DECISIONS.md slides/src/i18n/packed.ts slides/src/store.ts 
+CONFLICT f-04-pasted-text-keeps-formatting: CHANGELOG.md docs/DECISIONS.md slides/src/i18n/packed.ts slides/src/store.ts 
+CONFLICT f-05-actions-become-commands: CHANGELOG.md docs/DECISIONS.md slides/src/i18n/packed.ts 
+CONFLICT f-06-palette-unavailable-and-synonyms: CHANGELOG.md docs/DECISIONS.md slides/src/i18n/packed.ts 
+CONFLICT f-09-validator-sees-what-people-see: docs/DECISIONS.md 
+CONFLICT f-10-check-deck-panel: .github/actions/validate-slides/action.yml docs/DECISIONS.md slides/src/i18n/packed.ts 
+CONFLICT f-11-unreadable-doc-block-recovery: docs/DECISIONS.md slides/src/i18n/packed.ts 
+CONFLICT fh-02-tab-in-plain-text-box: docs/DECISIONS.md 
+CONFLICT fh-03-caret-where-clicked: docs/DECISIONS.md 
+CONFLICT fh-05-empty-state-title-layout: slides/src/i18n/packed.ts 
+CONFLICT fh-06-drop-image-on-canvas: slides/src/i18n/packed.ts 
+CONFLICT fh-10-toasts-announced: CHANGELOG.md slides/src/i18n/packed.ts 
+CONFLICT fu-28a-skill-accuracy-pass: .github/actions/validate-slides/action.yml CHANGELOG.md docs/DECISIONS.md docs/agents.md plugins/bento-slides/skills/bento-slides/SKILL.md scripts/release.mjs 
+CONFLICT fu-34-skill-zip-whole-folder: .github/actions/validate-slides/action.yml CHANGELOG.md docs/DECISIONS.md scripts/release.mjs 
+CONFLICT fu-35-tidy-up-fits-and-settles: .github/actions/validate-slides/action.yml CHANGELOG.md docs/DECISIONS.md scripts/test-slides-menus-ia-browser.mjs slides/src/i18n/packed.ts 
+CONFLICT fu-36-load-report-advice-true: .github/actions/validate-slides/action.yml 
+CONFLICT fu-38-compact-bindings-safe: docs/DECISIONS.md 
+CONFLICT fu-39-replace-json-nothing-unseen: .github/actions/validate-slides/action.yml slides/src/editor/inspector/animate.ts slides/src/i18n/packed.ts 
+CONFLICT fu-42-table-colour-stays: CHANGELOG.md 
+CONFLICT fu-48-patch-frame-set-kept: .github/actions/validate-slides/action.yml CHANGELOG.md docs/DECISIONS.md scripts/lib/test-tiers.mjs 
+CONFLICT fu-57-replace-json-final: .github/actions/validate-slides/action.yml scripts/lib/test-tiers.mjs slides/src/editor/inspector/animate.ts slides/src/i18n/packed.ts 
+CONFLICT fu-63-skill-final: .github/actions/validate-slides/action.yml CHANGELOG.md docs/DECISIONS.md docs/agents.md plugins/bento-slides/skills/bento-slides/SKILL.md scripts/release.mjs 
+CONFLICT fu-70-compact-roles-own-keys-unique-ids: docs/DECISIONS.md scripts/lib/test-tiers.mjs slides/src/editor/editor.ts 
+CONFLICT fu-71-patch-refuses-moving-writes: .github/actions/validate-slides/action.yml CHANGELOG.md docs/DECISIONS.md scripts/lib/test-tiers.mjs 
+CONFLICT fu-74-replace-json-repeated-slide-id: .github/actions/validate-slides/action.yml docs/DECISIONS.md scripts/lib/test-tiers.mjs slides/src/editor/inspector/animate.ts slides/src/i18n/packed.ts 
+CONFLICT fu-76-tab-whitespace-and-list-edges: docs/DECISIONS.md 
+CONFLICT fu-78-skill-stale-colour-from-the-app: .github/actions/validate-slides/action.yml CHANGELOG.md docs/DECISIONS.md docs/agents.md plugins/bento-slides/skills/bento-slides/SKILL.md scripts/release.mjs 
+CONFLICT mp-02-build-order-list: slides/src/i18n/packed.ts 
+CONFLICT mp-03-step-badge-reorder: slides/src/i18n/packed.ts 
+CONFLICT mp-06-present-only-export-notes-choice: slides/src/i18n/packed.ts 
+CONFLICT mp-07-black-screen-clicker: slides/src/i18n/packed.ts 
+CONFLICT mp-08-in-show-help-sheet: CHANGELOG.md docs/DECISIONS.md slides/src/i18n/packed.ts 
+CONFLICT mp-09-jump-to-slide-audience: CHANGELOG.md docs/DECISIONS.md slides/src/i18n/packed.ts 
+CONFLICT mp-10-speaker-view-steps-notes-timer: docs/DECISIONS.md slides/src/i18n/packed.ts 
+CONFLICT mp-12-play-slide-in-place: CHANGELOG.md docs/DECISIONS.md slides/src/i18n/packed.ts slides/src/present.ts 
+CONFLICT mp-13-hover-reveal-one-picker: .github/actions/validate-slides/action.yml CHANGELOG.md slides/src/i18n/packed.ts 
+CONFLICT mp-14-pdf-export-options: slides/src/i18n/packed.ts 
+CONFLICT mp-15-present-from-beginning-and-here: scripts/test-slides-menus-ia-browser.mjs slides/src/i18n/packed.ts 
+CONFLICT sc-01-showcase-validates-clean: docs/DECISIONS.md 
+CONFLICT sc-03-tour-visible-stale-notes: CHANGELOG.md docs/DECISIONS.md 
+CONFLICT sc-05-start-from-scratch-choice: .github/actions/validate-slides/action.yml slides/src/i18n/packed.ts 
+clean ai-08-compact-design-system
+clean ds-08-add-mode-left-panel-scroll
+clean f-07-validator-field-tokens
+clean f-08-validator-flags-silent-accepts
+clean fh-01-placeholder-prompt-not-content
+clean mp-11-laser-from-speaker-view
