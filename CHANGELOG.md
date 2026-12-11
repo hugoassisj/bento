@@ -11,6 +11,17 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **The bento-slides skill finds every colour a theme change left behind,
+  and only those.** After an agent changes the deck's theme colours, the
+  skill's checker asks the app itself which places it recolours, instead
+  of guessing. It now catches a gradient or shadow whose binding the app
+  ignores (in slides and in slide layouts) and a shadow token still in the
+  old colour. It no longer flags a dark-mode token value that is correct.
+  For each place it says what to do: bind it, write the new colour, or
+  change the token's value in the mode the deck shows. A wait longer than a
+  browser allows (`TIMEOUT`) is now refused with advice instead of failing
+  at once.
+
 - **The uploadable skill zip carries the whole skill folder.** The download
   at `bento.page/skills/bento-slides.zip` used to hold the skill's main file
   alone. It now holds everything in the skill folder (whatever reference
