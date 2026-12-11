@@ -1739,16 +1739,21 @@ export class Editor {
       // An id the reply repeats is a copy (asked to "duplicate slide 3" or
       // an element, a chatbot copies the object, id and all). Each arrives
       // as the editor's own Duplicate makes one: a fresh id (a slide's
-      // elements keep theirs: they morph), one main per component. The
-      // first holder of the id keeps it, so what names it (connectors,
-      // frames, comments) stays on the first, the deck never holds two
-      // slides, two elements on a slide or two layouts with one id (Delete
-      // would take both), and the summary counts each copy as added. Done
-      // on the document the review applies (freshRepeats).
+      // elements keep theirs: they morph), the elements repeated together
+      // on a slide regrouped as Duplicate does (freshGroups: children into
+      // the copied frame, a fresh group, an instance of its own), one main
+      // per component. The first holder of the id keeps it, so what names
+      // it from outside the copy stays on the first; the deck never holds
+      // two slides, two elements on a slide or two layouts with one id
+      // (Delete would take both), and the summary counts each copy as
+      // added. Done on the document the review applies (freshRepeats).
       const doc = parsed.doc
-      const fixed = freshRepeats(doc, uid, (els) => {
-        const out = new Set(els)
-        adoptComponents(els as SlideElement[], { ...doc, slides: doc.slides.map((s) => ({ ...s, elements: s.elements.filter((e) => !out.has(e)) })) })
+      const fixed = freshRepeats(doc, uid, {
+        adopt: (els) => {
+          const out = new Set(els)
+          adoptComponents(els as SlideElement[], { ...doc, slides: doc.slides.map((s) => ({ ...s, elements: s.elements.filter((e) => !out.has(e)) })) })
+        },
+        regroup: (els, from) => { freshGroups(els as SlideElement[], from as SlideElement[]) },
       })
       // the findings were taken before: again, so each is named by the slide
       // it is on now (a copy's by the copy) and one an id fixed is gone
@@ -1767,6 +1772,7 @@ export class Editor {
       const inReply = named(parsed.doc)
       slidesLine((v) => t('Slides added ({n}): {ids}', v), sum.added, false, inReply)
       slidesLine((v) => t('Slides removed ({n}): {ids}', v), sum.removedAt.map(String), true, (i) => slideLabelIn(this.store.doc, this.store.doc.slides[+i], +i))
+      slidesLine((v) => t('Same slides under a new id ({n}): {ids}', v), sum.renewed, false, inReply)
       slidesLine((v) => t('Slides changed ({n}): {ids}', v), sum.changed, false, now)
       if (sum.elements) say(t('Elements changed: {n}', { n: String(sum.elements) }))
       slidesLine((v) => t('Slides moved ({n}): {ids}', v), sum.moved, false, now)

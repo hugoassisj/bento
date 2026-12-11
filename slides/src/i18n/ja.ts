@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Same slides under a new id ({n}): {ids}": "内容はそのままで ID だけが新しくなるスライド ({n}): {ids}",
   "{a}, {b}": "{a}、{b}",
   "{a}; {b}": "{a}／{b}",
   "Pictures and other assets — {list}": "画像などのアセット — {list}",

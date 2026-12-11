@@ -70,8 +70,13 @@ pre-1.0.
   other settings carry the names the editor shows them under. A slide the
   reply repeats with the same id (a chatbot asked to duplicate one) arrives
   as a new slide, as Duplicate slide makes one, and is listed as added; an
-  element repeated on its slide, a layout, or a comment does the same, and
-  what points at the id stays with the first. The deck never ends up with
+  element repeated on its slide, a layout, or a comment does the same.
+  Elements repeated together arrive as Duplicate makes them: a frame copied
+  with its children holds its own children, a copied group or component
+  instance is one of its own, and an arrow copied with both its boxes joins
+  the copies; what points at the id from outside stays with the first. A
+  deck that already held a slide twice says the second keeps its content
+  under a new id instead of asking to remove it. The deck never ends up with
   two slides, layouts or elements on a slide sharing an id, and a warning
   about a copied slide names the copy. "Nothing in
   the deck would change" appears only when that is true. Nothing changes until you press Apply changes with that

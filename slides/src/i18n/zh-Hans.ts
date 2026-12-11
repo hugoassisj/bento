@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Same slides under a new id ({n}): {ids}": "内容不变、只换了新 ID 的幻灯片（{n}）：{ids}",
   "{a}, {b}": "{a}、{b}",
   "{a}; {b}": "{a}；{b}",
   "Pictures and other assets — {list}": "图片和其他素材 — {list}",

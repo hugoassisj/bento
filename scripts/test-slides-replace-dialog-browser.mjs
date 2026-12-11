@@ -136,7 +136,8 @@
 //      component's main, copied: one main afterwards. Three copies: three
 //      added. One undo restores the deck each time. A deck that already holds
 //      two slides with one id, replaced by itself without the second: that
-//      one is removed, named by its own place.
+//      one is removed, named by its own place; replaced by itself unchanged:
+//      "Same slides under a new id (1)", nothing removed, nothing to tick.
 //  22. An element repeating another's id on its slide, or a layout repeating
 //      a layout's (or a slide's) id, gets a fresh one as Duplicate and Save
 //      slide as layout give. A box copied on slide 2 with its id: "Slides
@@ -149,6 +150,18 @@
 //      Whatever the reply, the deck applied holds no two slides, layouts,
 //      elements on one slide or comments with one id. A finding on a copy of
 //      slide 3 is named by the copy, not by slide 3.
+//  23. Elements repeated together on a slide arrive as the editor's own
+//      Duplicate makes them. "Add a fourth stat" (sd-stat-2 and its three
+//      children): the copy is a fourth column holding its own three children,
+//      the third keeps its three, on screen. Against Ctrl+D on the same
+//      structure (a frame with its children, a grouped pair, a component copy
+//      with its children, a main with its children) the reply's result is the
+//      same slide, ids and group ids aside; a pair's copy is a group of its
+//      own, a card's copy one instance of its own. A main's top element
+//      repeated alone: a copy in a group of its own. Two boxes and the arrow
+//      between them repeated: the copied arrow joins the copied boxes (Ctrl+D
+//      leaves such a copy on the originals); the first arrow, and one not
+//      repeated, stay on the first boxes.
 // Also: a fresh summary shows Apply as not ready (aria-disabled) for half a
 // second; "Reviewing…" is on show for a painted frame before a slow parse;
 // applying uses the reviewed document instead of parsing the reply again.
@@ -1579,6 +1592,20 @@ try {
       const after = await apply()
       ok(after.slides.length === n && unique(after) && eq(after.slides, d0.slides), 'applied: the deck as the reply has it, every id once')
     }
+    // 6. the same deck (slide 3 twice), replaced by itself unchanged: the
+    // second arrives under a fresh id, said as that, with nothing to tick
+    {
+      const twice = JSON.parse(await deck()); twice.slides.splice(3, 0, copy(2))
+      await u.evaluate((d) => window.bento.loadDoc(d), JSON.stringify(twice)); await u.waitForTimeout(300)
+      const lines = await review(JSON.parse(await deck()))
+      const tickShown = await u.evaluate(() => !document.querySelector('.ed-replace-confirm')?.hidden)
+      ok(lines.includes(`Same slides under a new id (1): ${slideName(twice, 3)}`) && !only(lines, /^Slides (added|removed|changed|moved)/).length && !tickShown && !lines.includes('Nothing in the deck would change'),
+        `a deck holding slide 3 twice, replaced by itself unchanged: "Same slides under a new id (1): ${slideName(twice, 3)}", nothing added or removed, no tick to remove a slide (${lines.filter((x) => /^Slides|^Same|Nothing/.test(x)).join(' · ')}${tickShown ? ' · tick shown' : ''})`)
+      const after = await apply()
+      const { id: _x, ...a3 } = after.slides[3], { id: _y, ...t3 } = twice.slides[3]
+      ok(after.slides.length === n + 1 && unique(after) && eq(a3, t3) && eq(after.slides[2], twice.slides[2]), 'applied: the same slides, the second holder of the id under a fresh one')
+      await u.evaluate((d) => window.bento.loadDoc(d), JSON.stringify(d0)); await u.waitForTimeout(300)
+    }
     ok(uerrors.length === 0, `no page errors${uerrors.length ? ': ' + uerrors.join(' | ') : ''}`)
     await dc.close()
   })
@@ -1698,6 +1725,155 @@ try {
       ok(where.length === 1 && where[0].startsWith(`Warning · ${slideName(reply, n)}: `),
         `a text box off the canvas on the copy of slide 3: the warning names the copy, "${slideName(reply, n)}", not slide 3 (${where.map((x) => x.slice(0, 40)).join(' · ')})`)
       await apply()
+      ok(await undo(before), 'one undo restores the deck')
+    }
+    ok(uerrors.length === 0, `no page errors${uerrors.length ? ': ' + uerrors.join(' | ') : ''}`)
+    await dc.close()
+  })
+  console.log('\n23. Elements repeated together arrive as the editor\'s own Duplicate makes them\n')
+  await run(async () => {
+    const dc = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    await dc.addInitScript(() => { try { localStorage.setItem('bento-slideshow-started', '1'); localStorage.setItem('bento-offline', 'on') } catch {} })
+    await dc.route(/^https?:/, (r) => r.abort())
+    if (dc.routeWebSocket) await dc.routeWebSocket(/.*/, (ws) => ws.close())
+    const u = await dc.newPage()
+    const uerrors = []
+    u.on('pageerror', (e) => uerrors.push(e.message))
+    await u.goto('file://' + SHELL)
+    await u.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-topbar'))
+    await u.waitForTimeout(400)
+    const deck = () => u.evaluate(() => JSON.stringify(window.bento.doc))
+    const review = async (d) => {
+      await u.click('.ed-logo'); await u.waitForTimeout(100)
+      await u.click('.ed-file-menu [data-cmd="replace-json"]')
+      await u.waitForSelector('[role=dialog] textarea')
+      await u.evaluate((v) => { const ta = document.querySelector('[role=dialog] textarea'); ta.focus(); ta.value = v; ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })) }, fenced(d))
+      await u.waitForFunction(() => { const b = document.querySelector('[role=dialog] .ed-btn-primary'); return b?.textContent === 'Apply changes' && !b.hasAttribute('aria-disabled') }, null, { timeout: 15000 })
+      return u.evaluate(() => [...document.querySelectorAll('[role=dialog] [role=status] > div, [role=dialog] .ed-replace-report > li')].map((x) => x.textContent))
+    }
+    const apply = async () => {
+      if (await u.evaluate(() => !document.querySelector('.ed-replace-confirm')?.hidden)) await u.click('[role=dialog] .ed-replace-confirm input')
+      await u.click('[role=dialog] .ed-btn-primary'); await u.waitForTimeout(300)
+      return JSON.parse(await deck())
+    }
+    const undo = async (before) => {
+      await u.mouse.click(5, 880); await u.keyboard.press(UNDO); await u.waitForTimeout(300)
+      return await deck() === before
+    }
+    const toSlide = async (i) => { await u.click(`.ed-sidebar .ed-thumb >> nth=${i}`); await u.waitForTimeout(250); await u.keyboard.press('Escape'); await u.waitForTimeout(100) }
+    const d0 = JSON.parse(await deck())
+    // what the reply carries: the copied elements, ids and all, in slide
+    // order, where Duplicate puts them (24 px right and down)
+    const subtree = (s, top) => {
+      const ids = new Set(top)
+      for (let grew = true; grew;) { grew = false; for (const e of s.elements) if (e.parentId && ids.has(e.parentId) && !ids.has(e.id)) { ids.add(e.id); grew = true } }
+      return s.elements.filter((e) => ids.has(e.id)).map((e) => ({ ...JSON.parse(JSON.stringify(e)), x: e.x + 24, y: e.y + 24 }))
+    }
+    // a slide with the new ids and group ids named by where they first
+    // appear, a copy's derived hash left out: two decks made the same way
+    // read the same
+    const canon = (sl, base) => {
+      const old = new Set(base.elements.map((e) => e.id))
+      const oldG = new Set(base.elements.map((e) => e.groupId).filter(Boolean))
+      const ids = new Map(), gs = new Map()
+      const id = (x) => old.has(x) ? x : ids.get(x) ?? ids.set(x, 'N' + ids.size).get(x)
+      for (const e of sl.elements) id(e.id)
+      return JSON.stringify(sl.elements.map((e) => {
+        const c = JSON.parse(JSON.stringify(e))
+        c.id = id(c.id)
+        if (c.parentId) c.parentId = id(c.parentId)
+        if (c.groupId && !oldG.has(c.groupId)) c.groupId = gs.get(c.groupId) ?? gs.set(c.groupId, 'G' + gs.size).get(c.groupId)
+        for (const k of ['from', 'to']) if (c[k]) c[k].el = id(c[k].el)
+        if (c.component) delete c.component.sig
+        return canon0(c)
+      }))
+    }
+    const canon0 = (x) => Array.isArray(x) ? x.map(canon0) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().filter((k) => x[k] !== undefined).map((k) => [k, canon0(x[k])])) : x
+    // the same structure two ways: repeated in a reply, and Ctrl+D on it
+    const both = async (i, top, pick, label) => {
+      const before = await deck()
+      const reply = JSON.parse(before); reply.slides[i].elements.push(...subtree(d0.slides[i], top))
+      await review(reply)
+      const viaReply = (await apply()).slides[i]
+      await undo(before)
+      await toSlide(i)
+      // a click selects the outermost frame; each double-click goes one in
+      const xy = await pick()
+      await u.mouse.click(...xy); await u.waitForTimeout(250)
+      for (let k = 0; k < 3 && !(await u.evaluate((t) => window.bento.selection.includes(t), top[0])); k++) { await u.mouse.dblclick(...xy); await u.waitForTimeout(250) }
+      const sel = await u.evaluate(() => window.bento.selection)
+      await u.keyboard.press('Control+d'); await u.waitForTimeout(400)
+      const viaDup = JSON.parse(await deck()).slides[i]
+      const back = await undo(before)
+      const a = canon(viaReply, d0.slides[i]), b = canon(viaDup, d0.slides[i])
+      ok(a === b && viaReply.elements.length > d0.slides[i].elements.length, `${label}: the reply's copy is what Ctrl+D on [${sel.join(', ')}] makes (ids and group ids aside)${a === b ? '' : ' — first difference at ' + [...a].findIndex((ch, k) => ch !== b[k]) + ': ' + a.slice([...a].findIndex((ch, k) => ch !== b[k]) - 80, [...a].findIndex((ch, k) => ch !== b[k]) + 80) + ' ‖ ' + b.slice([...a].findIndex((ch, k) => ch !== b[k]) - 80, [...a].findIndex((ch, k) => ch !== b[k]) + 80)}`)
+      ok(back, '   and one undo restores the deck')
+      return viaReply
+    }
+    const at = async (id) => u.evaluate((x) => { const r = document.querySelector(`.ed-stage-scale [data-el-id="${x}"]`).getBoundingClientRect(); return [r.right - 6, r.top + r.height / 2] }, id)
+    const box = (id) => u.evaluate((x) => { const r = document.querySelector(`.ed-stage-scale [data-el-id="${x}"]`)?.getBoundingClientRect(); return r && { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) } }, id)
+    const inside = (a, b) => a && b && a.l >= b.l - 1 && a.t >= b.t - 1 && a.r <= b.r + 1 && a.b <= b.b + 1
+    // 1. "add a fourth stat on slide 3": sd-stat-2 and its three children
+    {
+      const kids = d0.slides[2].elements.filter((e) => e.parentId === 'sd-stat-2').map((e) => e.id)
+      await toSlide(2)
+      const was = await Promise.all(['sd-stat-2', ...kids].map(box))
+      const before = await deck()
+      const reply = JSON.parse(before); reply.slides[2].elements.push(...subtree(d0.slides[2], ['sd-stat-2']))
+      const lines = await review(reply)
+      const after = (await apply()).slides[2]
+      const copy = after.elements.find((e) => e.parentId === 'sd-stats' && !d0.slides[2].elements.some((o) => o.id === e.id))
+      const copyKids = after.elements.filter((e) => copy && e.parentId === copy.id)
+      await toSlide(2)
+      const now = await Promise.all(['sd-stat-2', ...kids].map(box))
+      const cb = copy && await box(copy.id)
+      const kb = await Promise.all(copyKids.map((e) => box(e.id)))
+      ok(lines.includes(`Slides changed (1): ${slideName(reply, 2)}`) && copy && copyKids.length === 3 && after.elements.filter((e) => e.parentId === 'sd-stat-2').length === 3,
+        `a frame repeated with its children: the copy is a fourth column of sd-stats holding three children of its own; sd-stat-2 keeps its three (${copyKids.length} in the copy)`)
+      // the row now shares its width among four columns, as after Ctrl+D
+      ok(cb && cb.l >= now[0].r && kb.length === 3 && kb.every((k) => inside(k, cb) && !inside(k, now[0])) && now.slice(1).every((k) => inside(k, now[0])) && now[0].r <= was[0].r,
+        `on screen: the fourth column is right of the third and holds its own three children; the third still holds its three, none overprinted (${JSON.stringify(now[0])} | ${JSON.stringify(cb)})`)
+      ok(await undo(before), 'one undo restores the deck')
+    }
+    // 2-5. the reply's copy against Ctrl+D on the same structure
+    await both(2, ['sd-stat-2'], () => at('sd-stat-2'), 'a frame with its children (slide 3)')
+    const pair = d0.slides[2].elements.filter((e) => e.groupId && !e.parentId)
+    const pairCopy = await both(2, pair.map((e) => e.id), () => at(pair[pair.length - 1].id), 'a grouped pair (slide 3)')
+    const pc = pairCopy.elements.slice(-pair.length)
+    ok(pc.length === 2 && pc[0].groupId === pc[1].groupId && pc[0].groupId !== pair[0].groupId, '   the pair\'s copy is a group of its own')
+    const card = await both(16, ['sd-card-2'], () => at('sd-card-2'), 'a component copy (a card on slide 17) with its children')
+    const cc = card.elements.slice(-4)
+    ok(cc.every((e) => e.component && !e.component.main && e.groupId === cc[0].groupId) && cc[0].groupId !== d0.slides[16].elements.find((e) => e.id === 'sd-card-2').groupId && cc.slice(1).every((e) => e.parentId === cc[0].id),
+      '   the card\'s copy is one instance of its own: one group, its children in its own frame')
+    const mainTop = d0.slides[0].elements.find((e) => e.id === 'sd-hint')
+    await both(0, ['sd-hint'], () => at('sd-hint'), 'a component main with its children (slide 1)')
+    // 6. the main element alone, repeated: a copy, not a member of the main's group
+    {
+      const before = await deck()
+      const reply = JSON.parse(before); reply.slides[0].elements.push({ ...JSON.parse(JSON.stringify(mainTop)), x: mainTop.x + 24 })
+      await review(reply)
+      const after = await apply()
+      const e = after.slides[0].elements.at(-1)
+      const mains = (d) => d.slides.flatMap((x) => x.elements).filter((y) => y.component?.main).length
+      ok(e.id !== 'sd-hint' && e.component && !e.component.main && e.groupId !== mainTop.groupId && mains(after) === mains(d0),
+        `the main's top element repeated alone: a copy under its own id, in a group of its own, not the main's (${e.groupId === mainTop.groupId ? 'main\'s group' : 'own group'})`)
+      ok(await undo(before), 'one undo restores the deck')
+    }
+    // 7. two boxes and the connector between them, repeated: the copy joins the copies;
+    //    a connector that is not repeated stays on the first box
+    {
+      const before = await deck()
+      const reply = JSON.parse(before)
+      const sh = (id, x) => ({ id, type: 'shape', shape: 'rect', x, y: 470, w: 100, h: 60, fill: '#d33', stroke: '#000', strokeWidth: 0, radius: 0 })
+      const ln = (id, from, to) => ({ id, type: 'shape', shape: 'line', x: 200, y: 500, w: 300, h: 1, fill: 'none', stroke: '#000', strokeWidth: 2, radius: 0, from: { el: from }, ...(to ? { to: { el: to } } : {}) })
+      reply.slides[1].elements.push(sh('ka', 100), sh('kb', 500), ln('kl', 'ka', 'kb'), ln('kq', 'ka'))
+      reply.slides[1].elements.push(sh('ka', 100 + 24), sh('kb', 500 + 24), ln('kl', 'ka', 'kb'))
+      const lines = await review(reply)
+      const els = (await apply()).slides[1].elements
+      const [a2, b2, l2] = els.slice(-3)
+      ok(l2.from?.el === a2.id && l2.to?.el === b2.id && a2.id !== 'ka' && b2.id !== 'kb' && els.find((e) => e.id === 'kl').from.el === 'ka' && els.find((e) => e.id === 'kq').from.el === 'ka',
+        `two boxes and the arrow between them, repeated: the copied arrow joins the copied boxes (${l2.from?.el} → ${l2.to?.el}); the first arrow, and one that was not repeated, stay on the first boxes`)
+      ok(!lines.some((x) => /share the id/.test(x)), '   no finding about two elements with one id')
       ok(await undo(before), 'one undo restores the deck')
     }
     ok(uerrors.length === 0, `no page errors${uerrors.length ? ': ' + uerrors.join(' | ') : ''}`)

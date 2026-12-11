@@ -46,6 +46,18 @@
 //      is repeated; a reply with no repeat is left exactly as it was. The
 //      summary counts an element repeat, renamed or not, and one already in
 //      the live deck, as one element each.
+//  10. The elements repeated on one slide or layout are copies made together
+//      (the k-th repeat of each id, as one set), each handed renamed, with the
+//      ids it copies, to `regroup` (the editor's freshGroups, checked against
+//      Ctrl+D in the dialog rig), then to `adopt`: a frame and its children
+//      are one copy, a block copied twice is two, a grouped pair or an
+//      instance is one, a main element repeated alone is a copy of one. An
+//      arrow copied with every box it is attached to joins the copies; one
+//      copied with only one of its boxes, and every reference from outside,
+//      stays on the first. A live deck holding a slide twice, replaced by
+//      itself with the second renamed, is the same slide under a new id, not
+//      one removed and one added; an element twice on a live slide, renamed,
+//      is one change.
 
 import { cleanPastedJson, clipText, docRejection, freshRepeats, repeatedSlides, summarizeReplace, same, lineCol, type Cleaned } from '../slides/src/editor/pastejson.ts'
 import { starterDoc } from '../slides/src/starterdeck.ts'
@@ -336,7 +348,7 @@ console.log('\n8. A slide that repeats an earlier one\'s id\n')
   const dup = JSON.parse(full); dup.slides.splice(3, 0, copyOf(2))
   const fixed = JSON.parse(full)
   const d = summarizeReplace(dup, fixed)
-  ok(JSON.stringify(d.removedAt) === '[3]' && d.removed.length === 1 && !d.added.length && !d.changed.length && !d.none, `a live deck with slide 3 twice, against the deck without the second: the second removed, at its own place (${JSON.stringify(d.removedAt)})`)
+  ok(JSON.stringify(d.removedAt) === '[3]' && d.removed.length === 1 && !d.added.length && !d.changed.length && !d.moved.length && !d.renewed?.length && !d.none, `a live deck with slide 3 twice, against the deck without the second: the second removed, at its own place, and no slide moved (${JSON.stringify(d.removedAt)}, moved ${d.moved.length})`)
   const first10 = JSON.parse(full); first10.slides = first10.slides.slice(0, 10)
   ok(summarizeReplace(deck, JSON.parse(full)).none && JSON.stringify(summarizeReplace(deck, first10).removedAt) === JSON.stringify(deck.slides.slice(10).map((_, i) => 10 + i)), 'with no repeat: the deck against itself changes nothing, and removed slides are named where they are')
 }
@@ -362,7 +374,7 @@ console.log('\n9. Every other id a reply repeats\n')
   const live = JSON.parse(JSON.stringify(reply)) as { slides: Sl[] }
   live.slides[1].elements = live.slides[1].elements.filter((e) => !(e.id === 'box' && e.x !== 10))
   live.slides[1].comments = [{ id: 'c1', elementId: 'box', replies: [{ id: 'r1' }] }]
-  const got = freshRepeats(reply, fresh, (els) => adopted.push(els as El[]))
+  const got = freshRepeats(reply, fresh, { adopt: (els) => adopted.push(els as El[]) })
   const els = s2.elements
   ok(got.elements === 2 && els.filter((e) => e.id === 'box').length === 1 && els.find((e) => e.id === 'box')!.x === 10 && els.some((e) => e.x === 400 && e.id === 's-new0') && els.some((e) => e.x === 800 && e.id === 't-new1'),
     `two copies of an element on slide 2: the first keeps "box", the copies get "s-…" and "t-…", the editor's prefix for their type (${els.filter((e) => e.x === 400 || e.x === 800).map((e) => e.id).join(', ')})`)
@@ -385,7 +397,7 @@ console.log('\n9. Every other id a reply repeats\n')
   ly.layouts = [L('layout-a'), L('layout-a'), L(ly.slides[2].id)]
   ly.layouts[0].elements.push({ id: 'a', type: 'image' })
   const adoptedL: El[][] = []
-  const gl = freshRepeats(ly, fresh, (e) => adoptedL.push(e as El[]))
+  const gl = freshRepeats(ly, fresh, { adopt: (e) => adoptedL.push(e as El[]) })
   ok(gl.layouts === 2 && ly.layouts[0].id === 'layout-a' && /^layout-new/.test(ly.layouts[1].id) && /^layout-new/.test(ly.layouts[2].id) && ly.slides[2].id === JSON.parse(full).slides[2].id,
     `a layout twice and a layout with slide 3's id: the first and the slide keep theirs, the repeats get "layout-…" (${ly.layouts.map((l) => l.id).join(', ')})`)
   ok(gl.elements === 1 && /^i-new/.test(ly.layouts[0].elements[2].id) && !adoptedL.length && clean(ly), 'an element twice in a layout gets "i-…" and is not adopted (components live on slides); nothing repeated')
@@ -395,7 +407,7 @@ console.log('\n9. Every other id a reply repeats\n')
   cp.elements.push({ ...cp.elements[0] })
   sl.slides.push(cp)
   const adoptedS: El[][] = []
-  const gs = freshRepeats(sl, fresh, (e) => adoptedS.push(e as El[]))
+  const gs = freshRepeats(sl, fresh, { adopt: (e) => adoptedS.push(e as El[]) })
   ok(gs.slides === 1 && gs.elements === 1 && /^slide-new/.test(cp.id) && adoptedS[0] === cp.elements && clean(sl), 'a slide repeated with an element repeated on it: the slide gets "slide-…" and goes to adopt whole, its element repeat a fresh id')
   // the summary, given repeats it was not spared
   const raw = JSON.parse(full) as { slides: Sl[] }
@@ -406,6 +418,88 @@ console.log('\n9. Every other id a reply repeats\n')
   twin.slides[1].elements.push({ ...twin.slides[1].elements[0] })
   ok(summarizeReplace(twin, JSON.parse(JSON.stringify(twin))).none && summarizeReplace(twin, JSON.parse(full)).elements === 1,
     'a live deck already holding an element twice: against itself nothing changes; against the deck without the second, one element')
+}
+
+console.log('\n10. Elements repeated together are one copy, handed to the editor\'s regrouping\n')
+{
+  let k = 0
+  const fresh = (p: string) => `${p}-n${k++}`
+  type El = { id: string; type: string; x?: number; parentId?: string; groupId?: string; from?: { el: string }; to?: { el: string }; component?: { id: string; key: string; main?: boolean } }
+  // what freshRepeats hands to `regroup` (the editor passes freshGroups, which
+  // the dialog rig checks against Ctrl+D): the copies, renamed, and what they
+  // copy, old ids, in the same order
+  let calls: Array<{ els: El[]; from: string[] }> = []
+  const regroup = (els: unknown[], from: readonly unknown[]) => { calls.push({ els: els as El[], from: (from as El[]).map((o) => o.id) }) }
+  const doc = (els: El[]) => ({ slides: [{ id: 's1', elements: els }] })
+  const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x))
+  const fromIds = () => calls.map((c) => c.from.join(' ')).join(' | ')
+  // "add a fourth stat": a frame and its three children, copied with their ids
+  const stat: El[] = [{ id: 'row', type: 'shape' }, { id: 'st', type: 'shape', parentId: 'row' }, { id: 'n', type: 'text', parentId: 'st' }, { id: 'c', type: 'text', parentId: 'st' }, { id: 'bar', type: 'shape', parentId: 'st' }]
+  const d1 = doc([...clone(stat), ...clone(stat.slice(1))])
+  calls = []
+  freshRepeats(d1, fresh, { regroup })
+  const e1 = d1.slides[0].elements
+  ok(calls.length === 1 && fromIds() === 'st n c bar' && calls[0].els.every((e, i) => e === e1[5 + i] && e.id !== calls[0].from[i]) && e1.slice(1, 5).map((e) => e.id).join(' ') === 'st n c bar',
+    `a frame repeated with its children: one copy of four (${fromIds()}), renamed, handed to regroup together with the ids it copies; the first frame and children keep theirs`)
+  const d1b = doc([...clone(stat), clone(stat[2])])
+  calls = []
+  freshRepeats(d1b, fresh, { regroup })
+  ok(calls.length === 1 && fromIds() === 'n' && d1b.slides[0].elements[5].parentId === 'st', 'a child repeated alone: a copy of one (its frame was not copied), still naming the first frame')
+  const d2 = doc([...clone(stat), ...clone(stat.slice(1)), ...clone(stat.slice(1))])
+  calls = []
+  freshRepeats(d2, fresh, { regroup })
+  const e2 = d2.slides[0].elements
+  ok(calls.length === 2 && fromIds() === 'st n c bar | st n c bar' && calls[0].els[0] === e2[5] && calls[1].els[0] === e2[9],
+    `the block copied twice: two copies of four, in order (${fromIds()})`)
+  const pair: El[] = [{ id: 'pa', type: 'shape', groupId: 'g1' }, { id: 'pb', type: 'text', groupId: 'g1' }]
+  const d3 = doc([...clone(pair), ...clone(pair)])
+  calls = []
+  freshRepeats(d3, fresh, { regroup })
+  ok(calls.length === 1 && fromIds() === 'pa pb', 'a grouped pair repeated: one copy of two, so its group is one fresh group')
+  const card: El[] = [{ id: 'cf', type: 'shape', groupId: 'gc', component: { id: 'cmp', key: 'k0' } }, { id: 'ch', type: 'text', parentId: 'cf', groupId: 'gc', component: { id: 'cmp', key: 'k1' } }]
+  const adopted: unknown[][] = []
+  const order: string[] = []
+  const d4 = doc([...clone(card), ...clone(card)])
+  calls = []
+  freshRepeats(d4, fresh, { regroup: (e, f) => { order.push('regroup'); regroup(e, f) }, adopt: (els) => { order.push('adopt'); adopted.push(els) } })
+  ok(calls.length === 1 && adopted.length === 1 && adopted[0].length === 2 && adopted[0][0] === calls[0].els[0] && order.join() === 'regroup,adopt',
+    'a component instance copied whole: one copy of two, regrouped, then adopted together (one instance of its own)')
+  const d5 = doc([{ id: 'm', type: 'shape', groupId: 'gm', component: { id: 'cmp', key: 'k0', main: true } }, { id: 'm2', type: 'text', groupId: 'gm' }, { id: 'm', type: 'shape', groupId: 'gm', component: { id: 'cmp', key: 'k0', main: true } }])
+  calls = []
+  freshRepeats(d5, fresh, { regroup })
+  ok(calls.length === 1 && fromIds() === 'm', 'a main element repeated alone: a copy of one, so it leaves the main\'s group')
+  const ly = { slides: [], layouts: [{ id: 'L', elements: [...clone(pair), ...clone(pair)] }] }
+  calls = []
+  const adoptedL: unknown[] = []
+  freshRepeats(ly, fresh, { regroup, adopt: (e) => adoptedL.push(e) })
+  ok(calls.length === 1 && fromIds() === 'pa pb' && !adoptedL.length, 'in a layout: regrouped the same way, never adopted')
+  // connectors: joined to the copies only when every end it has was copied with it
+  const sh = (id: string): El => ({ id, type: 'shape' })
+  const ln = (id: string, from?: string, to?: string): El => ({ id, type: 'shape', ...(from ? { from: { el: from } } : {}), ...(to ? { to: { el: to } } : {}) })
+  const d6 = doc([sh('a'), sh('b'), ln('l', 'a', 'b'), ln('one', 'a'), sh('a'), sh('b'), ln('l', 'a', 'b'), ln('one', 'a')])
+  freshRepeats(d6, fresh)
+  const e6 = d6.slides[0].elements
+  const [a2, b2, l2, o2] = e6.slice(4, 8)
+  const d7 = doc([sh('a'), sh('b'), ln('half', 'a', 'b'), sh('a'), ln('half', 'a', 'b')])
+  freshRepeats(d7, fresh)
+  const [a3, h3] = d7.slides[0].elements.slice(3)
+  ok(l2.from!.el === a2.id && l2.to!.el === b2.id && o2.from!.el === a2.id && e6[2].from!.el === 'a' && e6[2].to!.el === 'b',
+    `two boxes and the arrow between them, and a one-ended arrow, repeated: the copies join the copied boxes (${l2.from!.el} → ${l2.to!.el}); the first arrow stays on the first boxes`)
+  ok(h3.from!.el === 'a' && h3.to!.el === 'b' && a3.id !== 'a', 'an arrow repeated with only one of its two boxes stays on the first boxes (its other end was not copied)')
+  // the summary of a live deck that already holds a repeat, given the reply unchanged
+  const copyOf = (i: number) => JSON.parse(JSON.stringify(deck.slides[i]))
+  const dup = JSON.parse(full); dup.slides.splice(3, 0, copyOf(2))
+  const same1 = JSON.parse(JSON.stringify(dup)); same1.slides[3].id = 'slide-renamed'
+  const r = summarizeReplace(dup, same1)
+  ok(JSON.stringify(r.renewed) === '["slide-renamed"]' && !r.added.length && !r.removed.length && !r.changed.length && !r.moved.length && !r.none,
+    `a live deck holding slide 3 twice, replaced by itself with the second renamed: the same slide under a new id (renewed ${r.renewed?.length}), nothing added, removed, changed or moved, never "nothing would change"`)
+  const edited = JSON.parse(JSON.stringify(same1)); edited.slides[3].notes = 'edited'
+  const re = summarizeReplace(dup, edited)
+  ok(!re.renewed?.length && re.added.length === 1 && re.removed.length === 1, 'the same, but the renamed one edited: it is a slide removed and one added (not the same slide)')
+  const elDup = JSON.parse(full); elDup.slides[1].elements.push(JSON.parse(JSON.stringify(elDup.slides[1].elements[0])))
+  const elFix = JSON.parse(JSON.stringify(elDup)); elFix.slides[1].elements.at(-1).id = 'renamed-el'
+  const ee = summarizeReplace(elDup, elFix)
+  ok(ee.elements === 1 && ee.changed.length === 1, `a live slide holding an element twice, the second renamed: one element changed, not two (${ee.elements})`)
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

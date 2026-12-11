@@ -18357,3 +18357,37 @@ showed the effect); a repeated layout id did the same to layouts.
 
 Guarded by section 9 of `scripts/test-slides-pastejson.ts` and section 22 of
 `scripts/test-slides-replace-dialog-browser.mjs`.
+
+## 2026-12-11 — bento/slides: elements a reply repeats together are one copy, regrouped as Duplicate does
+
+Follows the entry above, after FU-74's round-1 review. Renaming each repeated
+element alone kept its `parentId` and `groupId`: a frame repeated with its
+children ("add a fourth stat") arrived empty, its copied children reflowing
+into the original; a copied card became an empty card; a repeated main joined
+the main's own group.
+
+- **The elements repeated on one slide or layout are a copy made together**:
+  the first repeat of each id is one copy, the second repeat of each id
+  another (a block copied twice is two blocks). Each copy, renamed, goes
+  through the editor's own `freshGroups` with the ids it copies, exactly as
+  Duplicate and paste call it, then `adoptComponents`. A child whose frame
+  was copied with it moves into the copy; a copied group gets one fresh
+  group id; a component instance copied whole is one instance of its own;
+  a main element repeated alone is a copy in a group of its own. The
+  dialog rig checks the result against Ctrl+D on the same structure.
+- **A connector copied with every element it is attached to joins the
+  copies.** This is one step beyond Duplicate, which leaves such a copy on the
+  originals (measured: Ctrl+D of two grouped boxes and the arrow between them
+  gives an arrow still drawn between the first two). A chatbot that copies two
+  boxes and their arrow means a second connected pair. A connector copied with
+  only one of its elements, and every reference from an element that was not
+  repeated, stays on the first holder.
+- **A live deck that already holds a slide twice** (applied by an older
+  build), replaced by a reply that has it unchanged: the second holder now
+  arrives under a fresh id and is reported as "Same slides under a new id",
+  not as one slide removed and one added, so there is nothing to tick. An
+  element held twice on a live slide, renamed this way, counts as one
+  element changed.
+
+Guarded by sections 8 to 10 of `scripts/test-slides-pastejson.ts` and
+sections 21 and 23 of `scripts/test-slides-replace-dialog-browser.mjs`.

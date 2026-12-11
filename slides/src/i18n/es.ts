@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "Same slides under a new id ({n}): {ids}": "Mismas diapositivas con un id nuevo ({n}): {ids}",
   "{a}, {b}": "{a}, {b}",
   "{a}; {b}": "{a}; {b}",
   "Pictures and other assets — {list}": "Imágenes y otros recursos — {list}",

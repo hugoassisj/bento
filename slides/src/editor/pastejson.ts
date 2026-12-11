@@ -229,6 +229,10 @@ export interface ReplaceSummary {
   /** where each removed slide is in the live deck, to name it (two slides
    *  can share an id in a deck written before repeated ids were caught) */
   removedAt: number[]
+  /** a live slide holding an id an earlier slide has (a deck written before
+   *  repeats were caught), arriving unchanged under a fresh id: by its id in
+   *  `next`. Neither added nor removed: the same slide, renamed */
+  renewed: string[]
   changed: string[]
   /** slides both decks have that sit somewhere else among the kept ones: the
    *  fewest that have to move to turn one order into the other */
@@ -286,32 +290,51 @@ export function repeatedSlides(doc: { slides: SlideLike[] }): number[] {
   return repeatsIn(doc.slides)
 }
 
-interface ElLike extends HasId { type?: string }
+interface End { el: string }
+interface ElLike extends HasId { type?: string; parentId?: string; groupId?: string; from?: End; to?: End }
 interface Thread extends HasId { replies?: HasId[] }
 interface RepeatSlide extends HasId { elements: ElLike[]; comments?: Thread[] }
 /** What freshRepeats gave a new id, by kind. */
 export interface Renamed { slides: number; elements: number; layouts: number; comments: number }
+export interface RepeatHooks {
+  /** the copies of a slide's elements, out of the deck: the editor's
+   *  adoptComponents, so a component keeps one main */
+  adopt?: (els: ElLike[]) => void
+  /** the copies (renamed) and what they copy (old ids, same order): the
+   *  editor's freshGroups, as Duplicate and paste call it */
+  regroup?: (els: ElLike[], from: readonly ElLike[]) => void
+}
 
 /**
  * Give every id the reply repeats a fresh one, the way the editor makes the
  * thing it copies: a slide with `slide`, an element with its type's first
  * letter (paste and Duplicate), a layout with `layout` (Save slide as
  * layout), a comment or reply with `cmt`. The FIRST holder of an id keeps
- * it, so everything that names that id (a connector's `from`/`to`, a frame
- * child's `parentId`, a comment's `elementId`, a comment on a layout) still
- * names the first; nothing is rewritten. Where ids are unique:
+ * it. Where ids are unique:
  *   - slides, across the deck;
  *   - elements, within their slide or layout (an id shared ACROSS slides is
  *     the morph idiom: a duplicated slide keeps its elements' ids);
  *   - layouts, across the layouts and the slides (a comment's `slideId`
  *     names either);
  *   - comment threads within their slide, replies within their thread.
- * `adopt` is given the elements that arrive as copies (a slide's, or one
- * element) while they are out of the deck: the editor's adoptComponents,
- * so a component keeps one main. Layout elements are not adopted (a
- * component lives on slides). In place; says what it renamed.
+ *
+ * The elements repeated on one slide or layout are a copy made together, as
+ * a Duplicate of a selection is: the first repeat of each id, then the
+ * second of each, and so on (a block copied twice is two copies). Each such
+ * set goes through `regroup` (freshGroups): a child whose frame is copied
+ * with it moves into the copy, each copied group gets a fresh group id, so a
+ * component instance copied whole is one instance of its own. A connector
+ * copied with every element it is attached to joins the copies (the
+ * editor's Duplicate leaves such a copy on the originals; a chatbot copying
+ * two boxes and the arrow between them means a second pair). What names an id from
+ * outside the set (a frame child, connector or comment that was not
+ * repeated) still names the first holder: nothing else is rewritten. Then
+ * `adopt` (adoptComponents): a repeated main becomes a copy. Layout
+ * elements are regrouped, not adopted (a component lives on slides). In
+ * place; says what it renamed.
  */
-export function freshRepeats(doc: { slides: RepeatSlide[]; layouts?: RepeatSlide[] }, fresh: (prefix: string) => string, adopt: (els: ElLike[]) => void = () => {}): Renamed {
+export function freshRepeats(doc: { slides: RepeatSlide[]; layouts?: RepeatSlide[] }, fresh: (prefix: string) => string, hooks: RepeatHooks = {}): Renamed {
+  const { adopt = () => {}, regroup = () => {} } = hooks
   const out: Renamed = { slides: 0, elements: 0, layouts: 0, comments: 0 }
   // which slides and layouts repeat is settled before any id changes
   const slides = repeatsIn(doc.slides)
@@ -323,11 +346,30 @@ export function freshRepeats(doc: { slides: RepeatSlide[]; layouts?: RepeatSlide
     out.slides++
   }
   const inside = (s: RepeatSlide, onSlide: boolean) => {
+    // the k-th repeat of each id, for k = 1, 2, …: one copy each
+    const nth = new Map<string, number>()
+    const sets: ElLike[][] = []
     for (const j of repeatsIn(s.elements)) {
       const el = s.elements[j]
-      el.id = fresh((el.type || 'el')[0])
-      if (onSlide) adopt([el])
-      out.elements++
+      const k = nth.get(el.id) ?? 0
+      nth.set(el.id, k + 1)
+      ;(sets[k] ??= []).push(el)
+    }
+    for (const els of sets) {
+      const from = els.map((el) => ({ ...el }))
+      for (const el of els) el.id = fresh((el.type || 'el')[0])
+      regroup(els, from)
+      const copyOf = new Map(from.map((o, i) => [o.id, els[i].id]))
+      for (const el of els) {
+        // every end it has follows a copied element: it is the copies' own
+        const ends = [el.from, el.to].filter((x): x is End => !!x)
+        if (ends.length && ends.every((x) => copyOf.has(x.el))) {
+          if (el.from) el.from = { ...el.from, el: copyOf.get(el.from.el)! }
+          if (el.to) el.to = { ...el.to, el: copyOf.get(el.to.el)! }
+        }
+      }
+      if (onSlide) adopt(els)
+      out.elements += els.length
     }
     for (const j of repeatsIn(s.comments)) { s.comments![j].id = fresh('cmt'); out.comments++ }
     for (const c of s.comments ?? []) for (const j of repeatsIn(c.replies)) { c.replies![j].id = fresh('cmt'); out.comments++ }
@@ -358,24 +400,50 @@ export function summarizeReplace(live: DocLike, next: DocLike): ReplaceSummary {
   const now = first(next)
   const was = new Map([...then].map(([id, i]) => [id, live.slides[i]]))
   const sum: ReplaceSummary = {
-    before: live.slides.length, after: next.slides.length, added: [], removed: [], removedAt: [], changed: [], moved: [], elements: 0,
+    before: live.slides.length, after: next.slides.length, added: [], removed: [], removedAt: [], renewed: [], changed: [], moved: [], elements: 0,
     title: null, size: '', theme: [], assets: { added: 0, removed: 0, changed: 0, used: 0 }, fonts: { added: [], removed: [], changed: [], used: 0 }, other: [], none: false,
   }
-  live.slides.forEach((s, i) => { if (!now.has(s.id) || then.get(s.id) !== i) { sum.removed.push(s.id); sum.removedAt.push(i) } })
+  const added: number[] = []
+  next.slides.forEach((s, i) => { const old = was.get(s.id); if (!old || now.get(s.id) !== i) added.push(i) })
+  // a second live holder of an id the reply keeps, matched with an added
+  // slide that is the same but for its id: the same slide, renamed
+  const bare = (x: SlideLike) => ({ ...x, id: '' })
+  live.slides.forEach((s, i) => {
+    if (now.has(s.id) && then.get(s.id) === i) return
+    const k = now.has(s.id) ? added.findIndex((j) => same(bare(next.slides[j]), bare(s))) : -1
+    if (k >= 0) { sum.renewed.push(next.slides[added[k]].id); added.splice(k, 1); return }
+    sum.removed.push(s.id); sum.removedAt.push(i)
+  })
+  const isAdded = new Set(added)
   next.slides.forEach((s, i) => {
     const old = was.get(s.id)
-    if (!old || now.get(s.id) !== i) { sum.added.push(s.id); return }
+    if (isAdded.has(i)) { sum.added.push(s.id); return }
+    if (!old || now.get(s.id) !== i) return
     if (same(old, s)) return
     sum.changed.push(s.id)
     // each element is matched with the first live one of its id not yet
     // matched: a repeat on either side is an element of its own
     const els = new Map<string, HasId[]>()
     for (const e of old.elements ?? []) els.set(e.id, [...(els.get(e.id) ?? []), e])
+    const unmatched: HasId[] = []
     for (const e of s.elements ?? []) {
       const o = els.get(e.id)?.shift()
-      if (!o || !same(o, e)) sum.elements++
+      if (!o) unmatched.push(e)
+      else if (!same(o, e)) sum.elements++
     }
-    for (const left of els.values()) sum.elements += left.length
+    // a live element holding an id another live element on the slide holds
+    // (written before repeats were caught), left over, that is the same but
+    // for its id as one unmatched (that repeat renamed) is one element
+    // changed, not one removed and one added
+    const left = [...els.values()].flat()
+    const held = new Map<string, number>()
+    for (const e of old.elements ?? []) held.set(e.id, (held.get(e.id) ?? 0) + 1)
+    for (const e of unmatched) {
+      const k = left.findIndex((o) => held.get(o.id)! > 1 && same({ ...o, id: '' }, { ...e, id: '' }))
+      if (k >= 0) left.splice(k, 1)
+      sum.elements++
+    }
+    sum.elements += left.length
   })
   // Order: the kept slides, in the live order, by where the reply puts them.
   // Those on the longest rising run stay; the rest are the ones that move.
@@ -425,7 +493,7 @@ export function summarizeReplace(live: DocLike, next: DocLike): ReplaceSummary {
   }
   const told = new Set(['slides', 'title', 'size', 'theme', 'assets', 'fonts'])
   sum.other = differ(L, N).filter((k) => !told.has(k) && !ASIDE.has(k))
-  sum.none = !(sum.before !== sum.after || sum.added.length || sum.removed.length || sum.changed.length || sum.moved.length || sum.title !== null || sum.size || sum.theme.length ||
+  sum.none = !(sum.before !== sum.after || sum.added.length || sum.removed.length || sum.renewed.length || sum.changed.length || sum.moved.length || sum.title !== null || sum.size || sum.theme.length ||
     sum.assets.added || sum.assets.removed || sum.assets.changed || sum.fonts.added.length || sum.fonts.removed.length || sum.fonts.changed.length || sum.other.length)
   return sum
 }
