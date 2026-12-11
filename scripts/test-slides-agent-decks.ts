@@ -221,22 +221,27 @@ console.log('\nrandom slides on every built-in layout, expanded and through the 
     `${N} seeded random slides (${protoCases} prototype-named roles, ${collideCases} with ids that clash, ${renamed} renames, ${displaced} set aside; ${loaded} also through the whole loader): nothing lost or invented, one id per element and no duplicate-id from validate(), every rename and placement truthfully reported${[...fails].map(([k, v]) => `\n        FAIL ${v.n}× ${k}: ${v.ex}`).join('')}`)
 }
 
-console.log('\none id, one element, and every reference by id resolved by one rule (FU-70)\n')
+console.log('\none id, one element, and every reference by id resolved by one rule (FU-70, FU-81)\n')
 {
   // THE RULE, stated here from the input alone (the oracle does not ask the
-  // expander anything): on a slide, list the elements in the author's order:
-  // each element the author wrote at the place it was written (one that fills
-  // a layout slot too, carrying the slot's id, and answering also to the id
-  // the author gave it); after all of them `like` furniture, then the layout's
-  // own elements. An id carried by several is kept by the first, the others are
-  // renamed. A reference the author wrote (a frame child's parentId, a
-  // connector end, a comment) means the first that carries its id, a frame
-  // child considering frames only; with more than one candidate, one note at
-  // the reference names where it stayed. A reference the layout or the
-  // furniture made means its own element. Decks: a deck layout of slots, a row
-  // frame with items and a bar; `like` furniture; slot fillers with or without
-  // their own id; author frames, pictures, shapes, children, connectors and
-  // comments, all drawing ids from one small pool so they clash.
+  // expander anything). Ids: the layout's own elements, the slots the author
+  // filled (a filler carries the slot's id) and `like` furniture keep their
+  // ids (furniture is skipped when the slide already carries its id); then
+  // the author's other elements in the order written: the first to carry an
+  // id nobody before it carries keeps it, every other is renamed, with a
+  // note. References the author wrote (a frame child's parentId, a connector
+  // end, a comment): list the elements with that id in the author's order,
+  // each element the author wrote at the place it was written (by the id
+  // written, renamed or not; a filler by the slot's id and by the id the
+  // author gave it), then furniture, then the layout's own; never the
+  // reference's own element; a frame child considers frames only. The
+  // reference means the first; with more than one candidate, one note at the
+  // reference names where it stayed. A reference the layout or the furniture
+  // made means its own element; furniture whose frame was not copied is on
+  // its own, with a note. Decks: a deck layout of slots, a row frame with
+  // items and a bar; `like` furniture; slot fillers with or without their own
+  // id; author frames, pictures, shapes, children, connectors and comments,
+  // all drawing ids from one small pool so they clash.
   type Obj = Record<string, any>
   let s = 20261206
   const rnd = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x80000000 }
@@ -245,7 +250,7 @@ console.log('\none id, one element, and every reference by id resolved by one ru
   const N = Math.max(100, parseInt(process.env.CASES ?? '400', 10) || 400)
   const fails = new Map<string, { n: number; ex: string }>()
   const fail = (k: string, ex: unknown) => { const f = fails.get(k); if (f) f.n++; else fails.set(k, { n: 1, ex: JSON.stringify(ex).slice(0, 900) }) }
-  let ambiguous = 0, renamedLayout = 0, viaGiven = 0, viaLoader = 0, refsChecked = 0
+  let srcLayouts = 0, ambiguous = 0, renamedByLayout = 0, viaGiven = 0, viaLoader = 0, refsChecked = 0, toAuthorRenamed = 0, onItsOwn = 0
   const frameOf = { dir: 'row', gap: 8, pad: [8, 8, 8, 8] }
   for (let c = 0; c < N; c++) {
     const POOL = ['s1', 's2', 'row', 'it1', 'bar', 'band', 'mark', 'x', 'y']
@@ -259,6 +264,11 @@ console.log('\none id, one element, and every reference by id resolved by one ru
       { id: 'it2', name: 'L:it2', type: 'shape', shape: 'rect', fill: '#E5E7EB', parentId: 'row', x: 360, y: 208, w: 300, h: 180 },
       { id: 'bar', name: 'L:bar', type: 'shape', shape: 'rect', fill: '#E5E7EB', x: 0, y: 700, w: 1280, h: 20 }] }
     const useLike = rnd() < 0.5
+    // the `like` source on a layout of its own: none of that layout's elements is furniture (FU-81)
+    const srcLayout = useLike && rnd() < 0.5
+    const srcl = { id: 'srcl', name: 'Src', background: '#FFFFFF', transition: 'fade', notes: '', elements: [
+      { id: 'hdr', name: 'S:hdr', type: 'shape', shape: 'rect', fill: '#E5E7EB', x: 0, y: 640, w: 1280, h: 60, layout: frameOf },
+      { id: 'hdrtxt', name: 'S:hdrtxt', type: 'text', role: 'h', parentId: 'hdr', x: 8, y: 648, w: 600, h: 40, html: '' }] }
     const furniture = [{ id: 'band', name: 'LK:band', type: 'shape', shape: 'rect', fill: '#E5E7EB', x: 0, y: 0, w: 1280, h: 30, layout: frameOf },
       { id: 'mark', name: 'LK:mark', type: 'text', parentId: 'band', x: 0, y: 0, w: 200, h: 30, html: 'FOOT' }]
     const A: Obj[] = []
@@ -274,24 +284,27 @@ console.log('\none id, one element, and every reference by id resolved by one ru
     A.forEach((a, i) => { if (a.role) a.html = `F${i}`; else a.name = `A${i}` })
     const comments = Array.from({ length: Math.floor(rnd() * 3) }, (_, j) => ({ id: `c${j}`, elementId: pick(POOL), text: 'note', author: 'a', ts: 1 }))
     const S = useLike ? 2 : 0
-    const slides = [...(useLike ? [{ id: 'a', elements: furniture }, { id: 'b', elements: JSON.parse(JSON.stringify(furniture)) }] : []),
+    const src = (id: string) => ({ id, ...(srcLayout ? { layout: 'srcl' } : {}), elements: [...JSON.parse(JSON.stringify(furniture)), ...(srcLayout ? [{ role: 'h', html: `H${id}` }] : [])] })
+    const slides = [...(useLike ? [src('a'), src('b')] : []),
       { id: 't', layout: 'deckl', ...(useLike ? { like: 'a' } : {}), ...(comments.length ? { comments } : {}), elements: A }]
-    const input = { compact: true, layouts: [layout], slides }
+    const input = { compact: true, layouts: [layout, srcl], slides }
 
     // ---- the oracle: what the rule says, from the input
-    type Node = { key: string; id: string; given?: string; frame: boolean; written: number; author: boolean }
+    // `layoutSide`: the layout's own, a filled slot, furniture; `author` here means what the author wrote (fillers included)
+    type Node = { key: string; id: string; given?: string; frame: boolean; written: number; author: boolean; layoutSide: boolean }
     const nodes: Node[] = []
     A.forEach((a, i) => {
-      if (a.role) nodes.push({ key: `F${i}`, id: layout.elements.find((e) => e.role === a.role)!.id, given: a.id, frame: false, written: i, author: true })
-      else nodes.push({ key: `A${i}`, id: a.id ?? `t-${a.type}-${i}`, frame: a.type === 'shape' && !!a.layout, written: i, author: true })
+      if (a.role) nodes.push({ key: `F${i}`, id: layout.elements.find((e) => e.role === a.role)!.id, given: a.id, frame: false, written: i, author: true, layoutSide: true })
+      else nodes.push({ key: `A${i}`, id: a.id ?? `t-${a.type}-${i}`, frame: a.type === 'shape' && !!a.layout, written: i, author: true, layoutSide: false })
     })
     const pre = new Set(nodes.map((n) => n.id).concat(layout.elements.map((e) => e.id)))
-    if (useLike) for (const f of furniture) if (!pre.has(f.id)) nodes.push({ key: f.name, id: f.id, frame: !!(f as Obj).layout, written: Infinity, author: false })
-    for (const e of layout.elements) if (!A.some((a) => a.role === e.role && e.role)) nodes.push({ key: e.name, id: e.id, frame: !!(e as Obj).layout, written: Infinity, author: false })
+    const copied = new Set<string>()
+    if (useLike) for (const f of furniture) if (!pre.has(f.id)) { copied.add(f.id); nodes.push({ key: f.name, id: f.id, frame: !!(f as Obj).layout, written: Infinity, author: false, layoutSide: true }) }
+    for (const e of layout.elements) if (!A.some((a) => a.role === e.role && e.role)) nodes.push({ key: e.name, id: e.id, frame: !!(e as Obj).layout, written: Infinity, author: false, layoutSide: true })
     // fillers keep the layout element's name: index them by marker instead
     const carriers = (id: string, self?: string) => nodes.filter((n) => (n.id === id || n.given === id) && n.key !== self)
     const keeps = new Map<string, Node>()
-    for (const n of nodes) if (!keeps.has(n.id)) keeps.set(n.id, n)
+    for (const n of [...nodes.filter((x) => x.layoutSide), ...nodes.filter((x) => !x.layoutSide)]) if (!keeps.has(n.id)) keeps.set(n.id, n)
     type Want = { holder: string; p: string; path: string; to: Node | null; cands: number }
     const wants: Want[] = []
     A.forEach((a, i) => {
@@ -318,9 +331,10 @@ console.log('\none id, one element, and every reference by id resolved by one ru
         const keep = keeps.get(n.id) === n
         if (keep !== (finalId.get(n.key) === n.id)) fail(`${where}: ${keep ? 'the first carrier of an id lost it' : 'a later carrier of an id kept it'}`, { key: n.key, id: n.id, ...ctx() })
         if (!keep) {
-          const said = n.author ? notes.some((x) => x.path === `/slides/${S}/elements/${n.written}/id` && x.reason.includes(`so this element is now \`${finalId.get(n.key)}\``)) : notes.some((x) => x.reason.includes(`own \`${n.id}\` is now \`${finalId.get(n.key)}\``))
+          if (n.layoutSide) fail(`${where}: a layout, slot or furniture element was renamed`, { key: n.key, ...ctx() })
+          const said = notes.some((x) => x.path === `/slides/${S}/elements/${n.written}/id` && x.reason.includes(`so this element is now \`${finalId.get(n.key)}\``))
           if (!said) fail(`${where}: a renamed element without its note`, { key: n.key, ...ctx() })
-          if (!n.author) renamedLayout++
+          if (keeps.get(n.id)!.layoutSide) renamedByLayout++
         }
       }
       // each reference the author wrote: on the first candidate, a note when there were several
@@ -331,6 +345,7 @@ console.log('\none id, one element, and every reference by id resolved by one ru
         const raw = w.p === 'elementId' ? comments.find((x) => x.id === w.holder)!.elementId : w.p === 'parentId' ? A[Number(w.holder.slice(1))].parentId : A[Number(w.holder.slice(1))][w.p].el
         if (w.to) {
           if (got !== finalId.get(w.to.key)) fail(`${where}: a reference not on the first candidate`, { ref: w, got, want: finalId.get(w.to.key), ...ctx() })
+          if (!w.to.layoutSide && finalId.get(w.to.key) !== raw) toAuthorRenamed++
           if (w.to.given === raw && w.to.id !== raw) viaGiven++
         } else if (w.p !== 'parentId' && got !== raw) fail(`${where}: a reference with no candidate was changed`, { ref: w, got, ...ctx() })
         const ns = notes.filter((x) => x.path === w.path)
@@ -340,9 +355,16 @@ console.log('\none id, one element, and every reference by id resolved by one ru
       const it1 = find('L:it1'), it2 = find('L:it2'), mark = useLike ? find('LK:mark') : undefined
       if (it1?.parentId !== finalId.get('L:row') || it2?.parentId !== finalId.get('L:row')) fail(`${where}: a layout item left the layout's row`, ctx())
       if (mark && finalId.has('LK:band') && mark.parentId !== finalId.get('LK:band')) fail(`${where}: furniture left its own frame`, ctx())
+      if (out.some((e) => typeof e.name === 'string' && e.name.startsWith('S:'))) fail(`${where}: a layout's own element came as \`like\` furniture`, ctx())
+      if (mark && !copied.has('band')) {
+        onItsOwn++
+        const said = notes.filter((x) => x.path === `/slides/${S}/like` && /`mark` sat in frame `band` there, which is not copied here/.test(x.reason))
+        if (mark.parentId !== undefined || said.length !== 1) fail(`${where}: furniture whose frame was not copied joined another frame or said nothing`, { parent: mark.parentId, said, ...ctx() })
+      }
     }
     let r: ReturnType<typeof expandDocWithStats>
     try { r = expandDocWithStats(JSON.parse(JSON.stringify(input))) } catch (err) { fail('expansion throws', { input, err: String(err) }); continue }
+    if (srcLayout) srcLayouts++
     check(r.doc as unknown as Obj, r.stats.notes, 'expanded')
     if (c % 4 === 0) {
       viaLoader++
@@ -353,8 +375,8 @@ console.log('\none id, one element, and every reference by id resolved by one ru
       check(lr.doc as unknown as Obj, lr.report.dropped, 'loaded')
     }
   }
-  ok(!fails.size && ambiguous > N / 4 && renamedLayout > N / 10 && viaGiven > N / 40,
-    `${N} seeded slides mixing slot fillers, author elements, layout elements and \`like\` furniture on one pool of ids (${refsChecked} references, ${ambiguous} with several candidates, ${renamedLayout} layout or furniture elements renamed, ${viaGiven} found by the id the author gave a slot's content; ${viaLoader} also through the loader): the first carrier keeps each id, every reference is on the first candidate with one note when there were several, the layout's and the furniture's own stay on theirs${[...fails].map(([k, v]) => `\n        FAIL ${v.n}× ${k}: ${v.ex}`).join('')}`)
+  ok(!fails.size && ambiguous > N / 4 && renamedByLayout > N / 10 && viaGiven > N / 40 && toAuthorRenamed > N / 20 && onItsOwn > N / 100 && srcLayouts > N / 8,
+    `${N} seeded slides mixing slot fillers, author elements, layout elements and \`like\` furniture on one pool of ids (${refsChecked} references, ${ambiguous} with several candidates, ${renamedByLayout} author elements renamed for a layout, slot or furniture id, ${toAuthorRenamed} references kept on the author's renamed element, ${viaGiven} found by the id the author gave a slot's content, ${onItsOwn} furniture placed on its own, ${srcLayouts} \`like\` sources on a layout of their own; ${viaLoader} also through the loader): the layout's side keeps its ids, then the author's first; every reference is on the author's first candidate (the layout's only when the author has none) with one note when there were several; the layout's and the furniture's own stay on theirs, and no layout's own element is furniture${[...fails].map(([k, v]) => `\n        FAIL ${v.n}× ${k}: ${v.ex}`).join('')}`)
 }
 
 console.log('\na text whose html is not text loads with a note, through the real loader (FU-72)\n')

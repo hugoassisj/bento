@@ -87,6 +87,7 @@ export const ENTRIES = [
   { args: /BENTO_BROWSER=firefox|\s--firefox\b/, tier: 'deep', why: 'Playwright\'s Firefox does not launch on the sweep\'s Mac (macOS 27: launch timeout after sandbox_extension_issue_file_to_process, Operation not permitted; measured 2026-11-28, with and without the agent sandbox); listed NOT RUN; the WebKit and Chromium runs of the same rigs are full' },
 
   // ---- fast, deeper in the sweep
+  { rig: 'test-slides-compact-layouts.ts', tier: 'fast', why: 'compact layout placement and ids: a seeded sample of the role orderings here, every ordering in the sweep', sweepEnv: { ORDERS: 'all' } },
   { rig: 'test-slides-agent-decks.ts', tier: 'fast', why: 'the agent-deck corpus through the real loader, and the seeded random-slide property: 400 slides here, 5,000 in the sweep', sweepEnv: { CASES: '5000' } },
 
   // ---- mutant suites: each mutant reruns a whole rig

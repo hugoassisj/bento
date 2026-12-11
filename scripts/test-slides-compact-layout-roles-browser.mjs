@@ -433,9 +433,9 @@ try {
   await p.screenshot({ path: process.env.BENTO_SHOTS ? `${process.env.BENTO_SHOTS}/fu70-r1-stats-author-frame.png` : '/dev/null' }).catch(() => {})
   const inside = kidRects.length === 2 && !!fb && kidRects.every((k) => k.in === myF.id && k.x >= fb.l - 1 && k.r <= fb.r + 1 && k.y >= fb.t - 1 && k.b <= fb.b + 1)
   const still = ['s1', 's2'].every((k) => alone[k] && after[k] && Math.abs(alone[k].x - after[k].x) < 1 && Math.abs(alone[k].y - after[k].y) < 1)
-  const kidNotes = fr2.dropped.filter((d) => /\/elements\/(6|7)\/parentId$/.test(d.path) && d.reason.endsWith('now `lst-row`'))
-  ok(!!box && myF.id === 'lst-row' && inside && still && kidNotes.length === 2,
-    `stats + an author frame \`lst-row\` with two children: written before the layout's row, the author's frame keeps the id and its children, drawn inside it, each child's note says so; the stat columns do not move (frame ${myF?.id}; stat1 x ${Math.round(alone.s1?.x)} → ${Math.round(after.s1?.x)}, stat2 x ${Math.round(alone.s2?.x)} → ${Math.round(after.s2?.x)}; children in ${kidRects.map((k) => k.in).join(', ')})`)
+  const kidNotes = fr2.dropped.filter((d) => /\/elements\/(6|7)\/parentId$/.test(d.path) && d.reason.endsWith(`now \`${myF?.id}\``))
+  ok(!!box && myF.id !== 'lst-row' && fdoc.find((e) => e.id === 'lst-row')?.name !== 'MY FRAME' && inside && still && kidNotes.length === 2,
+    `stats + an author frame \`lst-row\` with two children: the layout's row keeps its id; the author's frame is renamed and keeps its children, drawn inside it, each child's note says so; the stat columns do not move (frame ${myF?.id}; stat1 x ${Math.round(alone.s1?.x)} → ${Math.round(after.s1?.x)}, stat2 x ${Math.round(alone.s2?.x)} → ${Math.round(after.s2?.x)}; children in ${kidRects.map((k) => k.in).join(', ')})`)
 
   console.log('\nevery reference by id, by one rule, in the editor (FU-70 round 2)\n')
   const r2deck = { compact: true, slides: [
@@ -459,6 +459,96 @@ try {
   ok(rkid.parentId === lrow.id && oneB.elements.find((e) => e.id === 'lst-item1')?.parentId === lrow.id && !!kb[0] && !!kb[1] && kb[0].l >= kb[1].l - 1 && kb[0].r <= kb[1].r + 1 && kb[0].t >= kb[1].t - 1 && kb[0].b <= kb[1].b + 1
     && !r2r.dropped.some((d) => d.path.startsWith('/slides/1/') && /follow/.test(d.reason)),
   `stats, a picture \`lst-row\` and a text put in \`lst-row\`: the text is drawn inside the layout's row, the only frame of that id (row ${lrow.id}); no note claims otherwise`)
+
+  console.log('\nlayout ids stay with the layout: Apply layout, the double-click, morph (FU-81, real input)\n')
+  {
+  // An author element written with a layout element's id had kept it, and the
+  // editor finds slots by id: Apply layout deleted the author's element, the
+  // frame layouts' double-click stopped opening the row's empty slots, and
+  // morph paired the other slide's title with the picture.
+  const box81 = (id) => p.evaluate((id) => { const r = document.querySelector(`.ed-stage-scale [data-el-id="${id}"]`)?.getBoundingClientRect(); return r ? { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width } : null }, id)
+  const FRAME81 = { dir: 'row', gap: 8, pad: [8, 8, 8, 8], align: 'start' }
+  const ids81 = { compact: true, slides: [
+    { id: 'pa', layout: 'title-content', elements: [{ type: 'image', id: 'ltc-title', name: 'PIC', x: 900, y: 400, w: 200, h: 200, src: PNG }, { role: 'title', html: 'THE TITLE' }, { role: 'body', html: 'BODY' },
+      { type: 'shape', shape: 'line', from: { el: 'ltc-title' }, to: { el: 'ltc-body' }, x: 0, y: 0, w: 10, h: 10, stroke: '#ff0000', strokeWidth: 4 }] },
+    { id: 'pb', layout: 'stats', elements: [{ type: 'shape', shape: 'rect', id: 'lst-row', name: 'MYFRAME', layout: FRAME81, x: 100, y: 560, w: 600, h: 100, fill: '#ffcc00' },
+      { type: 'text', parentId: 'lst-row', html: 'KID', x: 100, y: 560, w: 100, h: 40 }, { role: 'title', html: 'Stats' }, { role: 'stat1', html: '40%' }, { role: 'stat2', html: '12' }] },
+    { id: 'pc', layout: 'two-col', elements: [{ type: 'shape', id: 'l2c-left', name: 'SHAPE', x: 900, y: 500, w: 80, h: 80 }, { role: 'title', html: 'Cols' }, { role: 'left', html: 'LEFT' }, { role: 'right', html: 'RIGHT' }] },
+  ] }
+  const r81 = await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify(ids81)); await p.waitForTimeout(500)
+  const d81 = await doc()
+  const slotIds = [['ltc-title', 'ltc-rule', 'ltc-body'], ['lst-title', 'lst-rule', 'lst-row', 'lst-item1', 'lst-stat1', 'lst-label1', 'lst-item2', 'lst-stat2', 'lst-label2'], ['l2c-title', 'l2c-rule', 'l2c-left', 'l2c-right']]
+  const named = [['PIC', 'image'], ['MYFRAME', 'shape'], ['SHAPE', 'shape']]
+  ok(slotIds.every((ids, i) => ids.every((id) => !d81.slides[i].elements.some((e) => e.id === id && e.name === named[i][0])) && d81.slides[i].elements.filter((e) => e.name === named[i][0]).length === 1)
+    && d81.slides[1].elements.find((e) => e.html === 'KID')?.parentId === d81.slides[1].elements.find((e) => e.name === 'MYFRAME')?.id
+    && d81.slides[0].elements.find((e) => e.shape === 'line')?.from.el === d81.slides[0].elements.find((e) => e.name === 'PIC')?.id
+    && [0, 1, 2].every((i) => r81.dropped.some((d) => d.path === `/slides/${i}/elements/0/id` && /keep their ids\), so this element is now/.test(d.reason))),
+  `loaded: every layout id is the layout's; the picture, the frame and the shape are renamed, each noted; the frame keeps its child and the line its picture (${d81.slides.map((s) => s.elements.filter((e) => e.name).map((e) => `${e.name}=${e.id}`).join(' ')).join(' | ')})`)
+  const applyVia = async (i, name) => {
+    await thumb(i); await p.keyboard.press('Escape'); await p.waitForTimeout(200)
+    const btn = p.locator('.ed-props button', { hasText: 'Apply layout' })
+    if (!(await btn.isVisible())) { await p.locator('.ed-props .ed-section', { hasText: /^Layout$/ }).first().click(); await p.waitForTimeout(250) }
+    await btn.click(); await p.waitForTimeout(300)
+    await p.locator('.ed-layoutpick-item', { hasText: name }).click(); await p.waitForTimeout(500)
+    return (await doc()).slides[i].elements
+  }
+  const kidInFrame = async (els) => {
+    const f = els.find((e) => e.name === 'MYFRAME'), k = els.find((e) => e.html === 'KID')
+    if (!f || !k || k.parentId !== f.id) return false
+    await p.mouse.click(5, 500); await p.waitForTimeout(150)
+    const fb = await box81(f.id), kb = await box81(k.id)
+    return !!fb && !!kb && kb.l >= fb.l - 1 && kb.r <= fb.r + 1 && kb.t >= fb.t - 1 && kb.b <= fb.b + 1
+  }
+  const text81 = (els, id) => (els.find((e) => e.id === id)?.html ?? '').replace(/<[^>]+>/g, '')
+  for (const [i, same, other, check] of [
+    [0, 'Title + content', 'Two columns', (els, lay) => els.some((e) => e.name === 'PIC' && e.type === 'image') && text81(els, lay === 'same' ? 'ltc-title' : 'l2c-title') === 'THE TITLE' && els.some((e) => e.html === 'BODY')],
+    [1, 'Statistics', 'Title + content', async (els) => els.some((e) => e.name === 'MYFRAME') && await kidInFrame(els) && els.some((e) => e.html === '40%') && els.some((e) => e.html === '12')],
+    [2, 'Two columns', 'Title + content', (els, lay) => els.some((e) => e.name === 'SHAPE') && (lay === 'same' ? text81(els, 'l2c-left') === 'LEFT' && text81(els, 'l2c-right') === 'RIGHT' : els.some((e) => e.html === 'LEFT') && els.some((e) => e.html === 'RIGHT'))],
+  ]) {
+    const a1 = await applyVia(i, same), okSame = await check(a1, 'same')
+    const a2 = await applyVia(i, other), okOther = await check(a2, 'other')
+    ok(okSame && okOther, `Apply layout (clicks) on slide ${i + 1}, ${same} then ${other}: the ${named[i][0] === 'PIC' ? 'picture' : named[i][0] === 'MYFRAME' ? 'author frame (with its child drawn inside it)' : 'shape'} and the slot texts all stay (${same}: ${a1.map((e) => e.name ?? e.id).join(' ')} | ${other}: ${a2.map((e) => e.name ?? e.id).join(' ')})`)
+  }
+  // the double-click opens an empty slot of the Statistics row beside an author frame `lst-row`
+  await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify({ compact: true, slides: [{ id: 'dq', layout: 'stats', elements: [
+    { type: 'shape', shape: 'rect', id: 'lst-row', layout: FRAME81, x: 100, y: 760, w: 600, h: 80, fill: '#ffcc00' }, { role: 'title', html: 'Stats' }, { role: 'stat1', html: '40%' }, { role: 'stat2', html: '12' }] }] }))
+  await p.waitForTimeout(500); await thumb(0); await p.mouse.click(5, 500); await p.waitForTimeout(150)
+  const editing81 = () => p.evaluate(() => document.querySelector('.ed-stage-scale [contenteditable="true"]')?.closest('[data-el-id]')?.dataset.elId ?? null)
+  const lb = await p.locator('.ed-stage-scale [data-el-id="lst-label1"]').boundingBox()
+  await p.mouse.dblclick(lb.x + lb.width / 2, lb.y + lb.height / 2); await p.waitForTimeout(250)
+  const openedLabel = await editing81()
+  if (openedLabel) { await p.keyboard.type('LBL'); await p.keyboard.press('Escape'); await p.waitForTimeout(300) }
+  await p.keyboard.press('Escape'); await p.waitForTimeout(150)
+  const dq = (await doc()).slides[0].elements
+  ok(openedLabel === 'lst-label1' && text81(dq, 'lst-label1') === 'LBL' && dq.find((e) => e.id === 'lst-row')?.fill !== '#ffcc00',
+    `beside an author frame \`lst-row\`, one double-click on the row's empty label opens it and typing fills it (editing ${openedLabel}, label "${text81(dq, 'lst-label1')}")`)
+  // morph: the title pairs with the title on the slide before, the picture with nothing
+  await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify({ compact: true, slides: [
+    { id: 'ma', layout: 'title-content', elements: [{ role: 'title', html: 'Alpha' }, { role: 'body', html: 'x' }] },
+    { id: 'mb', transition: 'morph', layout: 'title-content', elements: [{ type: 'image', id: 'ltc-title', name: 'PIC', x: 1000, y: 500, w: 160, h: 160, src: PNG }, { role: 'title', html: 'Beta' }, { role: 'body', html: 'y' }] }] }))
+  await p.waitForTimeout(500); await thumb(1); await p.keyboard.press('Escape'); await p.waitForTimeout(150)
+  const mb = (await doc()).slides[1].elements, mpic = mb.find((e) => e.name === 'PIC'), mtitle = mb.find((e) => e.html === 'Beta')
+  const ghostOf = async (id) => {
+    await p.mouse.click(5, 500); await p.waitForTimeout(150)
+    const b = await p.locator(`.ed-stage-scale [data-el-id="${id}"]`).boundingBox()
+    await p.mouse.click(b.x + Math.min(40, b.width / 2), b.y + b.height / 2); await p.waitForTimeout(250)
+    if ((await p.evaluate(() => window.bento.selection.join())) !== id) return 'not selected'
+    return p.evaluate(() => { const r = document.querySelector('.ed-stage-scale .ed-morph-ghost rect'); return r ? { x: +r.getAttribute('x'), y: +r.getAttribute('y') } : null })
+  }
+  const aTitle = (await doc()).slides[0].elements.find((e) => e.id === 'ltc-title')
+  const gTitle = await ghostOf(mtitle.id), gPic = await ghostOf(mpic.id)
+  ok(mtitle.id === 'ltc-title' && !!gTitle && gTitle.x === aTitle.x && gTitle.y === aTitle.y && !gPic,
+    `morph: the title is paired with the title before it (its ghost at the old title's frame, ${JSON.stringify(gTitle)}); the picture is paired with nothing (ghost ${JSON.stringify(gPic)})`)
+  await p.keyboard.press('Escape')
+  // a layout's own elements are never `like` furniture: three stats, then a slide like it with two
+  const st81 = (id, n, extra = {}) => ({ id, layout: 'stats', ...extra, elements: [{ role: 'title', html: 'T' + id }, ...Array.from({ length: n }, (_, k) => [{ role: `stat${k + 1}`, html: `${id}S${k + 1}` }, { role: `label${k + 1}`, html: `${id}L${k + 1}` }]).flat()] })
+  await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify({ compact: true, slides: [st81('a', 3), st81('b', 3), st81('c', 2, { like: 'b' }), st81('d', 2)] }))
+  await p.waitForTimeout(500)
+  const rowsOf = async (i) => { await thumb(i); await p.mouse.click(5, 500); await p.waitForTimeout(150); return { row: await box81('lst-row'), i1: await box81('lst-item1'), i2: await box81('lst-item2'), i3: await box81('lst-item3') } }
+  const gc = await rowsOf(2), gd = await rowsOf(3)
+  ok(!gc.i3 && !!gc.i2 && !!gd.i2 && Math.abs(gc.i1.w - gd.i1.w) < 1 && Math.abs(gc.i2.w - gd.i2.w) < 1 && Math.abs(gc.i2.r - gc.row.r) < 2 && !(await doc()).slides[2].elements.some((e) => e.id === 'lst-item3'),
+    `a slide \`like\` a three-stat slide, with two stats, closes up to two columns as it does without \`like\` (items ${Math.round(gc.i1?.w)} and ${Math.round(gc.i2?.w)} px wide vs ${Math.round(gd.i1?.w)} and ${Math.round(gd.i2?.w)}; third ${gc.i3 ? Math.round(gc.i3.w) + ' px' : 'none'})`)
+  }
 
   console.log('\na title whose html is not text: loadDoc answers with a report, not a stack trace (FU-72)\n')
   const odd = [null, 3, {}, true]
