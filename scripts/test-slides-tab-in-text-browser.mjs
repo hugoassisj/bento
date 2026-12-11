@@ -33,7 +33,14 @@
 //      count, and a selection edge between nodes (between list items, between
 //      lines of the box, at the start or end of a block or of bold, as other
 //      browsers and scripts place it) keeps the selection: typing after the
-//      Tab replaces the same text.
+//      Tab replaces the same text;
+//   9. which lines count is one rule, read from the selection as made: a
+//      line with something to read counts when a character from its first
+//      readable one to its last is selected (a bold space between words too;
+//      leading white space never), and an empty line or item (a <br>, white
+//      space or a no-break space only, nothing at all) when the selection
+//      covers it. Triple-click, Home then Shift+Down, Shift+Right with
+//      Ctrl/⌘+B, and edges set through the Selection API.
 import { fileURLToPath } from 'node:url'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const SHELL = process.env.SHELL_HTML || fileURLToPath(new URL('../slides/dist-single/Bento_Slides.bento.html', import.meta.url))
@@ -604,6 +611,91 @@ try {
     await selectPaths([0, 0, 3], [0, 0, 4])
     await p.keyboard.press('Tab')
     ok(norm(await live()) === want, `${label} selected between two words: Tab makes its line an item (${norm(await live())})`)
+    await commit()
+  }
+
+  // ── 9. which lines count: one rule, by where characters sit on their line
+  // (not by which node holds them) and read from the selection as made ──
+  console.log('\nwhich lines count, with real gestures\n')
+  const tripleIn = async (word, k = 0) => {
+    const at = await p.evaluate(([s, w, k]) => {
+      const walk = document.createTreeWalker(document.querySelector(s), NodeFilter.SHOW_TEXT)
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const i = n.data.indexOf(w)
+        if (i < 0) continue
+        const r = document.createRange(); r.setStart(n, i + k); r.setEnd(n, i + k + 1)
+        const b = r.getBoundingClientRect()
+        return { x: b.left + Math.max(1, b.width / 2), y: b.top + b.height / 2 }
+      }
+      return null
+    }, [editingInner, word, k])
+    await p.mouse.click(at.x, at.y, { clickCount: 3 })
+    await p.waitForTimeout(80)
+  }
+  const SPACE_ITEM = '<ul><li>Zero</li><li>One</li><li>&nbsp;</li><li>Three</li></ul>'
+  const ONE_IN = '<ul><li>Zero<ul><li>One</li></ul></li><li>&nbsp;</li><li>Three</li></ul>'
+  const ONE_OUT = '<ul><li>Zero</li></ul><div>One</div><ul><li>&nbsp;</li><li>Three</li></ul>'
+  for (const [how, pick] of [
+    ['triple-click', () => tripleIn('One', 1)],
+    ['Home then Shift+Down', async () => { await clickIn('One', 1); await p.keyboard.press('Home'); await p.keyboard.press('Shift+ArrowDown') }],
+  ]) for (const [key, want] of [['Tab', ONE_IN], ['Shift+Tab', ONE_OUT]]) {
+    await oneBox(SPACE_ITEM)
+    await editAll()
+    await clickIn('Zero', 1)
+    await pick()
+    await p.keyboard.press(key)
+    ok(norm(await live()) === want, `"One" above an item holding only a no-break space, ${how}, ${key}: only One moves (${norm(await live())})`)
+    await commit()
+  }
+  for (const [key, want] of [['Tab', '<ul><li>Zero</li><li>One<ul><li>&nbsp;</li></ul></li><li>Three</li></ul>'], ['Shift+Tab', '<ul><li>Zero</li><li>One</li></ul><div>&nbsp;</div><ul><li>Three</li></ul>']]) {
+    await oneBox(SPACE_ITEM)
+    await editAll()
+    await clickIn('Zero', 1)
+    await tripleIn('\u00a0')
+    await p.keyboard.press(key)
+    ok(norm(await live()) === want, `triple-click on the no-break-space item, ${key}: it moves, like an empty item (${norm(await live())})`)
+    await commit()
+  }
+  {
+    await oneBox(SPACE_ITEM)
+    await editAll()
+    await selectPaths([0, 2, 0], [0, 3, 0, 5])
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === '<ul><li>Zero</li><li>One<ul><li>&nbsp;</li><li>Three</li></ul></li></ul>', `from the no-break-space item's start to the end of Three: both nest under One (${norm(await live())})`)
+    await commit()
+  }
+  {
+    // a space made bold is its own node, and still between two words
+    await oneBox('<div>One two</div><div>Three</div>')
+    await editAll()
+    await clickIn('One', 1)
+    await p.keyboard.press('Home')
+    for (let i = 0; i < 3; i++) await p.keyboard.press('ArrowRight')
+    await p.keyboard.press('Shift+ArrowRight')
+    await p.keyboard.press(`${MOD}+b`)
+    await p.waitForTimeout(60)
+    const bold = norm(await live())
+    await p.keyboard.press('Tab')
+    ok(/<b>(\s|&nbsp;)<\/b>/.test(bold) && /^<ul><li>One<b>(\s|&nbsp;)<\/b>two<\/li><\/ul><div>Three<\/div>$/.test(norm(await live())), `a bold space between two words (Shift+Right, ${MOD}+B), Tab: its line becomes an item (${bold} -> ${norm(await live())})`)
+    await commit()
+  }
+  for (const [label, a, want] of [['with "ne" of One', [0, 0, 1], '<ul><li>One</li></ul><div> Two</div>'], ['alone', [1, 0, 0], '<div>One</div><div> Two</div>']]) {
+    await oneBox('<div>One</div><div>   Two</div>')
+    await editAll()
+    await selectPaths(a, [1, 0, 2])
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === want, `the leading spaces of "   Two" selected ${label}, Tab: Two stays a plain line (${norm(await live())})`)
+    await commit()
+  }
+  for (const [label, h, a, f, want] of [
+    ['an empty item before an end edge', '<ul><li>Zero</li><li>One</li><li></li><li>Three</li></ul>', [0, 1, 0, 0], [0, 3], '<ul><li>Zero<ul><li>One</li><li></li></ul></li><li>Three</li></ul>'],
+    ['an item holding only a sub-list after a start edge', '<ul><li>One</li><li><ul><li>X</li></ul></li><li>Three</li></ul>', [0, 1], [0, 2, 0, 5], '<ul><li>One<ul><li><ul><li>X</li></ul></li><li>Three</li></ul></li></ul>'],
+  ]) {
+    await oneBox(h)
+    await editAll()
+    await selectPaths(a, f)
+    await p.keyboard.press('Tab')
+    ok(norm(await live()) === want, `${label}: it moves with the rest (${norm(await live())})`)
     await commit()
   }
 
