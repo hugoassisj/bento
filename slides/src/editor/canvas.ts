@@ -2324,14 +2324,17 @@ export class SlideCanvas {
       if (ev.key === 'Tab' && !ev.metaKey && !ev.ctrlKey && !ev.altKey && model?.type !== 'code') {
         ev.preventDefault()
         this.editAutoSelected = false
-        settleSelection(inner) // an edge between nodes moves with its line
+        // which lines count is read from the selection as made; settling only
+        // puts an edge between nodes into the text, to move with its line
+        const made = document.getSelection()?.rangeCount ? document.getSelection()!.getRangeAt(0).cloneRange() : null
+        settleSelection(inner)
         const sel = document.getSelection()
         const range = sel?.rangeCount ? sel.getRangeAt(0) : null
         if (!range) return
         const dir = ev.shiftKey ? -1 : 1
         if (range.collapsed ? inList(inner, range) : touchesGlyphs(inner, range)) {
           if (!shiftList(inner, range, dir, true) && dir < 0) itemToLine(inner)
-        } else shiftLines(inner, dir)
+        } else shiftLines(inner, dir, made)
         return
       }
       // ` on a selection wraps each selected line as code (on code: unwraps);

@@ -18328,13 +18328,32 @@ section P of `scripts/test-draw-editor-browser.mjs`.
   selection covers one level deeper (a plain line becomes an item, joined to
   a bulleted or numbered list right above it, or else right below it, and a
   list of the same kind below carries on; an item nests) and Shift+Tab one
-  level back out (a top-level item becomes a plain line). A line counts when
-  one of its characters is selected, so the line a selection merely starts at
-  the end of, or ends at the start of, stays put, and a selection of only a
-  line break moves nothing. An empty item inside the selection moves with the
-  rest; an empty plain line stays plain, because Tab never makes an empty
-  bullet out of a selection (with the caret on an empty line it does start
-  one, as typing "- " would). Two rules come from the list: an item carries
+  level back out (a top-level item becomes a plain line). Which lines count
+  is one rule (`typedlist.ts` `countedLines`):
+  - *A line with something to read on it* counts when the selection covers
+    at least one of its characters from its first readable character to its
+    last. A space between readable characters counts, whichever text node or
+    wrapper holds it (a space made bold is still between two words); white
+    space before the first readable character or after the last never
+    counts. So the line a selection merely starts at the end of, or ends at
+    the start of, stays put, and a selection of only a line break moves
+    nothing. A list item is one line however many `<br>` it holds.
+  - *An empty line or item* has nothing to read: a `<br>`, white space or a
+    no-break space only (the browser types one into an empty bullet), and it
+    behaves the same whichever of these it holds. It counts when the
+    selection covers what it holds: a selection made in it (triple-click,
+    Home then Shift+Down) moves it, and one ending at its start leaves it
+    alone. An item holding nothing at all (not even a `<br>`, or only a
+    sub-list) counts when the selection starts at or before it and ends after
+    its start. An empty plain line stays plain, because Tab never makes an
+    empty bullet out of a selection (with the caret on an empty line it does
+    start one, as typing "- " would); a plain line of only a no-break space
+    is such a line, and it still keeps two lists apart.
+  - *Read from the selection as made.* An edge sitting between nodes (between
+    two items, at the start of bold) is first put into the text beside it,
+    so it travels with its line (`settleSelection`); the lines that count are
+    taken before that, so settling never changes them.
+  Two rules come from the list: an item carries
   its sub-items along, so a selected sub-item of a selected item rides with
   it rather than moving twice; and the first item of a list has nothing to
   nest under, so Tab leaves it. The same text is still selected afterwards,

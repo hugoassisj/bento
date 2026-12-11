@@ -159,9 +159,9 @@ const breaksLine = (n: Node) => n.nodeName === 'BR' || isBlock(n)
  *  blocks, say, which take no room. (A no-break space takes room, so it is
  *  not: between two lists it is a line of its own.) */
 const unseen = (s: string) => /^[ \t\n\r\f\u200b]*$/.test(s)
-/** Nothing to read: any white space, the no-break space included (Chrome
- *  types one for a space next to a letter), and caret spacers. A text node
- *  of only such characters does not make its line count. */
+/** Nothing to read: any white space, the no-break space included (the
+ *  browser types one for a space next to a letter, and into an empty
+ *  bullet), and caret spacers. A line of only such characters is empty. */
 const unread = (s: string) => /^[\s\u200b]*$/.test(s)
 /** Takes no room: a comment (the selection pins below) or unseen text. */
 const blank = (n: Node | null) => !!n && (n.nodeType === Node.COMMENT_NODE || (n.nodeType === Node.TEXT_NODE && unseen((n as Text).data)))
@@ -336,9 +336,9 @@ type Pin = { node: Node; off: number }
  *  comes before for an end edge (the other side when there is nothing on
  *  that one). It then travels with its line; pinned where it was, it stayed
  *  behind in the old list when the item moved. White space that takes no
- *  room is passed over. An edge stops at a <br> on its own side of it (an
- *  end edge after an empty item's break, so the empty line stays selected),
- *  or in an empty element, which move with their line. */
+ *  room is passed over. An edge stops at a <br> on its own side of it, or
+ *  in an empty element, which move with their line. Which lines count is
+ *  read before this (countedLines), so settling never changes it. */
 function settle(node: Node, off: number, forward: boolean): { node: Node; off: number } {
   for (let guard = 0; guard < 64; guard++) {
     if (node.nodeType === Node.TEXT_NODE || !node.childNodes.length) return { node, off }
@@ -408,34 +408,101 @@ function restore(root: HTMLElement, pins: Pin[], offsets: number[], backward: bo
   else sel.setBaseAndExtent(a.node, a.off, b.node, b.off)
 }
 
-/** A selection boundary as a point in a text node, for telling which
- *  characters are selected. A boundary between nodes goes to the next text
- *  (a start) or the previous one (an end). */
-function textEdge(node: Node, off: number, texts: Text[], start: boolean): { node: Text; off: number } | null {
-  if (node instanceof Text && node.data.length) return { node, off }
-  const p = document.createRange()
-  p.setStart(node, off)
-  if (start) { for (const t of texts) if (p.comparePoint(t, 0) >= 0) return { node: t, off: 0 } }
-  else for (let i = texts.length - 1; i >= 0; i--) if (p.comparePoint(texts[i], texts[i].data.length) <= 0) return { node: texts[i], off: texts[i].data.length }
-  return null
+/** The characters of t inside the range, as [from, to). */
+function covered(range: Range, t: Text): [number, number] {
+  if (!range.intersectsNode(t)) return [0, 0]
+  const from = range.startContainer === t ? range.startOffset : range.comparePoint(t, 0) >= 0 ? 0 : t.data.length
+  const to = range.endContainer === t ? range.endOffset : range.comparePoint(t, t.data.length) <= 0 ? t.data.length : 0
+  return [from, Math.max(from, to)]
 }
 
-/** Does the item have a line of its own with something to read on it? */
-const hasOwnText = (li: HTMLElement) => [...li.childNodes].some((c) => !isList(c) && !unread(c.textContent ?? ''))
+/** Does a line of these texts count for a selection? With something to read
+ *  on it: when the selection covers one of its characters from its first
+ *  readable character to its last, white space between them included,
+ *  whichever node or wrapper holds it; white space before the first or
+ *  after the last never counts. Empty (nothing to read: no text, white space
+ *  or a no-break space only, a <br>): when the selection covers what it
+ *  holds, so a selection made in it counts and one ending at its start does
+ *  not. Null for an empty line holding nothing at all. */
+function lineCounts(range: Range, texts: Text[], brs: Element[]): boolean | null {
+  const chars: [Text, number][] = []
+  for (const t of texts) for (let i = 0; i < t.data.length; i++) if (t.data[i] !== '\u200b') chars.push([t, i])
+  const readable = (c: [Text, number]) => !/\s/.test(c[0].data[c[1]])
+  const first = chars.findIndex(readable)
+  const spans = new Map(texts.map((t) => [t, covered(range, t)]))
+  const hit = (c: [Text, number]) => { const [a, b] = spans.get(c[0])!; return c[1] >= a && c[1] < b }
+  if (first >= 0) {
+    let last = chars.length - 1
+    while (!readable(chars[last])) last--
+    return chars.slice(first, last + 1).some(hit)
+  }
+  if (!chars.length && !brs.length) return null
+  return chars.some(hit) || brs.some((br) => range.comparePoint(br.parentNode!, indexIn(br)) >= 0 && range.comparePoint(br.parentNode!, indexIn(br) + 1) <= 0)
+}
+
+/**
+ * The lines a selection makes Tab act on: the plain lines (each by a text
+ * node on it) and the items, by lineCounts. An item is one line however many
+ * <br> it holds; one holding nothing at all (not even a <br>, or only a
+ * nested list) counts when the selection starts at or before it and ends
+ * after its start. Empty plain lines are left out: Tab never makes an empty
+ * bullet out of a selection. Taken from the range as the author made it, so
+ * settling its edges (settleSelection) cannot change the answer.
+ */
+export function countedLines(root: HTMLElement, range: Range): { plain: Text[]; items: HTMLLIElement[] } {
+  const plain: Text[] = []
+  const items: HTMLLIElement[] = []
+  // plain lines: runs of text between breaks, blocks and lists
+  let run: Text[] = []
+  const end = () => {
+    if (run.length && lineCounts(range, run, [])) {
+      const t = run.find((x) => !unread(x.data))
+      if (t) plain.push(t)
+    }
+    run = []
+  }
+  const walk = (n: Node) => {
+    for (const c of n.childNodes) {
+      if (c instanceof Text) { if (c.data.length) run.push(c) }
+      else if (c.nodeName === 'BR' || isList(c)) end()
+      else if (isBlock(c)) { end(); walk(c); end() }
+      else if (c instanceof HTMLElement) walk(c)
+    }
+  }
+  walk(root)
+  end()
+  // items, each with what is its own (not its sub-items')
+  const probe = document.createRange()
+  for (const li of root.querySelectorAll('li')) {
+    const own = (n: Node) => itemOf(root, n) === li
+    const texts: Text[] = []
+    const w = document.createTreeWalker(li, NodeFilter.SHOW_TEXT)
+    for (let n = w.nextNode() as Text | null; n; n = w.nextNode() as Text | null) if (n.data.length && own(n)) texts.push(n)
+    const brs = [...li.querySelectorAll('br')].filter(own)
+    let counts = lineCounts(range, texts, brs)
+    if (counts === null) {
+      probe.setStart(range.startContainer, range.startOffset)
+      counts = probe.comparePoint(li, 0) >= 0
+      probe.setStart(range.endContainer, range.endOffset)
+      counts = counts && probe.comparePoint(li, 0) < 0
+    }
+    if (counts) items.push(li as HTMLLIElement)
+  }
+  return { plain, items }
+}
 
 /**
  * Tab / Shift+Tab with text selected, or Tab with the caret on a plain line
  * (canvas.ts): every line the selection covers moves one level (see the
- * section comment above). With a selection, a line counts when one of its
- * characters is selected, so the line a selection merely starts at the end
- * of, or ends at the start of, stays; an empty item counts when it lies
- * inside the selection; an empty plain line stays plain, because Tab never
- * makes an empty bullet out of a selection. With the caret, its line moves
+ * section comment above). With a selection, the lines are countedLines,
+ * taken from `given` (the selection as the author made it, before
+ * settleSelection moved its edges) when there is one; the selection now in
+ * place is only where the edges are pinned. With the caret, its line moves
  * even when empty: Tab on an empty line starts a bullet there, as typing "- "
  * does. False when nothing moved, with the caret in a list (listindent.ts
  * does that), and on typed bullet glyphs (shiftList).
  */
-export function shiftLines(root: HTMLElement, dir: 1 | -1): boolean {
+export function shiftLines(root: HTMLElement, dir: 1 | -1, given?: Range | null): boolean {
   const sel = document.getSelection()
   if (!sel?.rangeCount) return false
   const range = sel.getRangeAt(0)
@@ -458,34 +525,9 @@ export function shiftLines(root: HTMLElement, dir: 1 | -1): boolean {
     if (itemOf(root, node) || isList(node as Node)) return false
     caretPoint = { node, off }
   } else {
-    const texts: Text[] = []
-    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-    for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) if (n.data.length) texts.push(n)
-    const a = textEdge(range.startContainer, range.startOffset, texts, true)
-    const b = textEdge(range.endContainer, range.endOffset, texts, false)
-    if (a && b) {
-      for (let i = texts.indexOf(a.node), end = texts.indexOf(b.node); i >= 0 && i <= end; i++) {
-        const t = texts[i]
-        const picked = t.data.slice(t === a.node ? a.off : 0, t === b.node ? b.off : t.data.length)
-        // a source newline selects nothing; a text node of white space alone
-        // (a space after a break) is nothing to read, so it does not make its
-        // line count. A space selected in a line of words does.
-        if (!picked.replace(/[\t\n\r\f\u200b]/g, '') || unread(t.data)) continue
-        const li = itemOf(root, t)
-        if (li) { if (!items.includes(li)) items.push(li) } else plain.push(t)
-      }
-    }
-    // an empty item counts when its line lies inside the selection: from its
-    // start up to (not including) the selection's end
-    const probe = document.createRange()
-    for (const li of root.querySelectorAll('li')) {
-      if (hasOwnText(li) || items.includes(li as HTMLLIElement)) continue
-      probe.setStart(range.startContainer, range.startOffset)
-      if (probe.comparePoint(li, 0) < 0) continue
-      probe.setStart(range.endContainer, range.endOffset)
-      if (probe.comparePoint(li, 0) >= 0) continue
-      items.push(li as HTMLLIElement)
-    }
+    const got = countedLines(root, given && !given.collapsed ? given : range)
+    plain.push(...got.plain)
+    items.push(...got.items)
     items.sort((x, y) => (x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
   }
   if (dir > 0 ? !caretMode && !plain.length && !items.some((li) => li.previousElementSibling?.tagName === 'LI') : !items.length) return false
