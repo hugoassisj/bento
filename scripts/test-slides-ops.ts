@@ -939,6 +939,15 @@ console.log('\na deck that keeps moving before the patch: no write to what moves
     ok(rep(R).committed && R.next!.slides[0].id === 'cx' && rep(go).committed && moving(go.next!).length === 0, `with partial and its slide moved, the advice sent as it is still settles the slide (${why(rep(R), 1)})`)
   }
   {
+    // taken in part with one connector deleted: the list for what was held
+    // back is what is left to send to the deck as committed
+    const d = many(2)
+    const R = sweep(d, [{ op: 'set', id: '2/cf', w: 900 }, { op: 'delete', id: '2/cl' }], { partial: true })
+    const adv = JSON.parse(/send (\[.*\])$/.exec(why(rep(R), 0))?.[1] ?? '[]')
+    const go = R.next ? sweep(R.next, adv) : R
+    ok(rep(R).committed && JSON.stringify(adv) === list(['cl2']) && rep(go).committed && moving(go.next!).length === 0, `with partial and one connector deleted, the list holds the other alone, and it settles the slide (${why(rep(R), 0)})`)
+  }
+  {
     // a cycle left running grows its connectors past what the gate takes
     // (a set on one is refused for that): the advice deletes that one
     const d = JSON.parse(JSON.stringify(many(2))) as BentoDoc, sl = d.slides[1] as Obj

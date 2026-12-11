@@ -18446,3 +18446,6 @@ only one loops.
 - **The list names slides by id** (`cx/cl`), not by position: a patch taken
   in part that moves or adds slides renumbers the deck, and the list still
   has to be sendable as it is.
+- **After a patch taken in part, the list is what is left.** Connectors the
+  ops taken already deleted or took out leave the list, so it can be sent
+  as it is to the deck as committed.

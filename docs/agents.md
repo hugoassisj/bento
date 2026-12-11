@@ -453,7 +453,8 @@ refused, even when the value is already there: nothing written there can be
 confirmed. The reason names the element, every connector in a frame there
 that keeps moving, and the way out as one op list to send as it is, e.g.
 `send [{"op":"set","id":"cx/cl","parentId":null},{"op":"set","id":"cx/cl2","parentId":null}]`
-(it names the slide by id, so it holds even when your patch moved slides).
+(it names the slide by id, so it holds even when your patch moved slides;
+after a patch taken in part it lists only what is left to send).
 Those connectors have to leave in the same patch: one of them sent alone is
 refused, naming the rest. Sent together they are taken and the slide then
 settles, so the write that was refused can follow. (A connector the cycle

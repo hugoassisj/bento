@@ -1420,6 +1420,16 @@ export function patchDoc(doc: BentoDoc, input: unknown, opts: PatchOpts, env: Pa
       changed = false
     }
     const usable = changed && taken
+    // taken in part: an op list in the advice for what was held back is sent
+    // to the deck as committed, where the ops taken already took some
+    // connectors out (or deleted them); those leave the list
+    if (usable) for (const x of r.replies) if (!x.ok && x.reason?.includes('send [')) x.reason = x.reason.replace(/send (\[\{"op"[^\]]*\])/g, (_all, l: string) => {
+      const left = (JSON.parse(l) as { op: string; id: string }[]).filter((o) => {
+        const [sid, eid] = o.id.split('/'), e = r.slides.find((y) => y.id === sid)?.elements.find((y) => y.id === eid)
+        return e && (o.op === 'delete' || e.parentId)
+      })
+      return left.length ? `send ${JSON.stringify(left)}` : 'the ops taken took them out: send the write again'
+    })
     if (!usable) cand = doc
     let findings: Finding[] = []
     let fixed = 0
