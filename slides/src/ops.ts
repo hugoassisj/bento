@@ -222,6 +222,14 @@ function dropRefs(h: { themeRefs?: Record<string, string> }, k: string) {
   if (h.themeRefs && !Object.keys(h.themeRefs).length) delete h.themeRefs
 }
 const cut = (t: string, max: number) => (t.length > max ? `${t.slice(0, max)}…` : t)
+/** The way out for a connector a frame keeps moving: out of the frame, or,
+ *  once the cycle has grown its geometry past what the gate takes (a set on
+ *  it would be refused for that), deleted. */
+const wayOut = (c: El, id: string) => {
+  const { parentId: _, ...free } = c
+  const { result, dropped } = withDropReport(() => sanitizeElement(clone(free) as unknown))
+  return result && !dropped.length ? { op: 'set', id, parentId: null } : { op: 'delete', id }
+}
 /** a reason with more said after it: what is said last (advice ending in an
  *  op list to send) is kept whole, and what came before is cut to make room */
 const addReason = (was: string | undefined, say: string) =>
@@ -1210,7 +1218,7 @@ function unsettled(doc: BentoDoc, list: Op[], r: OpsOutcome, san: Sanitizers, fr
   // every connector in a frame that keeps moving there has to leave it
   const tcs = tn < 0 ? [] : (doc.slides[tn].elements as El[]).filter((c) => c.parentId && (c.from || c.to) && pre.includes(`${doc.slides[tn].id}/${c.id}`))
   const tw = tcs.length ? `${tn + 1}/${eid}` : undefined
-  const tops = JSON.stringify(tcs.map((c) => ({ op: 'set', id: `${tn + 1}/${c.id}`, parentId: null })))
+  const tops = JSON.stringify(tcs.map((c) => wayOut(c, `${tn + 1}/${c.id}`)))
   for (const k of bad) {
     const x = r.replies[k]
     x.ok = false
@@ -1240,14 +1248,15 @@ function stillMoving(doc: BentoDoc, r: OpsOutcome, stuck: string[], pre: string[
     const cs = els.filter((x) => x.parentId && (x.from || x.to) && pre.includes(`${sid}/${x.id}`))
     const out = (c: El) => !now.some((x) => x.id === c.id && x.parentId)
     const rest = cs.filter((c) => !out(c)), mine = cs.some((c) => c.id === eid && out(c))
-    const ops = (l: El[]) => JSON.stringify(l.map((c) => ({ op: 'set', id: a(c.id), parentId: null })))
+    const ops = (l: El[]) => JSON.stringify(l.map((c) => wayOut(c, a(c.id))))
+    const gone = cs.filter((c) => wayOut(c, '').op === 'delete')
     // named by frame: "connectors 2/cl, 2/cl2 in frame cf"
     const frames = [...new Set(cs.map((c) => c.parentId!))]
     const named = frames.map((f) => `${cs.filter((c) => c.parentId === f).map((c) => a(c.id)).join(', ')} in frame ${f}`).join(', ')
     const [cause, way] = !rest.length ? [`the layout there never settles${p ? `, in frame ${p}` : ''}`, p ? 'take it out with "parentId": null first' : 'write what lays it out instead']
       : [cs.length === 1 && cs[0].id === eid ? `a connector in frame ${p}` : cs.length === 1 ? `connector ${named} moves it` : `connectors ${named} move it`,
         mine || rest.length < cs.length ? `${rest.map((c) => a(c.id)).join(', ')} must leave in the same patch: send ${ops(cs)}`
-        : `take ${cs.length > 1 ? 'them' : 'it'} out of the frame, in this patch or before it: send ${ops(cs)}`]
+        : `take ${cs.length > 1 ? 'them' : 'it'} out of the frame, in this patch or before it${gone.length ? ` (${gone.map((c) => a(c.id)).join(', ')} ${gone.length > 1 ? 'have' : 'has'} grown past what a deck holds, so ${gone.length > 1 ? 'they go' : 'it goes'})` : ''}: send ${ops(cs)}`]
     const x = r.replies[i]
     let say = `${eid ? a(eid) : `slide ${n + 1}`} keeps moving before this patch (${cause}), so a write to it cannot be confirmed: ${way}`
     // the op list is what has to arrive whole: the names go first if need be

@@ -931,6 +931,16 @@ console.log('\na deck that keeps moving before the patch: no write to what moves
     ok(rep(go).committed && gd.moving.length === 0 && rep(then).committed && at(settleDeck(then.next!).doc, 'cf').w === 900, `${n} connectors: the advice sent as it is is taken, the deck settles, and the refused write then holds (${gd.moving.join(', ') || 'settled'})`)
   }
   {
+    // a cycle left running grows its connectors past what the gate takes
+    // (a set on one is refused for that): the advice deletes that one
+    const d = JSON.parse(JSON.stringify(many(2))) as BentoDoc, sl = d.slides[1] as Obj
+    sl.elements.find((e: Obj) => e.id === 'cl').w = 2e6
+    const R = rep(sweep(d, [{ op: 'set', id: '2/cf', fill: '#ff0000' }]))
+    const adv = JSON.parse(/send (\[.*\])$/.exec(why(R, 0))?.[1] ?? '[]')
+    const go = sweep(d, adv)
+    ok(!R.ok && why(R, 0).includes('(2/cl has grown past what a deck holds, so it goes): send [{"op":"delete","id":"2/cl"},{"op":"set","id":"2/cl2","parentId":null}]') && rep(go).committed && moving(go.next!).length === 0, `a connector grown past the gate's range: the advice deletes it, takes the other out, and the slide settles (${why(R, 0)})`)
+  }
+  {
     // however many there are, the list arrives whole: a reason is bounded,
     // and what it cuts is never the op list
     const d = many(1), sl = d.slides[1] as Obj

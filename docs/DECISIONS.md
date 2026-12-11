@@ -18439,3 +18439,7 @@ only one loops.
   else in each. `findings` and `fixed` skip elements still moving after the
   patch, on both sides of the comparison; no finding is reported as
   introduced by a patch that did not move it.
+- **A connector grown past the gate's range is deleted in the list.** Left
+  running, a cycle with several connectors grows them past what the gate
+  takes, and any set on such an element is refused for that field. The list
+  then deletes it instead of taking it out, so it still settles the slide.
