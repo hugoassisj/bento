@@ -11,6 +11,21 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Replace from JSON takes a chatbot's reply as it comes, and shows what will
+  change before it changes anything.** A reply wrapped in a Markdown code
+  fence, with a sentence before or after it, or with a trailing comma now
+  loads, and the dialog says what it cleaned up; it only ever removes those
+  characters, never adds any. A reply that was cut off is refused with that
+  reason instead of being guessed at, and a syntax error names its line and
+  column. Pasting a reply (up to 2,000,000 characters; a longer one on Review
+  changes) lists the slides added, removed and changed, the fields that were
+  dropped and any warnings, with Copy report to paste back to the chatbot;
+  nothing changes until you press Apply changes with that summary in front of
+  you, and a reply that would remove slides says how many and asks you to
+  confirm. ⌘Z
+  still undoes the whole replacement in one step, and the deck keeps its own
+  identity and live session.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,20 +112,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **Replace from JSON takes a chatbot's reply as it comes, and shows what will
-  change before it changes anything.** A reply wrapped in a Markdown code
-  fence, with a sentence before or after it, or with a trailing comma now
-  loads, and the dialog says what it cleaned up; it only ever removes those
-  characters, never adds any. A reply that was cut off is refused with that
-  reason instead of being guessed at, and a syntax error names its line and
-  column. Pasting a reply (up to 2,000,000 characters; a longer one on Review
-  changes) lists the slides added, removed and changed, the fields that were
-  dropped and any warnings, with Copy report to paste back to the chatbot;
-  nothing changes until you press Apply changes with that summary in front of
-  you, and a reply that would remove slides says how many and asks you to
-  confirm. ⌘Z
-  still undoes the whole replacement in one step, and the deck keeps its own
-  identity and live session.
 
 ## [1.3.0] — 2026-11-22
 
