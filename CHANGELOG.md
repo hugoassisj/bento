@@ -11,6 +11,15 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Cards in a hugging row can all be as tall as the tallest.** Give the row
+  Hug contents and Stretch alignment, and give each card its own auto layout
+  with Hug contents: every card now grows to the tallest card's content and
+  shrinks with it. Before, each card kept whatever height it already had.
+  Without Stretch, each card still keeps its own height. Decks that load from
+  JSON (`window.bento.loadDoc`, Replace from JSON…) also size their text to
+  the width the frames give it. Before, a text left to the frame was measured
+  at its placeholder width and could come out hundreds of pixels too tall.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,14 +106,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **Cards in a hugging row can all be as tall as the tallest.** Give the row
-  Hug contents and Stretch alignment, and give each card its own auto layout
-  with Hug contents: every card now grows to the tallest card's content and
-  shrinks with it. Before, each card kept whatever height it already had.
-  Without Stretch, each card still keeps its own height. Decks that load from
-  JSON (`window.bento.loadDoc`, Replace from JSON…) also size their text to
-  the width the frames give it. Before, a text left to the frame was measured
-  at its placeholder width and could come out hundreds of pixels too tall.
 
 ## [1.3.0] — 2026-11-22
 
