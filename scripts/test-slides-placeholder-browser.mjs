@@ -5,13 +5,14 @@
 //   npm run build:single --prefix slides && node scripts/test-slides-placeholder-browser.mjs
 //
 // WHAT THIS PROVES, with a real mouse and keyboard on the built shell: an
-// empty placeholder ("Click to add title") paints its prompt without holding
-// it as text, so opening the box and pressing Esc leaves `html` empty with no
-// undo step; clicking to place the caret and typing gives only what was
-// typed; the typed text is at full opacity from the first character; a box
-// emptied again shows its prompt in the editor and the thumbnail; present
+// empty placeholder shows its prompt ("Click to add title") dimmed; opening
+// the box and pressing Esc leaves `html` empty with no undo step; clicking to
+// place the caret and typing gives only what was typed; the typed text is at
+// full opacity from the first character; a box emptied again saves as '' (not
+// a stray <br>) and shows its prompt in the editor and the thumbnail; present
 // mode and print show no prompt; a placeholder with real content is
 // unaffected; read() and the saved file carry no prompt in any `html`.
+// The rows ask what a person sees (the prompt, dimmed), not how it is drawn.
 import { fileURLToPath } from 'node:url'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const SHELL = process.env.SHELL_HTML || fileURLToPath(new URL('../slides/dist-single/Bento_Slides.bento.html', import.meta.url))
@@ -24,6 +25,11 @@ function ok(cond, msg) {
 }
 
 const PROMPT = 'Click to add title'
+// the prompt shows, dimmed, and the box is not open: as text in the box at low
+// opacity, or painted beside an empty one
+const prompted = (b) => !!b && b.shown && !b.editing &&
+  ((b.text === PROMPT && parseFloat(b.opacity) < 0.5) || (b.text === '' && b.before.includes(PROMPT)))
+const promptGone = (b) => !!b && b.text !== PROMPT && !b.before.includes(PROMPT)
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
@@ -55,7 +61,7 @@ try {
   console.log('\nopen and leave without typing\n')
   ok((await html()) === '', 'the title placeholder starts empty')
   let box = await inner()
-  ok(box.text === '' && box.before.includes(PROMPT), `the prompt is painted, not held as text (text ${JSON.stringify(box.text)}, ::before ${box.before})`)
+  ok(prompted(box), `an empty placeholder shows its prompt, dimmed (${JSON.stringify(box)})`)
   // a known last step to undo: the subtitle gets a word first
   const sub = await inner('.ed-stage-scale', 'lt-sub')
   await p.mouse.dblclick(sub.x, sub.y)
@@ -72,7 +78,7 @@ try {
   await p.waitForTimeout(300)
   ok((await html()) === '', `Esc leaves html empty (got ${JSON.stringify(await html())})`)
   box = await inner()
-  ok(box.text === '' && box.before.includes(PROMPT), 'the prompt is back on the canvas')
+  ok(prompted(box), 'the prompt is back on the canvas')
   await p.keyboard.press('Escape')
   await p.evaluate(() => window.bento.undo())
   await p.waitForTimeout(300)
@@ -89,7 +95,7 @@ try {
   await p.keyboard.type('a')
   const typing = await inner()
   ok(typing.opacity === '1', `the first typed character is at full opacity (opacity ${typing.opacity})`)
-  ok(!typing.before.includes(PROMPT), 'and no prompt is painted beside it')
+  ok(promptGone(typing), 'and no prompt shows beside it')
   await p.keyboard.type('bc')
   await p.keyboard.press('Escape')
   await p.waitForTimeout(300)
@@ -106,9 +112,9 @@ try {
   await p.waitForTimeout(400)
   ok((await html()) === '', `an emptied placeholder saves as '' (got ${JSON.stringify(await html())})`)
   box = await inner()
-  ok(box.text === '' && box.before.includes(PROMPT), 'and shows its prompt on the canvas again')
+  ok(prompted(box), 'and shows its prompt on the canvas again')
   const thumb = await inner('.ed-thumb')
-  ok(!!thumb && thumb.text === '' && thumb.before.includes(PROMPT), `the thumbnail shows the prompt too (${JSON.stringify(thumb)})`)
+  ok(prompted(thumb), `the thumbnail shows the prompt too (${JSON.stringify(thumb)})`)
 
   console.log('\nreal content\n')
   await p.keyboard.press('Escape')
@@ -116,7 +122,7 @@ try {
   await p.keyboard.press('PageDown')
   await p.waitForTimeout(400)
   const real = await inner()
-  ok(real.text === 'Real words' && real.opacity === '1' && !real.before.includes(PROMPT), `a placeholder with content shows its content, nothing else (${JSON.stringify(real)})`)
+  ok(real.text === 'Real words' && real.opacity === '1' && promptGone(real), `a placeholder with content shows its content, nothing else (${JSON.stringify(real)})`)
   await p.keyboard.press('PageUp')
   await p.waitForTimeout(400)
 
