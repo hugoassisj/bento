@@ -11,6 +11,15 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Layouts and new elements follow your theme.** Slides made from a built-in
+  layout now take the deck's Background, Text and Accent 1 colours and its
+  theme font, and so do new text boxes and new shapes. Change a theme colour
+  in Tokens and they all change with it, and the layout picker shows each
+  layout in your deck's colours. Layout text is always in the theme's Text
+  colour (Background on a section divider), so it stays readable whichever
+  theme you switch to. Slides you already have keep their colours:
+  only what you add from now on follows the theme.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,14 +106,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **Layouts and new elements follow your theme.** Slides made from a built-in
-  layout now take the deck's Background, Text and Accent 1 colours and its
-  theme font, and so do new text boxes and new shapes. Change a theme colour
-  in Tokens and they all change with it, and the layout picker shows each
-  layout in your deck's colours. Layout text is always in the theme's Text
-  colour (Background on a section divider), so it stays readable whichever
-  theme you switch to. Slides you already have keep their colours:
-  only what you add from now on follows the theme.
 
 ## [1.3.0] — 2026-11-22
 
