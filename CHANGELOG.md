@@ -11,6 +11,14 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Page numbers and other fields are checked at the size they show.** The
+  deck check (`window.bento.validate()`) and `window.bento.measure()` used to
+  lay out a field such as `{{page:2}}` as its ten characters of code, so a big
+  page number that shows as one line was reported as needing four (1500px
+  instead of 375px). They now measure the value the slide shows (`02`, the
+  deck's title, the author, today's date), so a box sized to fit its field
+  checks clean.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,13 +105,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **Page numbers and other fields are checked at the size they show.** The
-  deck check (`window.bento.validate()`) and `window.bento.measure()` used to
-  lay out a field such as `{{page:2}}` as its ten characters of code, so a big
-  page number that shows as one line was reported as needing four (1500px
-  instead of 375px). They now measure the value the slide shows (`02`, the
-  deck's title, the author, today's date), so a box sized to fit its field
-  checks clean.
 
 ## [1.3.0] — 2026-11-22
 
