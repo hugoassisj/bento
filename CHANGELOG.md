@@ -32,6 +32,15 @@ pre-1.0.
   keys that mostly did not apply. N and P used to skip reveal steps and land
   on hidden state slides; they now move exactly like → and ←, and Home and End
   stay on the slides of the show.
+
+- **The clicker no longer moves the deck behind a black screen.** While the
+  screen is blacked out (B), the first press of →, Space, Page Down, ← or
+  Page Up, or a swipe, brings the slide back and stays on it, as PowerPoint
+  and Keynote do; the next press moves on. A build step is not used up
+  either. In the speaker view the keys still move the deck, so you can line
+  up the next slide in the dark, and a strip over the current slide says
+  that the audience screen is black.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -118,13 +127,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **The clicker no longer moves the deck behind a black screen.** While the
-  screen is blacked out (B), the first press of →, Space, Page Down, ← or
-  Page Up, or a swipe, brings the slide back and stays on it, as PowerPoint
-  and Keynote do; the next press moves on. A build step is not used up
-  either. In the speaker view the keys still move the deck, so you can line
-  up the next slide in the dark, and a strip over the current slide says
-  that the audience screen is black.
 
 ## [1.3.0] — 2026-11-22
 
