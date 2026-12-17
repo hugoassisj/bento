@@ -11,6 +11,17 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Four new layouts: Statistics, Big number, Timeline and Chart + figures.**
+  They join the layout picker and use your theme's colours and font, with
+  numbers and step names in your text colour so they stay readable on any
+  theme. When a deck written by an assistant leaves out a third number or a
+  fourth step, the others close up instead of leaving a gap. A chart or table
+  takes the chart's place in *Chart + figures*, and applying another layout
+  afterwards keeps it, as it now keeps a picture that sat in an image slot.
+  One double-click starts typing into any of their slots, and the layout
+  picker previews them in the deck's colours. Applying a layout also no
+  longer leaves the slide's old background colour behind to come back when
+  the deck is reopened.
 - **Decks written by an assistant follow your design system.** In the compact
   form an agent loads with *Replace from JSON…* or `window.bento.loadDoc`, a
   colour, size or font can name one of your theme colours or tokens
@@ -41,17 +52,6 @@ pre-1.0.
   where anything unusual went and which roles the layout has. In the editor,
   applying Two columns again to a slide whose empty left column was deleted
   no longer moves the right column's text to the left.
-- **Four new layouts: Statistics, Big number, Timeline and Chart + figures.**
-  They join the layout picker and use your theme's colours and font, with
-  numbers and step names in your text colour so they stay readable on any
-  theme. When a deck written by an assistant leaves out a third number or a
-  fourth step, the others close up instead of leaving a gap. A chart or table
-  takes the chart's place in *Chart + figures*, and applying another layout
-  afterwards keeps it, as it now keeps a picture that sat in an image slot.
-  One double-click starts typing into any of their slots, and the layout
-  picker previews them in the deck's colours. Applying a layout also no
-  longer leaves the slide's old background colour behind to come back when
-  the deck is reopened.
 
 ## [1.3.2] — 2026-12-10
 
