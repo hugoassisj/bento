@@ -18826,3 +18826,23 @@ only one loops.
 - **After a patch taken in part, the list is what is left.** Connectors the
   ops taken already deleted or took out leave the list, so it can be sent
   as it is to the deck as committed.
+
+## 2026-12-17 — slides: a patch writes no text on a box that is not text
+
+Context: every element type may now carry `html` (model.ts), so a change of
+type under the same id can carry its text, and the store keeps a text field
+once an element had one (store.ts carryTextFields: removed, it becomes "").
+Validate reports text on a box that is not text as `hidden-text`.
+
+- **A `set` of non-empty `html` on a shape, code or any element that is not
+  text is refused**, saying where the words go. Written, it would be text
+  nobody sees, and its undo could not take the field away again (the store
+  leaves it ""), so "one undo step puts back every field" would be false.
+- **`"html": ""` or `null` clears what such a box holds** (to "", as the
+  store keeps it), and its undo brings the text back; on a box with no text
+  field it is `unchanged`.
+- **The reply's deck is the one the store keeps:** an element that had a
+  text field keeps it, empty, in the patch's result too, so the hash a
+  caller without the store computes is the committed deck's.
+- An insert or add may still carry `html` on a new box (its undo removes the
+  box whole); it is cleaned like a text's and reported as `hidden-text`.

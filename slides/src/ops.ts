@@ -669,6 +669,14 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       let did = 0
       if (!fits(o.md, 'md') || !fits(o.html, 'html') || !fits(o.content, 'content')) return
       if (str(o.md) && h.el.type === 'text') { o.html = toHtml(o.md); delete o.md }
+      // a box that is not text keeps a text field only so a change of type
+      // can carry it (model.ts html): it is never drawn, and once written an
+      // undo leaves it there, empty (store.ts carryTextFields). So a patch
+      // writes no text there; "" or null clears what one holds
+      if (h.el.type !== 'text' && 'html' in o) {
+        if (str(o.html) && o.html !== '') { refuse(`html: a ${h.el.type} element never draws it (validate: hidden-text); ${h.el.type === 'code' ? 'its words are content' : 'put the words in a text element'}, or send "html": "" to clear what this one holds`); return }
+        if (o.html === '' || o.html === null) { if (typeof h.el.html === 'string') o.html = ''; else delete o.html }
+      }
       if ('parentId' in o) {
         const p = o.parentId
         delete o.parentId
@@ -997,6 +1005,9 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       // hash the same deck
       const g = result as El
       const stored = Object.fromEntries([...Object.keys(el).filter((k) => k in g), ...Object.keys(g).filter((k) => !(k in el))].map((k) => [k, g[k]])) as unknown as SlideElement
+      // a text field the element had stays, empty, as the store keeps it
+      // (store.ts carryTextFields): the reply is the deck the commit leaves
+      if (was && typeof was.html === 'string' && typeof stored.html !== 'string') stored.html = ''
       if (cleaned.length) notes.push(`${label}/${el.id} ${cleaned.join(', ')}: markup the format does not keep was removed`)
       for (const u of remoteUrls(stored)) if (!(before ??= remoteUrls(doc.slides)).has(u)) loads.add(u)
       els.push(stored)
@@ -1044,7 +1055,7 @@ const shape = (h: string) => (h.match(/<[^/!][^>]*>|<!/g) ?? []).map((t) => (/^<
 function clean(el: El, was: El | undefined, san: Sanitizers): string[] {
   const did: string[] = []
   const lost = (a: string, b: string, k: string) => { if (shape(a) !== shape(b) && !did.includes(k)) did.push(k); return b }
-  if (el.type === 'text' && str(el.html) && el.html !== was?.html) el.html = lost(el.html, san.html(el.html), 'html')
+  if (str(el.html) && el.html !== was?.html) el.html = lost(el.html, san.html(el.html), 'html')
   if (el.type === 'table' && Array.isArray(el.rows)) {
     const wr = Array.isArray(was?.rows) ? (was!.rows as unknown as Obj[]) : []
     ;(el.rows as unknown as Obj[]).forEach((r, ri) => (Array.isArray(r.cells) ? (r.cells as Obj[]) : []).forEach((c, ci) => {

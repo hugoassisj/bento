@@ -14,7 +14,8 @@
 // edited elsewhere still reads as moved, a hand edit as a hand edit), and a
 // shared deck's diff carries only what changed, so a collaborator's edits
 // to other slides, made while the agent was thinking, survive. One undo
-// restores the document as it was, byte for byte (store.ts checkpoint).
+// restores every field the patch changed as it was (store.ts undo; the save
+// stamp `modified` is in no undo step, undodelta.ts).
 
 import type { Store } from './store'
 import { patchDoc, settleDeck, SETTLE_MAX, type PatchError, type PatchOpts, type PatchReport } from './ops'
@@ -49,8 +50,9 @@ export function patchStore(store: Store, ops: unknown, opts: PatchOpts = {}): (P
   store.commit(() => { store.doc.slides = slides }, 'slides')
   // the editor runs one derive pass per change; a result that takes more to
   // settle (ops.ts settleDeck) gets them now, as more of the same in-place
-  // pass (no undo step), so the deck holds what the reply describes and the
-  // next edit, an undo or a redo moves nothing it did not ask for. What
+  // pass (folded into the patch's own undo step: store.ts foldLocal), so the
+  // deck holds what the reply describes and the next edit, an undo or a redo
+  // moves nothing it did not ask for. What
   // moves on every pass (a derive cycle the deck had before the patch: no
   // op wrote it) is left out of the comparison, so it cannot keep the rest
   // from settling.
