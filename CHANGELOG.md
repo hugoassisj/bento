@@ -11,6 +11,31 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Clicking a step badge reorders the build instead of doubling up a step.**
+  Clicking the numbered badge on an element now swaps it with the one after
+  it, and from the last place it comes back to the front, so the build never
+  ends up with two things on one click and a gap later on. Shift-click moves
+  it earlier. If the element shared its step with others, the click gives it a
+  step of its own right after them. It is one undo step, and Reveal ▸ Together
+  still puts elements on the same step on purpose. The badge's tooltip now
+  points at the Animate tab, where the number can be typed.
+- **A Build order list shows how a slide builds, and reorders it.** With
+  nothing selected, the Animate tab lists every element that appears on a
+  click, grouped by click ("Click 1", "Click 2" …), with a count of what is
+  shown with the slide. Drag a row between groups to give it its own click
+  there, or onto a group to reveal it with that group; the clicks stay
+  numbered 1, 2, 3 with no gaps (a slide whose numbers skip, such as 2, 5, 9,
+  is renumbered 1, 2, 3 by its first change in the list), and each change is
+  one undo step. Escape cancels a drag. On a touch screen a swipe scrolls the
+  panel as usual; rest a finger on a row to pick it up. Each row
+  sets the element's entrance and has a button to show it with the slide
+  again; elements sharing a click get a Stagger number for the order they
+  enter in. Pointing at a row outlines its element on the canvas, and a click
+  selects it. From the keyboard, Alt+↑/↓ moves a row and Delete removes its
+  click. An element's Reveal buttons link to the list ("Show build order"),
+  and several selected elements can now get one entrance in one go. Nothing
+  changes in the file.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,30 +122,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **Clicking a step badge reorders the build instead of doubling up a step.**
-  Clicking the numbered badge on an element now swaps it with the one after
-  it, and from the last place it comes back to the front, so the build never
-  ends up with two things on one click and a gap later on. Shift-click moves
-  it earlier. If the element shared its step with others, the click gives it a
-  step of its own right after them. It is one undo step, and Reveal ▸ Together
-  still puts elements on the same step on purpose. The badge's tooltip now
-  points at the Animate tab, where the number can be typed.
-- **A Build order list shows how a slide builds, and reorders it.** With
-  nothing selected, the Animate tab lists every element that appears on a
-  click, grouped by click ("Click 1", "Click 2" …), with a count of what is
-  shown with the slide. Drag a row between groups to give it its own click
-  there, or onto a group to reveal it with that group; the clicks stay
-  numbered 1, 2, 3 with no gaps (a slide whose numbers skip, such as 2, 5, 9,
-  is renumbered 1, 2, 3 by its first change in the list), and each change is
-  one undo step. Escape cancels a drag. On a touch screen a swipe scrolls the
-  panel as usual; rest a finger on a row to pick it up. Each row
-  sets the element's entrance and has a button to show it with the slide
-  again; elements sharing a click get a Stagger number for the order they
-  enter in. Pointing at a row outlines its element on the canvas, and a click
-  selects it. From the keyboard, Alt+↑/↓ moves a row and Delete removes its
-  click. An element's Reveal buttons link to the list ("Show build order"),
-  and several selected elements can now get one entrance in one go. Nothing
-  changes in the file.
 
 ## [1.3.0] — 2026-11-22
 
