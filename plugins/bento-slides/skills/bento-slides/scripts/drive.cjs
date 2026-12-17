@@ -14,9 +14,10 @@
 // Needs the playwright package (looked up from the current folder first) and
 // its Chromium. MARGIN=64 sets validate()'s side margin (1280-wide units);
 // TIMEOUT=90 gives the app 90 s instead of 30 to open the deck, each time it
-// does (at most 2147483). After a load that changed a theme colour, a second
-// page has the app derive a copy with sentinel colours, so stale-colour lists
-// the places the theme does not reach. On failure it prints {"error", "fix"} to stderr
+// does (from 1 to 2147483). After a load that changed a theme colour, a
+// second page has the app derive a copy with sentinel colours, so stale-colour
+// lists the places the theme does not reach, and tries each piece of advice
+// in a copy before giving it. On failure it prints {"error", "fix"} to stderr
 // and exits 1 (2 for a usage error), leaving the deck as it was; only a show
 // that does not open for the pictures fails after the save, and says so.
 // SPDX-License-Identifier: MIT
@@ -230,43 +231,118 @@ function rgbOf(token) {
 const coloursIn = (text) => (String(text).match(COLOUR) || []).map((m) => ({ text: m, rgb: rgbOf(m) })).filter((c) => c.rgb)
 /** A colour's alpha, 0 to 1 (1 when it writes none): #rgba, #rrggbbaa, rgba(), hsla(), "/ alpha". */
 function alphaOf(token) {
-  const t = token.toLowerCase()
+  const t = String(token).toLowerCase()
   if (t[0] === '#') { const h = t.slice(1); return h.length === 4 ? parseInt(h[3] + h[3], 16) / 255 : h.length === 8 ? parseInt(h.slice(6), 16) / 255 : 1 }
   const parts = t.slice(t.indexOf('(') + 1, -1).split(/[\s,/]+/).filter(Boolean)
   if (parts.length < 4) return 1
   const a = parts[3].endsWith('%') ? parseFloat(parts[3]) / 100 : parseFloat(parts[3])
   return Number.isFinite(a) ? Math.min(1, Math.max(0, a)) : 1
 }
-/** `colour` written at the alpha `like` has: itself when that is 1, else rgba() ("#E8B04B" like "rgba(255,158,138,0.35)" is "rgba(232,176,75,0.35)"). */
-function atAlphaOf(colour, like) {
-  const a = alphaOf(like), rgb = typeof colour === 'string' ? rgbOf(colour) : null
-  if (a >= 1 || !rgb) return colour
-  return `rgba(${rgb.join(',')},${+a.toFixed(3)})`
+const hex2 = (n) => Math.round(n).toString(16).padStart(2, '0').toUpperCase()
+/**
+ * The colour `colour` names, at alpha `a`: `colour` as written when its own
+ * alpha is `a`, else #RRGGBB (opaque) or rgba() ("#E8B04B" at 0.35 is
+ * "rgba(232,176,75,0.35)"). What advice writes, so a copy keeps its opacity.
+ */
+function colourAt(colour, a) {
+  const rgb = typeof colour === 'string' ? rgbOf(colour) : null
+  if (!rgb) return colour
+  if (Math.abs(alphaOf(colour) - a) <= 0.004) return colour
+  return a >= 0.996 ? `#${rgb.map(hex2).join('')}` : `rgba(${rgb.join(',')},${+a.toFixed(3)})`
 }
+/** `colour` at the alpha `like` has (colourAt). */
+const atAlphaOf = (colour, like) => colourAt(colour, alphaOf(like))
 const sameRgb = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 1)
 /** A string that is one colour and nothing else ("#ff9e8a", "rgba(0, 0, 0, .3)"). */
 const pureColour = (s) => { if (typeof s !== 'string') return null; const c = coloursIn(s); return c.length === 1 && s.trim().toLowerCase() === c[0].text.toLowerCase() ? c[0] : null }
+/** Whether `value` is `colour` (by red, green and blue) at alpha `a`. */
+const holdsAt = (value, colour, a) => { const c = pureColour(value), want = typeof colour === 'string' ? rgbOf(colour) : null; return !!c && !!want && sameRgb(c.rgb, want) && Math.abs(alphaOf(c.text) - a) <= 0.01 }
 const dotted = (path) => path.replace(/\[(\d+)\]/g, '.$1')
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 const tokenSet = (theme) => (isObj(theme) && isObj(theme.tokens) && isObj(theme.tokens.set) ? theme.tokens.set : {})
 const leafAt = (v, sub) => (sub ? (isObj(v) ? v[sub] : undefined) : v)
+const clone = (v) => JSON.parse(JSON.stringify(v))
 
 /**
- * In the page: load the document twice, give the theme sentinel colours (every
- * palette slot `slot`, every token mode its own colour from `modeColours`) and
- * let the app derive it again, by its own undo and redo. A 'doc' event derives
- * with the memory the editor keeps, so the palette pass and the token pass both
- * run as they do after a theme edit in the app; loadDoc alone derives with a
- * fresh memory, where tokens count as unmoved. Nothing of this reaches the
- * deck: it runs in a page of its own, on a copy, and the page is closed after.
- * One shape per token, bound to it, says which mode's value the app reads.
- * Returns the copy before and after, without assets, and each probe's colour.
+ * The colours in a string, where the app draws them as colours, each with its
+ * place in the string: the whole string when it is one colour; each colour of
+ * a CSS value made of colours (a gradient, "rgba(0,0,0,.2) 0 4px"); in markup
+ * (an `html` field, an svg drawing) only those in a style or colour attribute.
+ * Text is not a colour: "Ticket #222", an entity like "&#9733;", code, notes.
  */
-function rederiveInPage({ j, slot, modeColours, prefix }) {
+const COLOUR_ATTR = /\b(?:style|color|fill|stroke|stop-color|flood-color|lighting-color|bgcolor)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi
+const CSS_NOT_TEXT = /[a-z-]*gradient\(|url\([^)]*\)|\b(?:to|at|top|bottom|left|right|center|circle|ellipse|closest-side|closest-corner|farthest-side|farthest-corner|transparent|inset|from|in|currentcolor|none)\b|[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:deg|turn|rad|grad|px|em|rem|%|vw|vh)?|[(),/\s]/gi
+function spansAt(text, offset) {
+  const out = []
+  for (const m of String(text).matchAll(COLOUR)) {
+    const rgb = rgbOf(m[0])
+    if (rgb) out.push({ text: m[0], start: offset + m.index, end: offset + m.index + m[0].length, rgb, alpha: alphaOf(m[0]) })
+  }
+  return out
+}
+function colourSpans(value, key) {
+  if (typeof value !== 'string' || !value) return []
+  if (key === 'html' || key === 'markup') {
+    const out = []
+    for (const m of value.matchAll(COLOUR_ATTR)) {
+      const body = m[1] !== undefined ? m[1] : m[2]
+      out.push(...spansAt(body, m.index + m[0].length - body.length - 1))
+    }
+    return out
+  }
+  const spans = spansAt(value, 0)
+  if (!spans.length) return []
+  let rest = ''
+  let at = 0
+  for (const s of spans) { rest += value.slice(at, s.start) + ' '; at = s.end }
+  rest += value.slice(at)
+  return rest.replace(CSS_NOT_TEXT, '') === '' ? spans : []
+}
+/** Every string in the slides and the deck's layouts that holds a colour the app draws, as a path into the document. */
+function colourLeaves(doc) {
+  const out = []
+  const walk = (v, path, key) => {
+    if (typeof v === 'string') { if (colourSpans(v, key).length) out.push(path); return }
+    if (Array.isArray(v)) v.forEach((x, i) => walk(x, [...path, i], key))
+    else if (isObj(v)) for (const [k, x] of Object.entries(v)) if (k !== 'themeRefs' && k !== 'id') walk(x, [...path, k], k)
+  }
+  for (const list of ['slides', 'layouts']) (Array.isArray(doc && doc[list]) ? doc[list] : []).forEach((s, i) => { if (isObj(s)) walk(s, [list, i], '') })
+  return out
+}
+const readAt = (doc, path) => path.reduce((c, k) => (c !== null && typeof c === 'object' ? c[k] : undefined), doc)
+function writeAt(doc, path, v) {
+  const h = readAt(doc, path.slice(0, -1)), k = path[path.length - 1]
+  if (h !== null && typeof h === 'object' && k in h) { h[k] = v; return true }
+  return false
+}
+
+/**
+ * In the page: load a copy of the document, set every string at `marks` to
+ * `marker`, give the theme sentinel colours (every palette slot `slot`, every
+ * token mode its own colour from `modeColours`) and let the app derive it
+ * again, by its own undo and redo. A 'doc' event derives with the memory the
+ * editor keeps, so the palette pass and the token pass both run as they do
+ * after a theme edit in the app (loadDoc alone derives with a fresh memory,
+ * where tokens count as unmoved). A string the app writes is one it keeps in
+ * step with the theme; a string still holding the marker is one it does not.
+ * The marker is one colour for every string, so a value the app copies from
+ * another string (a copy of a component, `fill` set from the top layer of
+ * `fills`) stays the marker. Nothing of this reaches the deck: it runs in a
+ * page of its own, on a copy, and the page is closed after. One shape per
+ * token, bound to it, says which mode's value the app reads. Returns the copy
+ * as loaded and after the derive, without assets, and each probe's colour.
+ */
+function rederiveInPage({ j, slot, modeColours, prefix, marker, marks }) {
   const b = window.bento
   if (!b.loadDoc(j) || !b.loadDoc(j)) return null
   const strip = (d) => { const { assets, ...rest } = d; return JSON.parse(JSON.stringify(rest)) }
   const before = strip(b.doc)
+  for (const path of marks) {
+    let h = b.doc
+    for (const k of path.slice(0, -1)) h = h !== null && typeof h === 'object' ? h[k] : undefined
+    const k = path[path.length - 1]
+    if (h !== null && typeof h === 'object' && typeof h[k] === 'string') h[k] = marker
+  }
   const pure = (v) => typeof v === 'string' && /^\s*(?:#[0-9a-f]{3,8}|(?:rgba?|hsla?)\([^()]*\))\s*$/i.test(v)
   const t = b.doc.theme
   t.background = slot; t.color = slot; t.accent = slot
@@ -313,8 +389,9 @@ function unusedColours(n, texts) {
 
 /**
  * A page of its own on the deck file, where the app derives copies of the
- * document (rederiveInPage). run(json) gives the copy before and after, and
- * which mode of each token the app reads; null when the app does not take it.
+ * document (rederiveInPage). run(json, theme, marks) gives the copy as loaded
+ * and after the derive, the marker, and which mode of each token the app
+ * reads; null when the app does not take it.
  */
 async function rederiver(browser, deck, bootSeconds) {
   const page = await newPage(browser, { viewport: { width: 1280, height: 800 } })
@@ -326,15 +403,15 @@ async function rederiver(browser, deck, bootSeconds) {
     throw Object.assign(new Error(`the app did not open ${deck} a second time within ${bootSeconds} s, to check the deck for copies of the old theme colours`), { fix: 'Run drive.cjs again with more time (TIMEOUT=90), since a busy machine can be slow.' })
   }
   return {
-    async run(j, theme, extraTexts = []) {
+    async run(j, theme, marks = [], extraTexts = []) {
       const set = tokenSet(theme), modes = new Set(isObj(theme) && isObj(theme.tokens) && Array.isArray(theme.tokens.modes) ? theme.tokens.modes : [])
       for (const tok of Object.values(set)) if (isObj(tok) && isObj(tok.values)) for (const m of Object.keys(tok.values)) modes.add(m)
-      const n = 1 + modes.size
-      const [slot, ...modeColours] = unusedColours(Math.min(n + 8, 400), [j, ...extraTexts])
+      const n = 2 + modes.size
+      const [marker, slot, ...modeColours] = unusedColours(Math.min(n + 8, 400), [j, ...extraTexts])
       let prefix = '__rederive'
       while (j.includes(prefix)) prefix += '_'
       // a copy the app throws on is no answer: the caller says the check could not run
-      const r = await page.evaluate(rederiveInPage, { j, slot, modeColours, prefix }).catch(() => null)
+      const r = await page.evaluate(rederiveInPage, { j, slot, modeColours, prefix, marker, marks }).catch(() => null)
       if (!r) return null
       // which mode each token's probe came back in: the mode the app reads
       const modeOf = {}
@@ -343,40 +420,45 @@ async function rederiver(browser, deck, bootSeconds) {
         const k = c ? modeColours.findIndex((m) => sameRgb(rgbOf(m), c.rgb)) : -1
         if (k >= 0 && r.modes[k] !== undefined) modeOf[name] = r.modes[k]
       }
-      return { before: r.before, after: r.after, modeOf }
+      return { before: r.before, after: r.after, marker, modeOf }
     },
     close: () => page.context().close(),
   }
 }
 
+// a theme colour's palette slot, as themeRefs names it
+const slotOf = (k) => ({ background: 'bg1', color: 'tx1', accent: 'accent1' })[k] || k.replace(/^palette\./, '')
+const pathText = (path) => path.map((k, i) => (typeof k === 'number' ? `[${k}]` : i ? `.${k}` : k)).join('')
+
 /**
  * After a load that changed a theme colour or a token's value, every place in
  * the document still holding an old one, in any notation and at any alpha.
+ * Always returns { findings, items }: `items` are the places found, each with
+ * the edits that could mend it, best first (verifyAdvice tries them in the
+ * app); `findings` says, per place, the edit `opts.verdicts` found the app
+ * keeps, or without verdicts the first one to try.
  *
  * Bound or not is the app's answer, not a rule kept here: `rederived` is the
  * same document after the app derived it with sentinel colours in every slot
- * and token (rederiveInPage), so a string it left as it was is one the app does
- * not re-derive from the theme. Such a string holding a changed slot's old
- * colour, or the old value of a token in the mode the deck shows, is reported,
- * even when another slot now holds that colour (a swap, an accent moved). A
- * token is judged in the mode the app reads (`modeOf`, `oldModeOf`), and a
- * token value equal to a colour the theme now has is left alone.
- *
- * `bindable` holds the keys (bindKey) of the paths where a themeRefs entry
- * took, tried by the app in a second copy; each finding's message says, per
- * path, bind it, write the new colour, or change this mode's value. Without
- * `rederived` (a call from code) every string counts as unbound.
+ * and token and `marker` in every colour string (rederiveInPage), so a string
+ * still holding the marker is one the app does not keep in step with the
+ * theme. Such a string holding a changed slot's old colour, or the old value of
+ * a token in the mode the deck showed, is reported, even when another slot now
+ * holds that colour (a swap, an accent moved). A token is judged in the mode
+ * the app reads (`modeOf`, `oldModeOf`): a value still holding an old slot
+ * colour is reported unless the theme has that colour now and the token
+ * changed with it. Without `rederived` (a call from code) every string counts
+ * as unbound.
  */
-function staleColours(oldTheme, doc, opts = {}) {
+function staleCheck(oldTheme, doc, opts = {}) {
   const o = isObj(opts) ? opts : {}
-  const rederived = isObj(o.rederived) ? o.rederived : null, bindable = o.bindable instanceof Set ? o.bindable : null
+  const rederived = isObj(o.rederived) ? o.rederived : null, marker = typeof o.marker === 'string' ? o.marker : null
+  const verdicts = o.verdicts instanceof Map ? o.verdicts : new Map()
   const modes = (m) => (isObj(m) ? Object.fromEntries(Object.entries(m).filter(([, v]) => typeof v === 'string')) : {})
   const modeOf = modes(o.modeOf), oldModeOf = modes(o.oldModeOf), drawings = isObj(o.drawings) ? o.drawings : {}
   const theme = (isObj(doc) && isObj(doc.theme) && doc.theme) || {}
   const before = themeColours(isObj(oldTheme) ? oldTheme : {}), after = themeColours(theme)
   const colourOf = (v) => (typeof v === 'string' ? coloursIn(v)[0] : null)
-  // a theme colour's palette slot, as themeRefs names it
-  const slotOf = (k) => ({ background: 'bg1', color: 'tx1', accent: 'accent1' })[k] || k.replace(/^palette\./, '')
   const changed = Object.entries(before).map(([k, v]) => ({ k, was: v, o: colourOf(v), n: colourOf(after[k]) }))
     .filter(({ o, n }) => o && n && !sameRgb(o.rgb, n.rgb))
   // a token's old value in the mode the deck showed, against its value in the mode it shows now
@@ -386,104 +468,283 @@ function staleColours(oldTheme, doc, opts = {}) {
     const was = oldSet[name], now = newSet[name], om = oldModeOf[name], nm = modeOf[name]
     if (!isObj(was) || !isObj(now) || !isObj(was.values) || !isObj(now.values) || om === undefined || nm === undefined) continue
     for (const sub of ['', 'color']) {
-      const o = pureColour(leafAt(was.values[om], sub)), n = pureColour(leafAt(now.values[nm], sub))
-      if (o && n && !sameRgb(o.rgb, n.rgb)) tokenMoves.push({ name, om, nm, o, n })
+      const a = pureColour(leafAt(was.values[om], sub)), n = pureColour(leafAt(now.values[nm], sub))
+      if (a && n && !sameRgb(a.rgb, n.rgb)) tokenMoves.push({ name, om, nm, o: a, n })
     }
   }
-  if (!changed.length && !tokenMoves.length) return []
-  const newRgbs = Object.values(after).map(colourOf).filter(Boolean).map((c) => c.rgb)
-  // where the old colour lives in the new theme, if anywhere (an accent moved to accent2, a light and dark swap)
-  const nowIn = (rgb) => Object.entries(after).filter(([, v]) => typeof v === 'string' && coloursIn(v).some((c) => sameRgb(c.rgb, rgb))).map(([k]) => slotOf(k))
-  const out = []
-  const trials = []
-  /** what an unbound string holds of the old colours: the changed slots first, then the tokens that moved */
-  const report = (value, path, at, key, pre) => {
-    const found = coloursIn(value)
-    const slots = changed.filter((s) => found.some((c) => sameRgb(c.rgb, s.o.rgb)))
-    const tok = slots.length ? null : tokenMoves.find((t) => found.some((c) => sameRgb(c.rgb, t.o.rgb)))
-    if (!slots.length && !tok) return
-    const as = found.find((c) => sameRgb(c.rgb, (slots[0] || tok).o.rgb)).text
-    const pure = !!pureColour(value)
-    const target = slots.length ? slotOf(slots[0].k) : `$${tok.name}`
-    const bk = key && pure ? bindKey(key, dotted(path), target) : null
-    if (bk) trials.push({ holder: key, path: dotted(path), target, token: tok ? tok.name : null })
-    const canBind = !!bk && !!bindable && bindable.has(bk)
-    let message
-    if (slots.length) {
-      const s = slots[0], moved = nowIn(s.o.rgb)
-      const named = slots.map((x) => `${x.k} (slot ${slotOf(x.k)}, now ${after[x.k]})`).join(' and ')
-      message = `${pre}${path} is still ${as}${as.toLowerCase() === String(s.was).toLowerCase() ? '' : ` (the colour of ${s.was})`}, the old theme ${named}. `
-      message += canBind
-        ? `Bind it: themeRefs {"${dotted(path)}": "${slotOf(s.k)}"} makes the app write the slot's colour there now and after every theme edit${moved.length ? `, or bind it to ${moved.join(' or ')} instead, which now ${moved.length > 1 ? 'hold' : 'holds'} the old colour, if it is meant to keep that colour` : ''}.`
-        : `This path cannot carry a themeRefs binding (the app does not re-derive it from the theme), so write the new colour ${atAlphaOf(after[s.k], as)} there${moved.length ? `, or leave it if it is meant to keep the colour ${moved.join(' and ')} now ${moved.length > 1 ? 'hold' : 'holds'}` : ''}.`
-    } else {
-      message = `${pre}${path} is still ${as}, the value token $${tok.name} had in mode "${tok.om}"; it now says ${tok.n.text} in mode "${tok.nm}". `
-      message += canBind ? `Write ${tok.n.text} there and bind it: themeRefs {"${dotted(path)}": "$${tok.name}"}, both in one edit, since on load the app drops a token binding whose literal is not the token's value.`
-        : `This path cannot carry a binding to the token, so write the new colour ${atAlphaOf(tok.n.text, as)} there, unless the old one is meant to stay.`
+  const items = [], findings = []
+  if (changed.length || tokenMoves.length) {
+    const newRgbs = Object.values(after).map(colourOf).filter(Boolean).map((c) => c.rgb)
+    // where the old colour lives in the new theme, if anywhere (an accent moved to accent2, a light and dark swap)
+    const nowIn = (rgb) => Object.entries(after).filter(([, v]) => typeof v === 'string' && coloursIn(v).some((c) => sameRgb(c.rgb, rgb))).map(([k]) => slotOf(k))
+    const R = rederived || {}
+    // ids that more than one element of a slide or layout shares: such an element is named by its place too
+    const dupNote = (list, ei) => { const id = list[ei] && list[ei].id; return list.filter((e) => isObj(e) && e.id === id).length > 1 ? ` (element ${ei} of the list; its id "${id}" is not unique there)` : '' }
+    /** a string the app does not keep in step with the theme, holding old colours: one item */
+    const visit = (value, again, abs, rel, key, at, pre, note, holderAbs) => {
+      const spans = colourSpans(value, key)
+      const olds = []
+      for (const sp of spans) {
+        const s = changed.find((x) => sameRgb(x.o.rgb, sp.rgb))
+        const tok = s ? null : tokenMoves.find((t) => sameRgb(t.o.rgb, sp.rgb))
+        if (s || tok) olds.push({ ...sp, slot: s, tok, to: colourAt(s ? after[s.k] : tok.n.text, sp.alpha) })
+      }
+      if (!olds.length) return
+      const unbound = !rederived || (marker && holderAbs ? again === marker : value === again)
+      if (!unbound) return
+      const pure = !!pureColour(value)
+      const first = olds[0], ref = first.slot ? slotOf(first.slot.k) : `$${first.tok.name}`
+      const written = olds.reduceRight((v, x) => v.slice(0, x.start) + x.to + v.slice(x.end), value)
+      const cands = []
+      if (pure && holderAbs) {
+        if (first.slot) {
+          cands.push({ kind: 'bind', ref })
+          if (first.alpha < 0.996) cands.push({ kind: 'writeBind', ref, value: first.to })
+        } else cands.push({ kind: 'writeBind', ref, value: first.to })
+      }
+      cands.push({ kind: 'write', value: written })
+      items.push({ id: JSON.stringify(abs), abs, holder: holderAbs, rel, value, olds, pure, written, cands, at, pre, note,
+        display: pre + pathText(rel), moved: first.slot ? nowIn(first.slot.o.rgb) : [] })
     }
-    out.push({ severity: 'warning', code: 'stale-colour', ...at, path: pre + path, message })
-  }
-  /** each string under `value` the app left as it was in the sentinel copy (`again`) */
-  const look = (value, again, path, at, key, pre = '') => {
-    if (typeof value === 'string') { if (!rederived || value === again) report(value, path, at, key, pre); return }
-    if (Array.isArray(value)) value.forEach((x, i) => look(x, Array.isArray(again) ? again[i] : undefined, `${path}[${i}]`, at, key, pre))
-    else if (isObj(value)) for (const [k, x] of Object.entries(value)) if (k !== 'themeRefs') look(x, isObj(again) ? again[k] : undefined, path ? `${path}.${k}` : k, at, key, pre)
-  }
-  const R = isObj(rederived) ? rederived : {}
-  const { background, color, accent, palette, tokens, ...rest } = theme
-  const restAgain = isObj(R.theme) ? R.theme : {}
-  look(rest, restAgain, 'theme', {}, null)
-  const byId = (list, id, i) => (Array.isArray(list) ? list.find((x) => isObj(x) && x.id === id) || list[i] : undefined)
-  ;(Array.isArray(doc && doc.slides) ? doc.slides : []).forEach((s, si) => {
-    if (!isObj(s)) return
-    const s2 = byId(R.slides, s.id, si) || {}
-    look(s.background, s2.background, 'background', { slide: s.id }, ['slide', s.id])
-    ;(Array.isArray(s.elements) ? s.elements : []).forEach((e, ei) => {
-      if (!isObj(e)) return
-      const { id, ...keys } = e, e2 = byId(s2.elements, id, ei) || {}
-      look(keys, e2, '', { slide: s.id, element: id }, ['element', s.id, id])
-    })
-  })
-  // the deck's own layouts: a slide made from one later takes its literals
-  ;(Array.isArray(doc && doc.layouts) ? doc.layouts : []).forEach((l, li) => {
-    if (!isObj(l)) return
-    const l2 = (Array.isArray(R.layouts) && R.layouts[li]) || {}
-    look(l.background, l2.background, 'background', {}, ['layout', li], `layouts[${li}].`)
-    ;(Array.isArray(l.elements) ? l.elements : []).forEach((e, ei) => {
-      if (!isObj(e)) return
-      const { id, ...keys } = e, e2 = byId(l2.elements, id, ei) || {}
-      look(keys, e2, '', { element: id }, ['layoutElement', li, id], `layouts[${li}].elements[${ei}].`)
-    })
-  })
-  // a token, judged in the mode the app reads: a value still holding an old slot colour, unless the theme has that colour now
-  for (const [name, m] of Object.entries(modeOf)) {
-    const tok = newSet[name]
-    if (!isObj(tok) || !isObj(tok.values)) continue
-    for (const sub of ['', 'color']) {
-      const c = pureColour(leafAt(tok.values[m], sub))
-      if (!c || newRgbs.some((r) => sameRgb(r, c.rgb))) continue
-      const s = changed.find((x) => sameRgb(x.o.rgb, c.rgb))
-      if (s) out.push({ severity: 'warning', code: 'stale-colour', path: `theme.tokens.set.${name}.values.${m}${sub ? `.${sub}` : ''}`,
-        message: `Token $${name} holds ${c.text}${sub ? ` as its ${sub}` : ''} in mode "${m}", the mode the deck shows: the old theme ${s.k}, which is now ${after[s.k]} (slot ${slotOf(s.k)}). Change this mode's value (theme.tokens.set.${name}.values.${m}${sub ? `.${sub}` : ''}) and, in the same edit, write the new value into every literal bound to "$${name}": on load the app drops a token binding whose literal is not the token's value. Leave its other modes as they are.` })
+    const walk = (value, again, abs, rel, key, at, pre, note, holderAbs) => {
+      if (typeof value === 'string') return visit(value, again, abs, rel, key, at, pre, note, holderAbs)
+      if (Array.isArray(value)) value.forEach((x, i) => walk(x, Array.isArray(again) ? again[i] : undefined, [...abs, i], [...rel, i], key, at, pre, note, holderAbs))
+      else if (isObj(value)) for (const [k, x] of Object.entries(value)) if (k !== 'themeRefs' && k !== 'id') walk(x, isObj(again) ? again[k] : undefined, [...abs, k], [...rel, k], k, at, pre, note, holderAbs)
+    }
+    const { background, color, accent, palette, tokens, ...rest } = theme
+    walk(rest, isObj(R.theme) ? R.theme : {}, ['theme'], ['theme'], '', {}, '', '', null)
+    // slides and the deck's own layouts (a slide made from one later takes its literals), by place, not by id
+    for (const list of ['slides', 'layouts']) {
+      ;(Array.isArray(doc && doc[list]) ? doc[list] : []).forEach((s, si) => {
+        if (!isObj(s)) return
+        const s2 = (Array.isArray(R[list]) && R[list][si]) || {}
+        const lpre = list === 'layouts' ? `layouts[${si}].` : ''
+        const sat = list === 'slides' ? { slide: s.id } : {}
+        walk(s.background, s2.background, [list, si, 'background'], ['background'], 'background', sat, lpre, '', [list, si])
+        const els = Array.isArray(s.elements) ? s.elements : []
+        els.forEach((e, ei) => {
+          if (!isObj(e)) return
+          const e2 = (Array.isArray(s2.elements) && s2.elements[ei]) || {}
+          const epre = list === 'layouts' ? `layouts[${si}].elements[${ei}].` : ''
+          for (const [k, x] of Object.entries(e)) if (k !== 'themeRefs' && k !== 'id') walk(x, isObj(e2) ? e2[k] : undefined, [list, si, 'elements', ei, k], [k], k, { ...sat, element: e.id }, epre, dupNote(els, ei), [list, si, 'elements', ei])
+        })
+      })
+    }
+    // a token, judged in the mode the app reads: a value still holding an old slot colour, unless the
+    // theme has that colour now and the token moved with it (a mode switched along with the theme)
+    for (const [name, m] of Object.entries(modeOf)) {
+      const tok = newSet[name]
+      if (!isObj(tok) || !isObj(tok.values)) continue
+      for (const sub of ['', 'color']) {
+        const c = pureColour(leafAt(tok.values[m], sub))
+        if (!c) continue
+        const s = changed.find((x) => sameRgb(x.o.rgb, c.rgb))
+        if (!s) continue
+        const was = oldSet[name], om = oldModeOf[name]
+        const oc = isObj(was) && isObj(was.values) && om !== undefined ? pureColour(leafAt(was.values[om], sub)) : null
+        const stayed = !!oc && sameRgb(oc.rgb, c.rgb)
+        if (newRgbs.some((r) => sameRgb(r, c.rgb)) && !stayed) continue
+        const path = ['theme', 'tokens', 'set', name, 'values', m, ...(sub ? [sub] : [])]
+        const to = colourAt(after[s.k], alphaOf(c.text))
+        items.push({ id: JSON.stringify(path), abs: path, token: { name, mode: m, sub, from: c.text, to, slot: s, moved: nowIn(s.o.rgb) }, cands: [{ kind: 'token' }] })
+      }
+    }
+    // the advice, per place: the edit the app was seen to keep, or the first to try
+    const keeps = (it) => { const v = verdicts.get(it.id); return v ? v : verdicts.size ? { action: null } : { action: it.cands[0] } }
+    for (const it of items) {
+      const v = keeps(it)
+      findings.push(it.token ? tokenFinding(it, v) : leafFinding(it, v, items))
     }
   }
   // an svg drawing that paints in the old colour: often a logo meant to keep it, so only noted
-  for (const [key, markup] of Object.entries(isObj(drawings) ? drawings : {})) {
-    const found = coloursIn(markup), s = changed.find((x) => found.some((c) => sameRgb(c.rgb, x.o.rgb)))
-    if (s) out.push({ severity: 'info', code: 'stale-colour', path: `assets.${key}`,
+  for (const [key, markup] of Object.entries(drawings)) {
+    if (!changed.length) break
+    const found = colourSpans(String(markup), 'markup'), s = changed.find((x) => found.some((c) => sameRgb(c.rgb, x.o.rgb)))
+    if (s) findings.push({ severity: 'info', code: 'stale-colour', path: `assets.${key}`,
       message: `The svg drawing doc.assets["${key}"] paints in ${found.find((c) => sameRgb(c.rgb, s.o.rgb)).text}, the old theme ${s.k}: recolour its markup to ${after[s.k]} unless it is a logo meant to keep its colours.` })
   }
-  Object.defineProperty(out, 'trials', { value: trials })
-  return out
+  return { findings, items }
 }
-/** The key of one themeRefs entry tried on one holder (see staleColours). */
-const bindKey = (holder, path, target) => JSON.stringify([...holder, path, target])
+
+/** What a place holds of the old colours, said once: "#FF9E8A, the old theme accent (slot accent1, now #2A9D8F)". */
+function heldText(it) {
+  const one = (x) => x.slot
+    ? `${x.text}${x.text.toLowerCase() === String(x.slot.was).toLowerCase() ? '' : ` (the colour of ${x.slot.was})`}, the old theme ${x.slot.k} (slot ${slotOf(x.slot.k)}, now ${x.slot.n.text})`
+    : `${x.text}, the value token $${x.tok.name} had in mode "${x.tok.om}" (it now says ${x.tok.n.text} in mode "${x.tok.nm}")`
+  return it.olds.map(one).join(', and ')
+}
+/** The words for one edit at a place: what to write or bind there. */
+function editText(it, a) {
+  const keepNote = it.moved.length ? `, or leave it if it is meant to keep the colour ${it.moved.join(' and ')} now ${it.moved.length > 1 ? 'hold' : 'holds'}` : ''
+  const rel = dotted(pathText(it.rel))
+  if (a.kind === 'bind') {
+    return `Bind it: themeRefs {"${rel}": "${a.ref}"} makes the app write the slot's colour there now and after every theme edit${it.moved.length ? `, or bind it to ${it.moved.join(' or ')} instead, which now ${it.moved.length > 1 ? 'hold' : 'holds'} the old colour, if it is meant to keep that colour` : ''}.`
+  }
+  if (a.kind === 'writeBind') {
+    return `Write ${a.value} there and bind it: themeRefs {"${rel}": "${a.ref}"}, both in one edit (the app keeps a binding only on a literal that already holds its colour, at this place's own opacity)${keepNote}.`
+  }
+  if (it.olds.length === 1) return `This path cannot carry a binding the app keeps, so write the new colour ${it.olds[0].to} there${it.pure ? '' : `, in place of ${it.olds[0].text}`}${keepNote}.`
+  return `This path cannot carry a binding the app keeps, so write the new colours there: ${it.olds.map((x) => `${x.to} in place of ${x.text}`).join(' and ')}${keepNote}.`
+}
+function leafFinding(it, v, items) {
+  let message = `${it.display} is still ${heldText(it)}${it.note}. `
+  if (v.action) message += editText(it, v.action)
+  else if (v.via) {
+    const other = items.find((x) => x.id === v.via.id)
+    message += `An edit here alone does not stay: the app sets this from ${other.display}, so mend that place instead (it clears this one too): ${editText(other, v.via.action)}`
+  } else message += `drive.cjs tried binding it and writing the new colour, and the app kept neither: change it in the app's editor, or leave it if the old colour is meant to stay.`
+  return { severity: 'warning', code: 'stale-colour', ...it.at, path: it.display, message }
+}
+function tokenFinding(it, v) {
+  const { name, mode, sub, from, to, slot, moved } = it.token
+  const p = it.abs.join('.')
+  const swapped = moved.length ? ` (${moved.join(' and ')} ${moved.length > 1 ? 'hold' : 'holds'} that colour now, so a light and dark swap left it behind)` : ''
+  let message = `Token $${name} holds ${from}${sub ? ` as its ${sub}` : ''} in mode "${mode}", the mode the deck shows: the old theme ${slot.k}, which is now ${slot.n.text} (slot ${slotOf(slot.k)})${swapped}. `
+  message += v.action || !v.via
+    ? `Change this mode's value (${p}) to ${to} and, in the same edit, write the token's new value into every literal bound to "$${name}", each at its own opacity: on load the app drops a token binding whose literal is not the token's value. Leave its other modes as they are.`
+    : ''
+  return { severity: 'warning', code: 'stale-colour', path: p, message }
+}
+/** The findings alone (staleCheck). */
+const staleColours = (oldTheme, doc, opts) => staleCheck(oldTheme, doc, opts).findings
+
+/** One edit applied to a copy of the document (staleCheck's candidates). */
+function applyEdit(d, it, a) {
+  if (it.token) {
+    const { name, mode, sub, to } = it.token
+    const tok = tokenSet(d.theme)[name]
+    if (!isObj(tok) || !isObj(tok.values)) return false
+    if (sub) { if (!isObj(tok.values[mode])) return false; tok.values[mode][sub] = to } else tok.values[mode] = to
+    const value = tok.values[mode]
+    // every literal bound to the token takes its new value, at its own opacity
+    for (const list of ['slides', 'layouts']) for (const s of Array.isArray(d[list]) ? d[list] : []) for (const h of [s, ...(Array.isArray(s && s.elements) ? s.elements : [])]) {
+      if (!isObj(h) || !isObj(h.themeRefs)) continue
+      for (const [path, ref] of Object.entries(h.themeRefs)) {
+        if (ref !== `$${name}`) continue
+        const segs = path.split('.'), lit = readAt(h, segs)
+        if (typeof value === 'string' && typeof lit === 'string') writeAt(h, segs, colourAt(value, alphaOf(lit)))
+        else if (isObj(value) && isObj(lit)) writeAt(h, segs, clone(value))
+      }
+    }
+    return true
+  }
+  if (a.kind === 'write') return writeAt(d, it.abs, a.value)
+  const h = readAt(d, it.holder)
+  if (!isObj(h)) return false
+  if (a.kind === 'writeBind') writeAt(d, it.abs, a.value)
+  h.themeRefs = { ...(isObj(h.themeRefs) ? h.themeRefs : {}), [dotted(pathText(it.rel))]: a.ref }
+  return true
+}
+/** Whether a place holds what mending it means: its new colours, at its own opacity. */
+function mended(it, v) {
+  if (it.pure) return holdsAt(v, it.olds[0].to, it.olds[0].alpha)
+  return v === it.written
+}
+/**
+ * Try each place's edits in the app, best first, and keep the first one that
+ * does what its words say, done alone: the place holds its new colours at its
+ * own opacity once the app has loaded the copy, a binding is still there and
+ * the app rewrites the place after a theme edit (it is not left holding the
+ * marker), and nothing else in that element changed but places mended along
+ * with it. Places in one element are tried in copies of their own, so an edit
+ * that only works with another (`fill` bound together with the top layer of
+ * `fills` it is set from) is not taken for one that works alone. A place no
+ * edit of its own mends is mended by another place's edit when that edit
+ * leaves it mended (the app sets `fill` from `fills`): `via`. `run(json,
+ * marks)` loads a copy and derives it (rederiveInPage); `base` is the document
+ * as loaded. Returns verdicts for staleCheck: id → { action } or { via }.
+ */
+async function verifyAdvice(doc, base, items, run) {
+  const verdicts = new Map()
+  const byId = new Map(items.map((it) => [it.id, it]))
+  const holderKey = (it) => JSON.stringify(it.token ? ['tokens'] : it.holder || ['theme'])
+  const fits = new Map() // id of a place no edit of its own mended → the first edit elsewhere that mended it
+  let pending = items.filter((it) => it.cands.length)
+  for (let round = 0; pending.length && round < 4; round++) {
+    const now = pending.filter((it) => it.cands[round]), groups = new Map()
+    for (const it of now) { const k = holderKey(it); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it) }
+    const copies = []
+    for (const list of groups.values()) list.forEach((it, i) => { (copies[i] = copies[i] || []).push(it) })
+    for (const batch of copies) {
+      const d = clone(doc)
+      const tried = batch.filter((it) => applyEdit(d, it, it.cands[round]))
+      const res = await run(JSON.stringify(d), colourLeaves(d))
+      if (!res) continue
+      const edited = new Set(tried.map(holderKey))
+      for (const it of tried) {
+        const a = it.cands[round]
+        if (keptIn(it, a, res, base, byId)) verdicts.set(it.id, { action: a })
+      }
+      // places in the same elements that this copy left mended without an edit of their own
+      for (const it of items) {
+        if (verdicts.has(it.id) || fits.has(it.id) || tried.includes(it) || it.token || !edited.has(holderKey(it))) continue
+        if (mended(it, readAt(res.before, it.abs))) {
+          const by = tried.find((x) => holderKey(x) === holderKey(it))
+          if (by) fits.set(it.id, { id: by.id, round })
+        }
+      }
+    }
+    pending = pending.filter((it) => !verdicts.has(it.id))
+  }
+  for (const [id, f] of fits) {
+    const by = verdicts.get(f.id)
+    if (!verdicts.has(id) && by && by.action && by.action === byId.get(f.id).cands[f.round]) verdicts.set(id, { via: { id: f.id, action: by.action } })
+  }
+  return verdicts
+}
+/** Whether edit `a` at place `it` did, in the copy the app loaded and derived (`res`), what its words say. */
+function keptIn(it, a, res, base, byId) {
+  const loaded = res.before, derived = res.after
+  if (it.token) {
+    const { name, mode, sub, to } = it.token
+    const v = readAt(loaded, it.abs)
+    if (!holdsAt(v, to, alphaOf(to))) return false
+    // every literal bound to the token: still bound, holding the token's value, and rewritten after a theme edit
+    for (const list of ['slides', 'layouts']) for (const [si, s] of (Array.isArray(loaded[list]) ? loaded[list] : []).entries()) {
+      const holders = [[s, [list, si]], ...(Array.isArray(s.elements) ? s.elements.map((e, ei) => [e, [list, si, 'elements', ei]]) : [])]
+      for (const [h, hp] of holders) {
+        const was = readAt(base, hp)
+        for (const [path, ref] of Object.entries(isObj(was) && isObj(was.themeRefs) ? was.themeRefs : {})) {
+          if (ref !== `$${name}`) continue
+          if (!isObj(h) || !isObj(h.themeRefs) || h.themeRefs[path] !== ref) return false
+          const lit = readAt(h, path.split('.'))
+          const val = readAt(loaded, ['theme', 'tokens', 'set', name, 'values', mode])
+          if (typeof lit === 'string' && typeof val === 'string' && !holdsAt(lit, val, alphaOf(readAt(was, path.split('.')) || lit))) return false
+          if (sub && isObj(lit) && JSON.stringify(lit) !== JSON.stringify(val)) return false
+        }
+      }
+    }
+    return true
+  }
+  const v = readAt(loaded, it.abs)
+  if (!mended(it, v)) return false
+  if (a.kind !== 'write') {
+    const h = readAt(loaded, it.holder), key = dotted(pathText(it.rel))
+    const kept = isObj(h) && isObj(h.themeRefs) && typeof h.themeRefs[key] === 'string' && h.themeRefs[key].replace(/\s*\/a\s*$/, '') === a.ref
+    if (!kept || readAt(derived, it.abs) === res.marker) return false
+  }
+  // nothing else in the element moved, but places mended along with it
+  if (it.holder) {
+    const was = readAt(base, it.holder), is = readAt(loaded, it.holder)
+    const diff = []
+    const cmp = (x, y, path) => {
+      if (typeof x !== 'object' || x === null || typeof y !== 'object' || y === null) { if (JSON.stringify(x) !== JSON.stringify(y)) diff.push(path); return }
+      for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) if (!(path.length === 0 && (k === 'themeRefs' || (k === 'elements' && it.holder.length === 2)))) cmp(x[k], y[k], [...path, k])
+    }
+    cmp(was, is, [])
+    for (const p of diff) {
+      const abs = [...it.holder, ...p], other = byId.get(JSON.stringify(abs))
+      if (JSON.stringify(abs) === it.id) continue
+      if (!other || !mended(other, readAt(loaded, abs))) return false
+    }
+  }
+  return true
+}
 
 /**
- * staleColours with the app's answers: the deck derived again with sentinel
- * colours (bound or not), each token's mode before and after, and a second
- * copy with a themeRefs entry on every stale string that is one colour, to see
- * where the app takes one (bind it, or write the new colour). `live` is the
+ * staleCheck with the app's answers: the deck derived again with sentinel
+ * colours and a marker (bound or not), each token's mode before and after,
+ * and each place's edits tried in copies (verifyAdvice). `live` is the
  * document the page holds, as JSON, assets included.
  */
 async function staleReport(browser, deck, bootSeconds, oldTheme, live, drawings) {
@@ -495,46 +756,19 @@ async function staleReport(browser, deck, bootSeconds, oldTheme, live, drawings)
   if (!slotsMoved && !tokensMoved) return []
   const app = await rederiver(browser, deck, bootSeconds)
   try {
-    const main = await app.run(live, theme, [JSON.stringify(oldTheme || {})])
+    const oldText = JSON.stringify(oldTheme || {})
+    const main = await app.run(live, theme, colourLeaves(doc), [oldText])
     if (!main) return [{ severity: 'info', code: 'stale-colour', message: 'The app did not take the deck a second time, so its copies of the old theme colours were not checked.' }]
     let oldModeOf = {}
     if (Object.keys(tokenSet(oldTheme)).length) {
-      const old = await app.run(JSON.stringify({ format: 'bento/slides', theme: oldTheme, slides: [{ id: 'old-theme', background: '#FFFFFF', elements: [] }] }), oldTheme, [live])
+      const old = await app.run(JSON.stringify({ format: 'bento/slides', theme: oldTheme, slides: [{ id: 'old-theme', background: '#FFFFFF', elements: [] }] }), oldTheme, [], [live])
       if (old) oldModeOf = old.modeOf
     }
-    const opts = { rederived: main.after, modeOf: main.modeOf, oldModeOf, drawings }
-    const first = staleColours(oldTheme, main.before, opts)
-    if (!first.trials.length) return first
-    // the same copy with a themeRefs entry on each stale string: the app keeps and re-derives it, or not
-    const trial = JSON.parse(live)
-    const holderOf = (d, [kind, a, b]) => {
-      if (kind === 'slide' || kind === 'element') {
-        const s = (d.slides || []).find((x) => isObj(x) && x.id === a)
-        return kind === 'slide' ? s : s && (s.elements || []).find((x) => isObj(x) && x.id === b)
-      }
-      const l = (d.layouts || [])[a]
-      return kind === 'layout' ? l : l && (l.elements || []).find((x) => isObj(x) && x.id === b)
-    }
-    const writeLeaf = (h, path, v) => { const segs = path.split('.'); let cur = h; for (const s of segs.slice(0, -1)) { if (!cur || typeof cur !== 'object') return; cur = cur[s] } if (cur && typeof cur === 'object' && typeof cur[segs[segs.length - 1]] === 'string') cur[segs[segs.length - 1]] = v }
-    const readLeaf = (h, path) => path.split('.').reduce((cur, s) => (cur && typeof cur === 'object' ? cur[s] : undefined), h)
-    for (const t of first.trials) {
-      const h = holderOf(trial, t.holder)
-      if (!isObj(h)) continue
-      h.themeRefs = { ...(isObj(h.themeRefs) ? h.themeRefs : {}), [t.path]: t.target }
-      // a token ref is kept on load only where the literal already holds the token's value
-      if (t.token && main.modeOf[t.token] !== undefined) {
-        const v = tokenSet(theme)[t.token].values[main.modeOf[t.token]]
-        if (typeof v === 'string') writeLeaf(h, t.path, v)
-      }
-    }
-    const tried = await app.run(JSON.stringify(trial), theme, [JSON.stringify(oldTheme || {})])
-    const bindable = new Set()
-    if (tried) for (const t of first.trials) {
-      const a = holderOf(tried.before, t.holder), b = holderOf(tried.after, t.holder)
-      const x = readLeaf(a, t.path), y = readLeaf(b, t.path)
-      if (typeof x === 'string' && typeof y === 'string' && x !== y) bindable.add(bindKey(t.holder, t.path, t.target))
-    }
-    return staleColours(oldTheme, main.before, { ...opts, bindable })
+    const opts = { rederived: main.after, marker: main.marker, modeOf: main.modeOf, oldModeOf, drawings }
+    const first = staleCheck(oldTheme, main.before, opts)
+    if (!first.items.length) return first.findings
+    const verdicts = await verifyAdvice(doc, main.before, first.items, (j, marks) => app.run(j, theme, marks, [oldText]))
+    return staleCheck(oldTheme, main.before, { ...opts, verdicts }).findings
   } finally {
     await app.close()
   }
@@ -622,8 +856,9 @@ async function main() {
   const margin = process.env.MARGIN === undefined ? undefined : Number(process.env.MARGIN)
   const all = args.includes('--all')
   const bootSeconds = process.env.TIMEOUT === undefined ? 30 : Number(process.env.TIMEOUT)
-  // a browser wait is a 32-bit count of milliseconds: past 2,147,483 s Node warns and waits 1 ms instead
-  if (!(bootSeconds > 0 && bootSeconds <= 2147483)) throw usage(`TIMEOUT must be a number of seconds above 0 and at most 2147483, not "${process.env.TIMEOUT}"`, 'Set TIMEOUT to how long the app may take to open the deck (TIMEOUT=90), or leave it unset for 30.')
+  // a browser wait is a 32-bit count of milliseconds: past 2,147,483 s Node warns and waits 1 ms instead,
+  // and a wait of a fraction of a millisecond comes out negative inside the browser package, which Node also warns of
+  if (!(bootSeconds >= 1 && bootSeconds <= 2147483)) throw usage(`TIMEOUT must be a number of seconds from 1 to 2147483, not "${process.env.TIMEOUT}"`, 'Set TIMEOUT to how long the app may take to open the deck (TIMEOUT=90), or leave it unset for 30.')
   if (!deck) throw usage('no .bento.html given', 'Run: node drive.cjs deck.bento.html [doc.json] [shots-dir] (node drive.cjs --help)')
   if (margin !== undefined && !(margin >= 0)) throw usage(`MARGIN must be a number of 0 or more, not "${process.env.MARGIN}"`, 'Set MARGIN to the side margin in 1280-wide units (MARGIN=64), 0 to turn the check off, or leave it unset.')
   if (!existsSync(deck)) throw Object.assign(new Error(`${deck} does not exist`), { fix: 'Pass the path of the deck\'s .bento.html, or copy the app the skill bundles (assets/Bento_Slides.bento.html) to it first.' })
@@ -755,4 +990,4 @@ if (require.main === module) {
     process.exit(e.exit || 1)
   })
 }
-module.exports = { FIXES, fixFor, dropFix, roleLosses, assetFindings, staleColours, staleReport, bindKey, frameSpills, rgbOf, coloursIn, textShapes, firstLine }
+module.exports = { FIXES, fixFor, dropFix, roleLosses, assetFindings, staleColours, staleCheck, verifyAdvice, colourLeaves, colourSpans, staleReport, frameSpills, rgbOf, alphaOf, coloursIn, textShapes, firstLine }
