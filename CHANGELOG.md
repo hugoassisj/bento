@@ -11,6 +11,21 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Import and export design tokens as design-tokens JSON.** In the Tokens
+  view, ⋯ ▸ Import tokens… takes a design-tokens JSON file (the Design Tokens
+  Community Group format; tested with files shaped like what Penpot and
+  Figma's variables sample write), or JSON you paste, and shows what it would do
+  before anything changes: which tokens are new, which would change (old →
+  new), which are the same, and which are skipped and why — typography, a
+  shadow with several layers, a unit like rem. Tick the ones you want; tokens
+  you already have only change when you ask, and the theme colours only when
+  you tick them. Aliases come in as their values. One ⌘Z undoes the import,
+  and things that follow a token keep following it. ⋯ ▸ Export tokens… copies
+  or downloads the deck's tokens and theme colours as `<deck>.tokens.json`,
+  one group per mode, with nothing else from the deck in it. Nothing is
+  fetched from the internet, and a file's values meet the same safety rules
+  as a file you open.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,20 +112,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **Import and export design tokens as design-tokens JSON.** In the Tokens
-  view, ⋯ ▸ Import tokens… takes a design-tokens JSON file (the Design Tokens
-  Community Group format; tested with files shaped like what Penpot and
-  Figma's variables sample write), or JSON you paste, and shows what it would do
-  before anything changes: which tokens are new, which would change (old →
-  new), which are the same, and which are skipped and why — typography, a
-  shadow with several layers, a unit like rem. Tick the ones you want; tokens
-  you already have only change when you ask, and the theme colours only when
-  you tick them. Aliases come in as their values. One ⌘Z undoes the import,
-  and things that follow a token keep following it. ⋯ ▸ Export tokens… copies
-  or downloads the deck's tokens and theme colours as `<deck>.tokens.json`,
-  one group per mode, with nothing else from the deck in it. Nothing is
-  fetched from the internet, and a file's values meet the same safety rules
-  as a file you open.
 
 ## [1.3.0] — 2026-11-22
 
