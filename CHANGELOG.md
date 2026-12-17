@@ -11,6 +11,40 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Every element an assistant places keeps its own identity.** In a deck an
+  assistant loads, a role named like `constructor` or `toString` no longer
+  makes its text vanish: it is treated as a role the layout does not have,
+  kept, and reported. And an element whose id is already taken on its slide
+  (a layout's column, a second paragraph stacked under the first, or the
+  same id written twice) gets a new one, with a line in the load report, so
+  selecting or deleting it no longer takes another element along: deleting
+  a picture beside a column no longer deletes the column's text.
+  Two copies of one component placed under the same name are two groups, so
+  selecting one no longer selects the other.
+- **A deck whose text is not quite text still loads.** When an assistant
+  wrote a title or a stat as a number, as nothing (`null`), or as something
+  that is not text at all, loading the deck failed outright. A number now
+  shows as written, an empty value leaves the slot's prompt, anything else
+  is left out, and the load report says which element and why.
+- **When two things on a slide share a name, the first one written wins.**
+  In a deck an assistant loads, a frame named like part of the layout (its
+  row of statistics, a column) keeps that name and the boxes put inside it,
+  instead of handing them to the layout's own row, where they pushed the
+  statistics aside. A line or a comment aimed at a shared name goes to the
+  first thing written with it, the layout's own parts counting last, and
+  the load report says where it went; a line drawn to a title placed by its
+  role reaches that title.
+- **Four new layouts: Statistics, Big number, Timeline and Chart + figures.**
+  They join the layout picker and use your theme's colours and font, with
+  numbers and step names in your text colour so they stay readable on any
+  theme. When a deck written by an assistant leaves out a third number or a
+  fourth step, the others close up instead of leaving a gap. A chart or table
+  takes the chart's place in *Chart + figures*, and applying another layout
+  afterwards keeps it, as it now keeps a picture that sat in an image slot.
+  One double-click starts typing into any of their slots, and the layout
+  picker previews them in the deck's colours. Applying a layout also no
+  longer leaves the slide's old background colour behind to come back when
+  the deck is reopened.
 - **Decks written by an assistant follow your design system.** In the compact
   form an agent loads with *Replace from JSON…* or `window.bento.loadDoc`, a
   colour, size or font can name one of your theme colours or tokens
@@ -41,40 +75,6 @@ pre-1.0.
   where anything unusual went and which roles the layout has. In the editor,
   applying Two columns again to a slide whose empty left column was deleted
   no longer moves the right column's text to the left.
-- **Four new layouts: Statistics, Big number, Timeline and Chart + figures.**
-  They join the layout picker and use your theme's colours and font, with
-  numbers and step names in your text colour so they stay readable on any
-  theme. When a deck written by an assistant leaves out a third number or a
-  fourth step, the others close up instead of leaving a gap. A chart or table
-  takes the chart's place in *Chart + figures*, and applying another layout
-  afterwards keeps it, as it now keeps a picture that sat in an image slot.
-  One double-click starts typing into any of their slots, and the layout
-  picker previews them in the deck's colours. Applying a layout also no
-  longer leaves the slide's old background colour behind to come back when
-  the deck is reopened.
-- **Every element an assistant places keeps its own identity.** In a deck an
-  assistant loads, a role named like `constructor` or `toString` no longer
-  makes its text vanish: it is treated as a role the layout does not have,
-  kept, and reported. And an element whose id is already taken on its slide
-  (a layout's column, a second paragraph stacked under the first, or the
-  same id written twice) gets a new one, with a line in the load report, so
-  selecting or deleting it no longer takes another element along: deleting
-  a picture beside a column no longer deletes the column's text.
-  Two copies of one component placed under the same name are two groups, so
-  selecting one no longer selects the other.
-- **A deck whose text is not quite text still loads.** When an assistant
-  wrote a title or a stat as a number, as nothing (`null`), or as something
-  that is not text at all, loading the deck failed outright. A number now
-  shows as written, an empty value leaves the slot's prompt, anything else
-  is left out, and the load report says which element and why.
-- **When two things on a slide share a name, the first one written wins.**
-  In a deck an assistant loads, a frame named like part of the layout (its
-  row of statistics, a column) keeps that name and the boxes put inside it,
-  instead of handing them to the layout's own row, where they pushed the
-  statistics aside. A line or a comment aimed at a shared name goes to the
-  first thing written with it, the layout's own parts counting last, and
-  the load report says where it went; a line drawn to a title placed by its
-  role reaches that title.
 
 ## [1.3.2] — 2026-12-10
 
