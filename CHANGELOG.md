@@ -11,6 +11,16 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Switching a chart's type keeps your data.** Choosing Line, Bar, Pie or
+  Scatter in the chart panel used to replace your series with sample data.
+  Now a bar chart becomes a line chart with the same series, names, values
+  and colours, and back again. A pie shows your categories and your first
+  series, and says which series that is when there were more; switching back
+  to bars restores the categories. A scatter plots one series against the
+  next, and says when that simplified the data. Undo still brings back
+  exactly what you had, and a chart that is still the untouched sample
+  switches to the new type's sample, as before.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,15 +107,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **Switching a chart's type keeps your data.** Choosing Line, Bar, Pie or
-  Scatter in the chart panel used to replace your series with sample data.
-  Now a bar chart becomes a line chart with the same series, names, values
-  and colours, and back again. A pie shows your categories and your first
-  series, and says which series that is when there were more; switching back
-  to bars restores the categories. A scatter plots one series against the
-  next, and says when that simplified the data. Undo still brings back
-  exactly what you had, and a chart that is still the untouched sample
-  switches to the new type's sample, as before.
 
 ## [1.3.0] — 2026-11-22
 
