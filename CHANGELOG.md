@@ -11,14 +11,6 @@ pre-1.0.
 
 ## [Unreleased]
 
-- **Clicking a step badge reorders the build instead of doubling up a step.**
-  Clicking the numbered badge on an element now swaps it with the one after
-  it, and from the last place it comes back to the front, so the build never
-  ends up with two things on one click and a gap later on. Shift-click moves
-  it earlier. If the element shared its step with others, the click gives it a
-  step of its own right after them. It is one undo step, and Reveal ▸ Together
-  still puts elements on the same step on purpose. The badge's tooltip now
-  points at the Animate tab, where the number can be typed.
 - **A Build order list shows how a slide builds, and reorders it.** With
   nothing selected, the Animate tab lists every element that appears on a
   click, grouped by click ("Click 1", "Click 2" …), with a count of what is
@@ -35,6 +27,14 @@ pre-1.0.
   click. An element's Reveal buttons link to the list ("Show build order"),
   and several selected elements can now get one entrance in one go. Nothing
   changes in the file.
+- **Clicking a step badge reorders the build instead of doubling up a step.**
+  Clicking the numbered badge on an element now swaps it with the one after
+  it, and from the last place it comes back to the front, so the build never
+  ends up with two things on one click and a gap later on. Shift-click moves
+  it earlier. If the element shared its step with others, the click gives it a
+  step of its own right after them. It is one undo step, and Reveal ▸ Together
+  still puts elements on the same step on purpose. The badge's tooltip now
+  points at the Animate tab, where the number can be typed.
 
 ## [1.3.2] — 2026-12-10
 
