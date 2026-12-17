@@ -63,7 +63,9 @@ async function open(file) {
   await page.waitForTimeout(600)
   return { ctx, page, errors }
 }
-const snap = (page) => page.evaluate(() => JSON.stringify(window.bento.doc))
+// the document as an undo step restores it: `modified` is the save stamp,
+// which no undo step carries (undodelta.ts)
+const snap = (page) => page.evaluate(() => JSON.stringify({ ...window.bento.doc, modified: undefined }))
 
 try {
   const plain = join(scratch, 'starter.bento.html')
@@ -430,6 +432,33 @@ try {
     ok(p && p.committed && after.key === KEY && after.docId === doc.docId, 'a patch naming collab or docId changes neither')
     await s.ctx.close()
   }
+  console.log('\ntext on a box that is not text: the reply is the deck the store keeps, and one undo puts it back')
+  {
+    const { ctx, page } = await open(plain)
+    const doc = JSON.parse(await snap(page))
+    await ctx.close()
+    // a shape carrying text it never draws (a file written by hand, an older type)
+    doc.slides[0].elements.find((e) => e.id === 'sd-glow').html = 'Left behind'
+    const file = join(scratch, 'hidden.bento.html')
+    writeFileSync(file, withDoc(doc))
+    const h = await open(file)
+    const j0 = await snap(h.page)
+    const r = await h.page.evaluate(() => {
+      const b = window.bento, glow = () => b.doc.slides[0].elements.find((e) => e.id === 'sd-glow').html
+      const raw = JSON.stringify(b.doc)
+      const write = b.patch([{ op: 'set', id: '1/sd-glow', html: 'More words' }])
+      const untouched = JSON.stringify(b.doc) === raw
+      const clear = b.patch([{ op: 'set', id: '1/sd-glow', html: null }])
+      const after = glow(), hash = b.stats().hash
+      b.undo()
+      return { write: { ok: write.ok, reason: write.skipped?.[0]?.reason }, untouched, clear: { committed: clear.committed, hash: clear.hash }, after, hash, back: glow() }
+    })
+    ok(!r.write.ok && r.untouched && /^html: a shape element never draws it \(validate: hidden-text\)/.test(r.write.reason ?? ''), `text written on a shape is refused, and the document is as it was (${r.write.reason})`)
+    ok(r.clear.committed && r.after === '' && r.clear.hash === r.hash, `"html": null clears it to "" as the store keeps a text field, and the reply's hash is that deck's (${JSON.stringify(r.after)})`)
+    ok(r.back === 'Left behind' && await snap(h.page) === j0, 'one undo puts the text back and the document as it was')
+    await h.ctx.close()
+  }
+
   console.log('\na connector and a shape wrapped in a frame by hand (Shift+A): patches are still taken')
   {
     const { ctx, page, errors } = await open(plain)
@@ -499,9 +528,11 @@ try {
       b.undo(); b.undo(); b.redo()
       const s1redo = JSON.stringify(b.doc.slides[0].elements) === s1
       b.undo()
-      // the way out the refusal names, sent as it is: both connectors out of
-      // the frame; then it settles
-      const way = JSON.parse(/send (\[.*\])$/.exec(fw.skipped[0]?.reason ?? '')?.[1] ?? '[]')
+      // the way out the refusal names now, sent as it is: both connectors
+      // leave the frame (or, once the cycle has grown them past what a deck
+      // holds after these edits, are deleted); then it settles
+      const again = b.patch([{ op: 'set', id: `20/${F}`, w: 900 }])
+      const way = JSON.parse(/send (\[.*\])$/.exec(again.skipped[0]?.reason ?? '')?.[1] ?? '[]')
       const out = b.patch(way)
       const s20out = JSON.stringify(s20().elements)
       b.patch([{ op: 'notes', slide: 2, text: 'after' }])
@@ -517,7 +548,7 @@ try {
     ok(!run.one.ok && run.one.skipped[0]?.reason === `20/cl keeps moving before this patch (${both}), so a write to it cannot be confirmed: 20/cl2 must leave in the same patch: send ${list}`, `one connector taken out alone is refused, naming the other (${run.one.skipped[0]?.reason})`)
     ok(run.untouched && run.noStep, 'the refusals leave the deck as it was and make no undo step')
     ok(run.slow.committed && run.s1next && run.s1redo, `a patch on slide 1 that takes many passes to settle settles there although slide 20 keeps moving: the next patch and a redo move nothing on it (${run.slow.skipped[0]?.reason ?? 'committed'})`)
-    ok(JSON.stringify(run.way) === list && run.out.committed && run.settled, `the way out sent as it is ("parentId": null on both connectors) is taken, and the slide then stays put (${run.out.skipped?.[0]?.reason ?? 'committed'})`)
+    ok(run.way.length === 2 && run.way.every((o, k) => o.id === ['cx/cl', 'cx/cl2'][k] && (o.op === 'delete' || o.parentId === null)) && run.out.committed && run.settled, `the way out the refusal names now, sent as it is (${JSON.stringify(run.way)}), is taken, and the slide then stays put (${run.out.skipped?.[0]?.reason ?? 'committed'})`)
     ok(run.kept.committed && run.w === 900, `after it the frame keeps a width written to it (${run.w})`)
     ok(errors.length === 0, `no page errors (${errors.slice(0, 2).join(' | ')})`)
     await ctx.close()

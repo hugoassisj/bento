@@ -801,12 +801,23 @@ runs:
       # move; hostile markup never reaches the document; slide numbers mean
       # the deck as read; slot and token names bind; the stale-edit hash. And
       # the reply says what the deck holds: a copy keeps its words and slot
-      # through the derive pass, nothing is cut, coerced or unbound behind an
-      # ok, a note is only said when true, and a reply is bounded.
+      # through the derive pass, the reply is the settled deck, and a deck
+      # that keeps moving refuses writes to what moves, with the way out.
       shell: bento-step {0}
       run: |
         slides/node_modules/.bin/esbuild scripts/test-slides-ops.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-ops.mjs"
         node "$RUNNER_TEMP/test-slides-ops.mjs"
+    - name: patch() reply rig
+      # The rest of what a reply promises, split off the rig above so each
+      # stays inside the quick check's budget: the outline's texts round-trip,
+      # nothing is cut, coerced or unbound behind an ok, a note is only said
+      # when true, a reply is bounded, a write the derive pass undoes is
+      # refused with what to write instead; on the real store a patch is one
+      # undo step that puts back every field; text on a box that is not text.
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-slides-ops-reply.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-ops-reply.mjs"
+        node "$RUNNER_TEMP/test-slides-ops-reply.mjs"
     - name: patch sweeps rig
       # Hundreds of patches over the starter deck, each read back against the
       # deck as the derive pass settles it: every move inside and between the
