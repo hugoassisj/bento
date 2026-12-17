@@ -52,6 +52,15 @@ These rules protect the user's file. They are absolute.
   it back exactly as it was; a file written without it drops out of its room.
   If it has keys, tell the user the deck carries live-session keys. The remedy
   for keys that already leaked is *Share → Reset access…* in the app.
+- **A deck that has been shared live is not edited in place.** If `collab`
+  has a `sync` field (check by name), the text you change must also go into
+  that sync state, or a later open can put the old text back. Use the edit
+  tool, which writes both together (Node, no dependencies):
+  `curl -fsSO https://bento.page/tools/bento-edit.mjs`, then
+  `node bento-edit.mjs extract deck.bento.html > doc.json`, edit `doc.json`,
+  and `node bento-edit.mjs apply deck.bento.html doc.json`. It keeps the
+  file's identity and keys as they were; if it refuses a box, change that box
+  in the app. With no `collab.sync`, edit the block in place as above.
 - **Pictures are the last line.** A deck saved by a current shell writes its
   `assets` map (embedded pictures, fonts, files as data URIs) last, starting on
   its own line. Stop reading at the line that starts `"assets":`, or drop the
