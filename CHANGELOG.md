@@ -11,6 +11,14 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **The load report describes the deck as it is drawn.** `loadDoc` and
+  Replace from JSON used to check a deck before auto layout had placed the
+  children of its frames, so the report could call a deck clean while a row
+  ran off the slide, or list warnings for boxes about to move into place. The
+  findings (and the toast's warning count) are now taken after layout, tokens
+  and components, and match `validate()` run straight afterwards. The report
+  carries `derived: true` so an agent can tell.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,13 +105,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **The load report describes the deck as it is drawn.** `loadDoc` and
-  Replace from JSON used to check a deck before auto layout had placed the
-  children of its frames, so the report could call a deck clean while a row
-  ran off the slide, or list warnings for boxes about to move into place. The
-  findings (and the toast's warning count) are now taken after layout, tokens
-  and components, and match `validate()` run straight afterwards. The report
-  carries `derived: true` so an agent can tell.
 
 ## [1.3.0] — 2026-11-22
 
