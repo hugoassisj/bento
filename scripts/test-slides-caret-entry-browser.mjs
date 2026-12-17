@@ -164,7 +164,11 @@ try {
   await p.waitForTimeout(200)
   const ph = await selection(p)
   ok(ph.open && ph.inside && ph.collapsed, `it opens with a caret and no selection (${JSON.stringify(ph)})`)
+  await p.keyboard.type('Hi')
+  const phTyped = await p.evaluate(() => { const n = document.querySelector('.ed-stage-scale .bento-editing .bento-text-inner'); return n ? { text: n.textContent, opacity: getComputedStyle(n).opacity } : null })
+  ok(phTyped?.text === 'Hi' && phTyped.opacity === '1', `typing there writes in the box at full strength, the prompt gone (${JSON.stringify(phTyped)})`)
   await leave(p)
+  ok((await html(p, 'ph')) === 'Hi', `and that is what it saves (got ${JSON.stringify(await html(p, 'ph'))})`)
 
   console.log('\ntyping with a box selected\n')
   const w = await boxPoint(p, 'words')
