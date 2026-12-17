@@ -11,6 +11,48 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Decks written by an assistant follow your design system.** In the compact
+  form an agent loads with *Replace from JSON…* or `window.bento.loadDoc`, a
+  colour, size or font can name one of your theme colours or tokens
+  (`"fill": "accent1"`, `"radius": "$radius.md"`), and the element stays
+  linked to it, so changing the theme later recolours it too. A shape the
+  agent left uncoloured takes your accent instead of orange, and text and
+  tables it left without a font or colours use your theme's font and text
+  colour and keep following them, so they stay readable when you change the
+  theme. The same names work inside a table's style, a shadow and the stops
+  of a gradient, so a table header can follow your accent. `use` places a
+  copy of one of your components, and a colour the agent gives that copy
+  stays the copy's own instead of snapping back to the component's; `like`
+  starts a slide from an earlier one. A name that does not exist, or a word
+  that is not a colour at all, is listed in the load report with the names
+  that do exist, and the element takes its usual colour rather than being
+  painted black. Saved files are unchanged.
+- **Table colours you pick stay picked.** Recolouring a table's text, grid or
+  header in the panel, or choosing one of its looks, keeps your colour after
+  the deck is saved and reopened; it used to snap back to the theme's colour,
+  the starter deck's tables included. A deck an assistant loads with only a
+  background colour, or with a text colour that does not read on its
+  background, now gets text, code and tables that read from the first view.
+- **Placing a deck's text by layout role never loses or swaps it.** In a deck
+  an assistant loads with a layout and roles, writing the right column before
+  the left one no longer swaps them, and a role the layout does not have no
+  longer pushes one column's text into the other and drops the rest:
+  everything written arrives once, in its place, and the load report says
+  where anything unusual went and which roles the layout has. In the editor,
+  applying Two columns again to a slide whose empty left column was deleted
+  no longer moves the right column's text to the left.
+- **Four new layouts: Statistics, Big number, Timeline and Chart + figures.**
+  They join the layout picker and use your theme's colours and font, with
+  numbers and step names in your text colour so they stay readable on any
+  theme. When a deck written by an assistant leaves out a third number or a
+  fourth step, the others close up instead of leaving a gap. A chart or table
+  takes the chart's place in *Chart + figures*, and applying another layout
+  afterwards keeps it, as it now keeps a picture that sat in an image slot.
+  One double-click starts typing into any of their slots, and the layout
+  picker previews them in the deck's colours. Applying a layout also no
+  longer leaves the slide's old background colour behind to come back when
+  the deck is reopened.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,47 +139,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **Decks written by an assistant follow your design system.** In the compact
-  form an agent loads with *Replace from JSON…* or `window.bento.loadDoc`, a
-  colour, size or font can name one of your theme colours or tokens
-  (`"fill": "accent1"`, `"radius": "$radius.md"`), and the element stays
-  linked to it, so changing the theme later recolours it too. A shape the
-  agent left uncoloured takes your accent instead of orange, and text and
-  tables it left without a font or colours use your theme's font and text
-  colour and keep following them, so they stay readable when you change the
-  theme. The same names work inside a table's style, a shadow and the stops
-  of a gradient, so a table header can follow your accent. `use` places a
-  copy of one of your components, and a colour the agent gives that copy
-  stays the copy's own instead of snapping back to the component's; `like`
-  starts a slide from an earlier one. A name that does not exist, or a word
-  that is not a colour at all, is listed in the load report with the names
-  that do exist, and the element takes its usual colour rather than being
-  painted black. Saved files are unchanged.
-- **Table colours you pick stay picked.** Recolouring a table's text, grid or
-  header in the panel, or choosing one of its looks, keeps your colour after
-  the deck is saved and reopened; it used to snap back to the theme's colour,
-  the starter deck's tables included. A deck an assistant loads with only a
-  background colour, or with a text colour that does not read on its
-  background, now gets text, code and tables that read from the first view.
-- **Placing a deck's text by layout role never loses or swaps it.** In a deck
-  an assistant loads with a layout and roles, writing the right column before
-  the left one no longer swaps them, and a role the layout does not have no
-  longer pushes one column's text into the other and drops the rest:
-  everything written arrives once, in its place, and the load report says
-  where anything unusual went and which roles the layout has. In the editor,
-  applying Two columns again to a slide whose empty left column was deleted
-  no longer moves the right column's text to the left.
-- **Four new layouts: Statistics, Big number, Timeline and Chart + figures.**
-  They join the layout picker and use your theme's colours and font, with
-  numbers and step names in your text colour so they stay readable on any
-  theme. When a deck written by an assistant leaves out a third number or a
-  fourth step, the others close up instead of leaving a gap. A chart or table
-  takes the chart's place in *Chart + figures*, and applying another layout
-  afterwards keeps it, as it now keeps a picture that sat in an image slot.
-  One double-click starts typing into any of their slots, and the layout
-  picker previews them in the deck's colours. Applying a layout also no
-  longer leaves the slide's old background colour behind to come back when
-  the deck is reopened.
 
 ## [1.3.0] — 2026-11-22
 
