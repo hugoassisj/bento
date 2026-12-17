@@ -89,8 +89,7 @@ export class SlideCanvas {
    *  deletion. */
   private editingSlideId: string | null = null
   /** startTextEdit swapped the rendered form for raw source (a field or a
-   *  formula) or for an empty line (a placeholder), so commit must re-render
-   *  even if the text is unchanged. */
+   *  formula), so commit must re-render even if the text is unchanged. */
   private editingShowedRaw = false
   /** The selection is still the select-all that entering the box made. */
   private editAutoSelected = false
@@ -2239,10 +2238,17 @@ export class SlideCanvas {
     // Remember that we swapped: on commit the resolved view has to be put back
     // even when the text did NOT change, and only a re-render can do that.
     this.editingShowedRaw = false
-    let emptyPlaceholder = false
-    // (`\(` and `\[` open formulas too, #540 — and an unrendered one wears the
-    // editor's hint span, which must never be what the author edits)
-    if (model?.type === 'text' && typeof model.html === 'string' && /\{\{|\$|\\[([]/.test(model.html)) {
+    if (inner.dataset.placeholder === '1') {
+      // Clear the dimmed placeholder prompt before editing so the author types
+      // immediately in the box's real colour, and leaving without typing puts
+      // the placeholder back instead of committing its prompt text (#921).
+      delete inner.dataset.placeholder
+      inner.style.opacity = ''
+      inner.innerHTML = ''
+      this.editingShowedRaw = true
+    } else if (model?.type === 'text' && typeof model.html === 'string' && /\{\{|\$|\\[([]/.test(model.html)) {
+      // (`\(` and `\[` open formulas too, #540 — and an unrendered one wears the
+      // editor's hint span, which must never be what the author edits)
       // SANITIZED, even though the point of the swap is to show what the model
       // holds. This is the only place raw model html reaches the live canvas —
       // the render path has always cleaned it — so without this, double-
@@ -2257,14 +2263,6 @@ export class SlideCanvas {
       // When editing code, we always treat the content as raw text to preserve formatting.
       inner.innerText = model.content
       this.editingShowedRaw = true
-    } else if (inner.dataset.placeholder !== undefined) {
-      // An empty placeholder (render.ts paints its prompt, the node holds
-      // nothing): give the caret an empty line to sit on. The prompt goes
-      // while the box is open, as in PowerPoint; a commit with no text writes
-      // '' and the re-render paints the prompt again.
-      inner.replaceChildren(document.createElement('br'))
-      this.editingShowedRaw = true
-      emptyPlaceholder = true
     }
     // An inline code run that ENDS a line (last thing in the box, or right
     // before a <br>) has no text position after it, so the caret can only sit
@@ -2285,10 +2283,8 @@ export class SlideCanvas {
     node.classList.add('bento-editing')
     inner.contentEditable = 'true'
     inner.focus()
-    // an empty placeholder has nothing to select: the caret sits on its line
-    if (emptyPlaceholder) document.getSelection()?.collapse(inner, 0)
-    else document.getSelection()?.selectAllChildren(inner)
-    this.editAutoSelected = !emptyPlaceholder // cleared by the first key or click (see the ` toggle)
+    document.getSelection()?.selectAllChildren(inner)
+    this.editAutoSelected = true // cleared by the first key or click (see the ` toggle)
     this.syncTargets()
     this.watchSelection(inner)
     this.onTextEditChange?.(node.dataset.elId)
