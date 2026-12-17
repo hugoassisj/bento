@@ -11,6 +11,16 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **The top toolbar holds still when you select things.** Selecting two or
+  more shapes, or a path, used to slide every insert tool sideways to make
+  room for the Union, Subtract, Intersect and Exclude buttons (or the path
+  buttons), so the tool you reached for had moved. Those buttons now appear
+  past the end of the tools without moving any of them. In a narrower window
+  the four combine buttons become a single Combine shapes button with the
+  same four inside, and where even that has no room it hangs just below the
+  toolbar, over the slide area, so it never covers Share or Save, the
+  Format, Animate and Interact tabs, or the panel edges.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,16 +107,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-
-- **The top toolbar holds still when you select things.** Selecting two or
-  more shapes, or a path, used to slide every insert tool sideways to make
-  room for the Union, Subtract, Intersect and Exclude buttons (or the path
-  buttons), so the tool you reached for had moved. Those buttons now appear
-  past the end of the tools without moving any of them. In a narrower window
-  the four combine buttons become a single Combine shapes button with the
-  same four inside, and where even that has no room it hangs just below the
-  toolbar, over the slide area, so it never covers Share or Save, the
-  Format, Animate and Interact tabs, or the panel edges.
 
 ## [1.3.0] — 2026-11-22
 
