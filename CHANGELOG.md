@@ -11,6 +11,24 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Checking a deck catches four mistakes it used to let through.**
+  `window.bento.validate()` (and `bento check`) now reports an element of a
+  type that does not exist (`"type": "shap"`, which draws nothing), a value its
+  property does not take (`"x": "10"` instead of `10`, or a colour the browser
+  cannot read, which paints black or the default colour), and a `parentId` that
+  names no frame on the slide (the element is free, not in a frame). A
+  misspelled property now comes with a suggestion: `fil` asks "did you mean
+  `fill`?". Values are judged by the same rules a paste uses, so the two never
+  disagree, and the starter and gallery decks stay clean.
+- **Checking a deck now sees what people see.** `window.bento.validate()`
+  (and `bento check`) reports text too faint to read against what is behind
+  it, with the measured ratio and the one it needs (4.5:1, or 3:1 for large
+  text); two text boxes drawn over each other; an element in an auto-layout
+  frame that ends up past the frame's edge (cut off, when the frame clips);
+  and chart labels cut off at the chart's edge. These are advice, never
+  changes: a faint ghost numeral or a muted page number is left alone, and so
+  is text over a picture, whose background cannot be worked out.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,23 +115,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **Checking a deck catches four mistakes it used to let through.**
-  `window.bento.validate()` (and `bento check`) now reports an element of a
-  type that does not exist (`"type": "shap"`, which draws nothing), a value its
-  property does not take (`"x": "10"` instead of `10`, or a colour the browser
-  cannot read, which paints black or the default colour), and a `parentId` that
-  names no frame on the slide (the element is free, not in a frame). A
-  misspelled property now comes with a suggestion: `fil` asks "did you mean
-  `fill`?". Values are judged by the same rules a paste uses, so the two never
-  disagree, and the starter and gallery decks stay clean.
-- **Checking a deck now sees what people see.** `window.bento.validate()`
-  (and `bento check`) reports text too faint to read against what is behind
-  it, with the measured ratio and the one it needs (4.5:1, or 3:1 for large
-  text); two text boxes drawn over each other; an element in an auto-layout
-  frame that ends up past the frame's edge (cut off, when the frame clips);
-  and chart labels cut off at the chart's edge. These are advice, never
-  changes: a faint ghost numeral or a muted page number is left alone, and so
-  is text over a picture, whose background cannot be worked out.
 
 ## [1.3.0] — 2026-11-22
 
