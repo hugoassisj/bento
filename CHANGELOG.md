@@ -18,7 +18,82 @@ pre-1.0.
   schema, so an uploaded skill has the app file at hand. Any reference pages
   are also published beside the agent guide, at
   `bento.page/slides/agents/<topic>.md`.
+- **The agent skill for bento/slides is rebuilt around your deck's own
+  design.** Before it writes anything, an agent now reads the deck's theme,
+  palette, tokens, components, layouts and fonts, and reuses them: new
+  elements are bound to your tokens and colour slots, your components and
+  layouts are reused rather than imitated, and your theme is left alone unless
+  you ask. Its design advice only fills gaps in a deck that has not decided.
+  It needs no network: with no deck at hand it starts from the app file the
+  skill zip carries, and downloads one only with your agreement. It lays
+  slides out with layouts, roles and auto-layout frames instead of
+  hand-placed coordinates, checks its work with the app's validator and by
+  looking at every slide, and says so when it could not. The skill is now a
+  short main file, references on design systems, defaults, motion, data,
+  editing a file safely and driving the app, and three scripts: one reads a
+  deck, one writes a document into it without a browser, and one loads,
+  checks, photographs and saves a deck in one call. That one reports every
+  problem with how to fix it, including what placing elements by layout and
+  role threw away, and its pictures are the slides as the slideshow shows
+  them, every slide on one contact sheet. Its motion advice is restrained
+  (builds and morphs that explain a step, and every slide readable with
+  motion turned off), and it shows agents how to keep your theme's colours
+  and fonts on slides placed by layout, on code and on charts.
 
+- **The guide for AI agents now says what the app actually does.** The JSON
+  commands (*Copy document JSON*, *Copy compact JSON*, *Replace from JSON…*)
+  are in the File menu on the wordmark, not under Save. The two fonts the app
+  carries, Fraunces and Instrument Sans, are named, with the entries a deck
+  writes to use them. A deck without `size` or `theme` opens with the
+  editor's defaults, and a text box without a font follows the deck's font.
+  Every text tag, line ending, element type and slideshow setting is listed,
+  including how to turn off the slide counter when a deck numbers its own
+  slides. A test now fails when these drift from the code.
+
+## [1.3.2] — 2026-12-10
+
+- **Security: update this file. This release fixes issues in live editing
+  found in our own review.** What they were is described here once people
+  have had time to update.
+- **Undo in a live deck takes back only your own change.** Whatever someone
+  else has changed since stays as they left it. If something you added has
+  since been changed by someone else, undo keeps it and says so.
+- **Editing a shared deck's file outside Bento.** Agents and scripts that edit
+  a deck's file directly now have a supported tool, bento-edit
+  (bento.page/tools/bento-edit.mjs), for decks that have been shared live: it
+  writes the document and its live-sync state together, so a later open can't
+  put the old text back. The agent guide (bento.page/agents.md) has the
+  commands.
+- **Blueprint paths for formula and code morphs.** A formula or code block on a
+  Morph slide can show its paths while you present (Animate → Show paths): each
+  moving symbol travels along a drawn curve, symbols leave in reading order, and
+  what was removed is framed in red and set aside in a small tray. The tray
+  stays on the slide and clear of everything else on it; when there is no room,
+  the removed symbols fade where they stood. With paths shown the morph takes
+  1.6 seconds unless you set its time, so the paths can be followed. The block
+  can also set its own morph time and replay its morph in a loop, and the deck
+  can choose the path and removal colours. Large morphs with paths stay
+  responsive: paths are drawn for the first 400 symbols. Older versions of Bento open these
+  files and play an ordinary morph. A chart now also follows a deck's own morph
+  duration, and charts paired by morph name animate their data like charts
+  paired by id. Thanks to tikurahul.
+- **Brand a deck.** The Deck section of the slide panel has Brand name, Logo
+  and Dark logo rows. They replace the bento/slides mark and name in the
+  editor's top bar for this deck, and Remove brand puts them back. A logo is a
+  picture (PNG, JPEG, WebP, GIF, AVIF or SVG) of up to 256 KB, stored in the
+  file and always shown as an image. Older versions of Bento ignore the brand
+  and keep it when they save. Thanks to tikurahul.
+- **Print a stepped slide one page per click.** File ▸ Export now has Print
+  with click steps… (also in ⌘K): a slide with reveal steps prints its initial
+  state plus one page per click step, so the build-up order survives in a PDF.
+  Plain Print or save as PDF… (⌘P) still prints one page per slide. Thanks to
+  alphan3231.
+
+## [1.3.1] — 2026-12-05
+
+- **Security: update this file. This release fixes issues in live editing
+  found in our own review.** What they were is described here once people
+  have had time to update.
 - **Speaker notes start folded, and fold out of the way.** A new editor
   opens with the whole canvas; folded, the notes take no room at all. A notes
   button beside Slideshow shows and hides them, and carries a dot when the
@@ -61,36 +136,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **The guide for AI agents now says what the app actually does.** The JSON
-  commands (*Copy document JSON*, *Copy compact JSON*, *Replace from JSON…*)
-  are in the File menu on the wordmark, not under Save. The two fonts the app
-  carries, Fraunces and Instrument Sans, are named, with the entries a deck
-  writes to use them. A deck without `size` or `theme` opens with the
-  editor's defaults, and a text box without a font follows the deck's font.
-  Every text tag, line ending, element type and slideshow setting is listed,
-  including how to turn off the slide counter when a deck numbers its own
-  slides. A test now fails when these drift from the code.
-- **The agent skill for bento/slides is rebuilt around your deck's own
-  design.** Before it writes anything, an agent now reads the deck's theme,
-  palette, tokens, components, layouts and fonts, and reuses them: new
-  elements are bound to your tokens and colour slots, your components and
-  layouts are reused rather than imitated, and your theme is left alone unless
-  you ask. Its design advice only fills gaps in a deck that has not decided.
-  It needs no network: with no deck at hand it starts from the app file the
-  skill zip carries, and downloads one only with your agreement. It lays
-  slides out with layouts, roles and auto-layout frames instead of
-  hand-placed coordinates, checks its work with the app's validator and by
-  looking at every slide, and says so when it could not. The skill is now a
-  short main file, references on design systems, defaults, motion, data,
-  editing a file safely and driving the app, and three scripts: one reads a
-  deck, one writes a document into it without a browser, and one loads,
-  checks, photographs and saves a deck in one call. That one reports every
-  problem with how to fix it, including what placing elements by layout and
-  role threw away, and its pictures are the slides as the slideshow shows
-  them, every slide on one contact sheet. Its motion advice is restrained
-  (builds and morphs that explain a step, and every slide readable with
-  motion turned off), and it shows agents how to keep your theme's colours
-  and fonts on slides placed by layout, on code and on charts.
 
 ## [1.3.0] — 2026-11-22
 
