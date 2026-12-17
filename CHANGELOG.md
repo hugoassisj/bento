@@ -32,7 +32,6 @@ pre-1.0.
   keys that mostly did not apply. N and P used to skip reveal steps and land
   on hidden state slides; they now move exactly like → and ←, and Home and End
   stay on the slides of the show.
-
 - **The clicker no longer moves the deck behind a black screen.** While the
   screen is blacked out (B), the first press of →, Space, Page Down, ← or
   Page Up, or a swipe, brings the slide back and stays on it, as PowerPoint
