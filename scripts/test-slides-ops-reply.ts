@@ -401,6 +401,14 @@ console.log('\non the live deck: one undo step, and the reply is the deck the st
   s.redo()
   ok(held(s) === j1 && deckHash(s.doc) === r.hash, 'and the redo lands on the deck the reply described')
 
+  // an undo puts a removed slide (or a removed field) back with its keys in
+  // another order (undodelta.ts): the deck is the same, and so is its hash,
+  // so a base read before the patch still holds after the undo
+  const rm = live(), h0 = deckHash(rm.doc), b0 = held(rm)
+  const gone = patchStore(rm, [{ op: 'remove', slide: 3 }, { op: 'slide', slide: 2, notes: null }]) as PatchReport
+  rm.undo()
+  ok(gone.committed && deckHash(rm.doc) === h0 && (patchStore(rm, [{ op: 'notes', slide: 1, text: 'after' }], { base: h0 }) as PatchReport).committed, `a removed slide and a removed field, undone: the deck hashes as before, and a patch on the hash read before it is taken (the JSON ${held(rm) === b0 ? 'is' : 'is not'} byte for byte the same)`)
+
   // a connector in a hugging frame settles over many passes: the passes the
   // store runs after the commit fold into the patch's own step
   const anchor = s.doc.slides[0].elements.find((e) => !e.layout && !e.parentId && e.type !== 'text')!

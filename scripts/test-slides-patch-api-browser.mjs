@@ -410,6 +410,11 @@ try {
       ok(big.five.ok === false && big.five.n === 40 && big.five.more === 460 && big.fiveBytes < 16000, `500 refused ops: 40 listed, 460 counted, ${big.fiveBytes} B`)
       ok(big.part.ok === true && big.part.committed && big.part.applied.join() === '0' && big.part.skipped.join() === '1', 'partial: ok, the op that passed in applied, the refused one in skipped')
       ok(await snap(page) === j0, 'undone')
+      // (last on this page: the deck after it is the same, in another key order)
+      // an undo puts a removed slide back with its keys in another order
+      // (undodelta.ts): the same deck, and the same hash
+      const rm = await page.evaluate(() => { const b = window.bento, h0 = b.stats().hash; const r = b.patch([{ op: 'remove', slide: 3 }, { op: 'slide', slide: 2, notes: null }]); b.undo(); return { committed: r.committed, h0, h1: b.stats().hash } })
+      ok(rm.committed && rm.h1 === rm.h0, `a patch removing a slide and a slide's notes, undone: the deck hashes as before (${rm.h0}, ${rm.h1})`)
     }
     ok(errors.length === 0, `no page errors (${errors.slice(0, 2).join(' | ')})`)
     await ctx.close()

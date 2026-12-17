@@ -18846,3 +18846,18 @@ Validate reports text on a box that is not text as `hidden-text`.
   caller without the store computes is the committed deck's.
 - An insert or add may still carry `html` on a new box (its undo removes the
   box whole); it is cleaned like a text's and reported as `hidden-text`.
+
+## 2026-12-17 — slides: the deck hash is the content, not the order of keys
+
+Context: the store's undo (undodelta.ts) puts back a removed slide, or a
+removed field of a slide or an element, as a key added at the end, so the
+document after the undo is the same deck in another key order. deckHash
+hashed the JSON as written, so after such an undo a deck read before the
+patch hashed differently, and a patch on that base was refused as stale.
+
+- **deckHash sorts every object's keys before hashing** (outline.ts). Arrays
+  keep their order (slides, elements, z-order are content). The cost on the
+  starter is a few milliseconds per hash.
+- Rows: a patch removing a slide and a slide's notes, undone, gives the deck
+  its hash back and a patch on the earlier base is taken (node, on the real
+  store, and in the browser).

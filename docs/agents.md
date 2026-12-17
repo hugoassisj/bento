@@ -487,7 +487,8 @@ in one patch. `loads` names the remote addresses it introduced (a picture the
 deck will fetch, a link). A patch carries 500 ops at most; over that it is
 refused in one line (`bad-patch`), so send it in parts. A committed patch
 is one undo step, the passes that settle it included; ⌘Z puts back every
-field it changed (the save time aside). Text on a box that is not text is
+field it changed (the save time aside), and the deck hashes as it did before
+the patch. Text on a box that is not text is
 never drawn (validate's `hidden-text`), so a `set` writes no `html` there;
 `"html": ""` clears what one holds. It is applied to the
 live deck as an edit, so the editor keeps its slide and a collaborator's

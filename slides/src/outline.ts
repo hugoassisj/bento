@@ -406,9 +406,13 @@ export function slideAt(doc: BentoDoc, ref: unknown): { slide: Slide; n: number 
  * A short content hash of what an outline shows and a patch acts on: the
  * slides (review comments aside), the theme, the layouts and the page size.
  * Computed, never stored. outline() prints it; patch({ base }) compares it.
+ * The order of an object's keys is not content: an undo can bring a slide
+ * back with its keys in another order (undodelta.ts rebuilds what it puts
+ * back), and the deck it restores must read as the deck it was.
  */
 export function deckHash(doc: BentoDoc): string {
-  const s = JSON.stringify([doc.size, doc.theme, doc.layouts ?? null, doc.slides], (k, v) => (k === 'comments' ? undefined : v))
+  const s = JSON.stringify([doc.size, doc.theme, doc.layouts ?? null, doc.slides], (k, v) => (k === 'comments' ? undefined
+    : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((q) => [q, (v as Record<string, unknown>)[q]])) : v))
   let a = 0x811c9dc5, b = 0x01000193 ^ s.length
   for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x5bd1e995) }
   return (a >>> 0).toString(36).padStart(7, '0') + (b >>> 0).toString(36).padStart(7, '0')
