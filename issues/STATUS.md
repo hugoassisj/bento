@@ -1,4 +1,4 @@
-# Status of the backlog (as of 2026-12-02)
+# Status of the backlog (as of 2026-12-17)
 
 This file is the durable record of the implementation run. **Whoever continues the work updates it and pushes it after every review verdict, and saves every failed review's findings under [`reviews/`](reviews/).** The first run kept its state only in a session's scratch space and lost it when that session died.
 
@@ -89,6 +89,47 @@ Status words: **ready** = an independent review passed. **ready?** = wave 1; the
 | FU-70 | fu-70-compact-roles-own-keys-unique-ids | AI-09b | carried | round 3 (final) FAILED 2026-12-11 ([`reviews/FU-70-round-3.md`](reviews/FU-70-round-3.md)): an author element written first keeps a layout element's id, so Apply layout deletes it and the double-click shortcut breaks (the editor finds slots by id); `like` furniture copies a layout's own item frames (inherited). Own oracle over 15,000 slides otherwise agrees; 1.3.0 opens. Carried by FU-81. +2,177 B over AI-09b |
 | FU-81 | fu-81-layout-ids-stay-with-the-layout | FU-70 | review | implemented 2026-12-11 at `cd927614` (3 commits over FU-70 `c8bc6db9`): layout and `like` elements keep their ids, author elements carrying them are renamed, author references resolve among author elements first; a layout's own elements are never furniture. Implementer's numbers: browser rig 66/66 (58/66 on base), compact-layouts 220/220, agent-decks 140/140 at 5,000 cases. Known and left: Apply Title + content on a stats slide leaves `lst-stat*` with a dangling `parentId` (existing `applyLayout` behaviour). Round 1 review running. +642 B over FU-70 |
 | FU-39 | fu-39-replace-json-nothing-unseen | AI-14 | carried | round 3 (final) FAILED 2026-12-03 on three new findings (Ctrl+V reaches the deck behind kernel dialogs; gender agreement in pt/es/it; long titles cut without ellipsis); truth test 43/43 exact ([`reviews/FU-39-round-3.md`](reviews/FU-39-round-3.md)). Carried by FU-57 |
+
+## Base update and verification, 2026-12-17
+
+**Read this before the branch table: every verdict in the table was given on the old base. A branch is proposable only if it also passes here.**
+
+- **Base:** the fork's `main` was fast-forwarded from `86fb9bc7` to upstream `2fffc69d` (35 commits; bento/slides is 1.3.2). Upstream's `main` was merged into the `issue/*` branches, parents before children; nothing was rebased or force-pushed. **71 of 74 branches contain `2fffc69d`.** Not merged yet: `dt-10` and `mp-12` (rework owed, do it with the merge) and `mp-14` (upstream merged #1133, print one page per click step, which overlaps it: reconcile first).
+- **`FH-01` was reduced.** Upstream's #1156 fixed the placeholder prompt its own way. The branch now takes upstream's design and keeps only what upstream lacks: a placeholder that is typed into and emptied again saves as empty (rig 22/22 on the merged build, 20/22 on upstream's; upstream's canvas rig 53/53). Its review predates the reduction.
+- **Changelog:** every branch's entries sit under `## [Unreleased]` again (the merges had left them under released headings).
+
+**What upstream now requires of a pull request** (DECISIONS 2026-12-06 and the check itself):
+
+- No mutant suites; `test-mutant-anchors.mjs` is gone.
+- **Red on base.** `node scripts/check.mjs --affected origin/main` runs each rig the change edits against the base's source, and it must go red there **on a row**. A rig that passes on base, or crashes there without printing a failed row (for example because it imports a function the base does not have), fails the check. A rig the quick check lists as NOT RUN is shown by hand with `node scripts/check.mjs --red-on-base <rig> --affected origin/main`, and the lines go in the pull request body. A change with no behaviour change needs `Red-on-base: <rig> none — <reason>` in the pull request's LAST commit message.
+- Undo is a delta now (`store.ts`, `undodelta.ts`); every element can carry `html`; new keys `morph` on text and code, `theme.brand`, `theme.morphPathColor`, `theme.morphExitColor`; a deck shared live (`collab.sync`) is edited with `scripts/bento-edit.ts`, not in place.
+
+**Verification on `2fffc69d`** (`tsc -b`, then `node scripts/check.mjs --affected origin/main`, on each merged tip). 43 of 71 branches checked so far; the other 28 are listed at the end.
+
+Pass (28): `ai-03`, `ai-05`, `ai-06`, `ai-11`, `ai-12`, `ai-14`, `ds-01`, `ds-03`, `ds-04`, `ds-07`, `ds-08`, `ds-09`, `ds-10`, `ds-11`, `f-03`, `f-04`, `f-05`, `f-06`, `f-07`, `f-08`, `f-11`, `fh-01`, `fh-02`, `fh-05`, `fh-06`, `fh-10`, `fu-34`, `fu-35`. A pass here still leaves the full-tier rigs' red on base to show by hand before proposing.
+
+Fail (15), by cause:
+
+| Branch | What fails | Kind |
+|---|---|---|
+| `ai-01` | `test-skill-package.ts` | real: the skill carry chain (FU-78) owns it |
+| `ai-02` | `test-agent-docs.ts`; `test-slides-compact-layouts.ts` crashes on base (a file the base lacks) | real + red-on-base crash |
+| `ai-04` | `test-ci-registered.ts` passes on base | needs a waiver line or a row that reaches the change |
+| `ai-07` | `test-embed.ts` ("the allowed frame was actually requested", timing-sensitive under load: re-run alone) | probably load |
+| `ai-08`, `ai-09`, `ai-09b`, `ai-10` | `test-gate-parity.ts` crashes on base ("origin/main is not in this clone"); `test-ci-registered.ts` passes on base; `ai-10` also `test-slides-agent-decks.ts` passes on base | red on base |
+| `ai-13` | `test-slides-set-accent.ts`: "one undo restores the accent and every bound literal" (29/30) | real: upstream's undo rewrite |
+| `ds-05` | `test-slides-tokens.ts` crashes on base (`themeSharedByModes is not a function`) | red-on-base crash |
+| `dt-02` | `test-slides-chart-convert.ts` crashes on base, no row | red-on-base crash |
+| `dt-03` | ten node rigs (the known `./countnumber` import) | real, already in rework |
+| `f-01` | `test-embed.ts`, `test-slides-connectors.ts` | real, already in rework |
+| `f-09` | `test-slides-contrast.ts` crashes on base, no row | red-on-base crash |
+| `f-10` | `test-slides-pt-br.mjs`, `test-slides-accent-contrast.ts`, `test-slides-check-deck.ts`; inherits `f-09`'s crash | real |
+
+The red-on-base crashes share one fix: the rig must fail a row on the base instead of throwing at import (read the function through a guarded import and fail the rows that need it).
+
+Not yet checked (28): `fh-03`, `fu-28a`, `fu-36`, `fu-38`, `fu-39`, `fu-42`, `fu-48`, `fu-57`, `fu-63`, `fu-70`, `fu-71`, `fu-74`, `fu-76`, `fu-78`, `fu-81`, `mp-02`, `mp-03`, `mp-06`, `mp-07`, `mp-08`, `mp-09`, `mp-10`, `mp-11`, `mp-13`, `mp-15`, `sc-01`, `sc-03`, `sc-05`.
+
+**Proposals to upstream** are tracked in [`upstream/`](upstream/README.md): one file per pull request with the description as posted. Upstream has 35 open pull requests (checked 2026-12-17); none overlaps a branch here except #532 (the Assistant) and #1164 (text box background, border, radius, padding: same files as `f-03`, different purpose).
 
 ## Verification on the new base (2026-12-02)
 
