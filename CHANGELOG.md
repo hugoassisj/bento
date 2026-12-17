@@ -11,6 +11,15 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Components have a Library of their own, with pictures.** A fourth view
+  beside Slides, Layers and Tokens shows every component as a small picture of
+  its main, with its name under it. Type in the search field to find one;
+  click it, or press Enter, to put a copy in the middle of the slide, or drag
+  it to exactly where it goes — dropped inside an auto-layout frame, it joins
+  the frame. Right-click a picture to go to its main, rename it or delete it.
+  Create component now opens the Library on the new picture, and ⌘K has
+  Insert component… and Show library. The Tokens view lists only tokens.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,14 +106,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **Components have a Library of their own, with pictures.** A fourth view
-  beside Slides, Layers and Tokens shows every component as a small picture of
-  its main, with its name under it. Type in the search field to find one;
-  click it, or press Enter, to put a copy in the middle of the slide, or drag
-  it to exactly where it goes — dropped inside an auto-layout frame, it joins
-  the frame. Right-click a picture to go to its main, rename it or delete it.
-  Create component now opens the Library on the new picture, and ⌘K has
-  Insert component… and Show library. The Tokens view lists only tokens.
 
 ## [1.3.0] — 2026-11-22
 
