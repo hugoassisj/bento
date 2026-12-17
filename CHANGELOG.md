@@ -11,6 +11,17 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **The Showcase says what to try, right on the slide.** Each slide of the
+  deck a new editor opens with carries one short "try this" note from bento,
+  pinned to the thing it is about — double-click this title, open Layers,
+  change a number in the chart. They are ordinary comments: hover or click the
+  marker to read one, Resolve or Delete to dismiss it, and they never appear
+  while presenting, in print or PDF, or in exported images. On the untouched
+  Showcase the speaker notes, which tell the rest of the tour, start open
+  until you fold them; every other deck starts with them folded.
+  The chart notes no longer mention a chart library the app stopped using
+  long ago.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -55,9 +66,8 @@ pre-1.0.
 - **Security: update this file. This release fixes issues in live editing
   found in our own review.** What they were is described here once people
   have had time to update.
-- **Speaker notes start folded, and fold out of the way.** A deck opens with
-  the whole canvas (only the Showcase opens its notes, which tell its tour:
-  see below); folded, the notes take no room at all. A notes
+- **Speaker notes start folded, and fold out of the way.** A new editor
+  opens with the whole canvas; folded, the notes take no room at all. A notes
   button beside Slideshow shows and hides them, and carries a dot when the
   slide in front of you has notes. Once you open or fold them, the editor
   remembers your choice.
@@ -98,16 +108,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **The Showcase says what to try, right on the slide.** Each slide of the
-  deck a new editor opens with carries one short "try this" note from bento,
-  pinned to the thing it is about — double-click this title, open Layers,
-  change a number in the chart. They are ordinary comments: hover or click the
-  marker to read one, Resolve or Delete to dismiss it, and they never appear
-  while presenting, in print or PDF, or in exported images. On the untouched
-  Showcase the speaker notes, which tell the rest of the tour, start open
-  until you fold them; every other deck starts with them folded.
-  The chart notes no longer mention a chart library the app stopped using
-  long ago.
 
 ## [1.3.0] — 2026-11-22
 
