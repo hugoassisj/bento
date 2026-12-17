@@ -11,6 +11,20 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **A deck whose document cannot be read says so, instead of opening the
+  demo.** When the document inside a file is damaged (a write cut short, a
+  stray comma left by a tool that edited it) or is not a full bento/slides
+  document, the file used to open the Showcase starter deck with no word, as
+  if your work were gone. Now a card says the file could not be opened and
+  that nothing has been changed, gives the reason (for broken JSON, the
+  line and column, with the text around it), and lets you copy or download
+  the document text to repair it. A deck written in the compact form agents
+  use can be opened from the card; saving then writes it out in full. The
+  card offers no way to the starter deck, so nothing can be saved over the
+  file from it, and nothing is saved or backed up while it is shown. A
+  password-protected deck whose document is damaged gets the same card once
+  the password is entered, instead of being told the password is wrong.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,19 +111,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **A deck whose document cannot be read says so, instead of opening the
-  demo.** When the document inside a file is damaged (a write cut short, a
-  stray comma left by a tool that edited it) or is not a full bento/slides
-  document, the file used to open the Showcase starter deck with no word, as
-  if your work were gone. Now a card says the file could not be opened and
-  that nothing has been changed, gives the reason (for broken JSON, the
-  line and column, with the text around it), and lets you copy or download
-  the document text to repair it. A deck written in the compact form agents
-  use can be opened from the card; saving then writes it out in full. The
-  card offers no way to the starter deck, so nothing can be saved over the
-  file from it, and nothing is saved or backed up while it is shown. A
-  password-protected deck whose document is damaged gets the same card once
-  the password is entered, instead of being told the password is wrong.
 
 ## [1.3.0] — 2026-11-22
 
