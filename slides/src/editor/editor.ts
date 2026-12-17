@@ -9,13 +9,15 @@ import {
   MEDIA_EMBED_BUDGET,
   applyChartPalette, applyLayout, builtinLayouts, defaultChart, defaultCode, defaultImage, defaultMedia, defaultShape, defaultTable, defaultText,
   instantiateLayout, isLightBg, layoutElementIds, newDocId, parseDoc, readableInk, syncLinkedChart, uid,
-  paginates, inLinearFlow,
+  paginates,
   type ChartElement, type ShapeKind, type ShapeElement, type Slide, type SlideElement, type TableElement } from '../model'
-import { THEME_CHOICES, setTheme, themeChoice } from '../../../kernel/src/theme.ts'
+import { THEME_CHOICES, onThemeChange, setTheme, themeChoice } from '../../../kernel/src/theme.ts'
+import { isEqual, renderTopbarBrand, resolveBrand, type Brand } from './brand'
 import type { InPlaceOutcome } from '../update'
 import { APP_VERSION, applyUpdate, applyUpdateInPlace, autoCheckEnabled, canUpdateInPlace, checkForUpdates, compareVersions, offlineEnabled, sandboxed, setAutoCheck, setOffline } from '../update'
 import { CHART_PRESETS } from '../charts'
 import { cssColor, renderSlide, renderThumbnail } from '../render'
+import { printPages } from '../printpages'
 import { openExportImagesDialog } from './exportimages'
 import { adoptComponents, components, detach, mainsLost, makeComponent, promoteCopy, resetOverrides } from '../components'
 import { goToMain, selectedComponent } from './inspector/component'
@@ -255,6 +257,8 @@ export class Editor {
     store.on('doc', () => this.syncDerived())
     store.on('doc', () => this.offerMorph())
     this.tokensPane = new TokensPane(store, { toast: (m) => this.toast(m) })
+    // an undo or redo leaves in place what it added if someone has changed it since
+    store.on('kept', () => this.toast(t('Kept because someone else changed it')))
     this.tokensPane.mount(this.sideTokens)
     store.on('doc', () => this.tokensPane.refresh())
     store.on('current', () => this.tokensPane.refresh())
@@ -287,8 +291,8 @@ export class Editor {
       toasts.update(session.peers())
     })
     // the relay refused something (too big, room full, throttled) — the user
-    // needs to know, because for the permanent codes their change stays in
-    // this copy and never reaches anyone else
+    // needs to know: a change too large on its own stays in this copy only;
+    // after a full room or failed storage it is kept and sent again
     session.onNotice((n) => {
       let text = syncNoticeText(n)
       // pictures still uploading are informational here (see syncNoticeText)
@@ -312,11 +316,26 @@ export class Editor {
     // an embedded view blocks every connection: no relay socket, no retry
     // loop, unless its host declared a relay (kernel net.ts hostRelay)
     if (sandboxed() && hostRelay() === null) return
-    if (sharingOn(this.store) && this.session.shareEligible() && !onlineTransport()) {
+    if (sharingOn(this.store) && this.session.shareEligible() && !onlineTransport() && this.relayReachable()) {
       joinFromDoc(this.session, this.store)
       this.wireOnlineStatus()
     }
     this.useIdentityHere()
+  }
+
+  /**
+   * In an embedded view only the relay its host declared can be reached, so a
+   * session on any other relay starts no transport there: it would close at
+   * once, and the Share button would read "Connecting…" for good.
+   */
+  private relayReachable(): boolean {
+    if (!sandboxed()) return true
+    try {
+      const u = new URL(this.store.doc.collab?.room ?? '')
+      return `${u.protocol}//${u.host}` === hostRelay()
+    } catch {
+      return false
+    }
   }
 
   /** the document whose open carries our bento/id identity, if any */
@@ -436,13 +455,19 @@ export class Editor {
     logo.type = 'button'
     logo.className = 'ed-logo'
     logo.setAttribute('aria-label', t('File — new, import, export, history, properties'))
-    logo.innerHTML =
-      `<svg class="ed-logo-mark" viewBox="0 0 32 32" width="20" height="20" aria-hidden="true">` +
-      `<rect width="32" height="32" rx="7" fill="#16273E"/>` +
-      `<rect x="5" y="5" width="7" height="22" rx="2.5" fill="#5E7699"/>` +
-      `<rect x="14" y="5" width="13" height="10" rx="2.5" fill="#FF9E8A"/>` +
-      `<rect x="14" y="17" width="13" height="10" rx="2.5" fill="#F0EBE0"/>` +
-      `</svg> <b>bento<span style="color:#FF9E8A">/</span>slides</b>`
+    let brand: Brand = resolveBrand(this.store.doc)
+    renderTopbarBrand(logo, brand)
+    const offBrand = this.store.on('doc', () => {
+      const next = resolveBrand(this.store.doc)
+      if (isEqual(brand, next)) return
+      brand = next
+      renderTopbarBrand(logo, next)
+      this.fitTopbar()
+    })
+    const offBrandTheme = onThemeChange(() => {
+      if (brand.dark) this.fitTopbar()
+    })
+    this.buildScope.signal.addEventListener('abort', () => { offBrand(); offBrandTheme() })
     logo.title = t('File — new, import, export, history, properties')
     const fileD = this.fileDropdown(logo)
     const title = document.createElement('input')
@@ -1256,6 +1281,7 @@ export class Editor {
     sep()
     cap(t('Export'))
     item(ICONS.pdf, t('Print or save as PDF…'), t('Every slide on its own page — your browser’s print dialog saves a PDF.'), () => this.exportPdf(), 'export-pdf')
+    item(ICONS.pdf, t('Print with click steps…'), t('Every slide on its own page, plus one page per click step — your browser’s print dialog saves a PDF.'), () => this.exportPdf(true), 'export-pdf-steps')
     // the dialog explains itself; a tooltip here would say the same twice
     item(ICONS.image, t('Export slides as images…'), '', () => this.exportImages(), 'export-images')
     item(ICONS.exportDoc, t('Export for PowerPoint…'),
@@ -2689,7 +2715,7 @@ export class Editor {
    * stays off the paper: a state is reachable only through interaction, and a
    * hidden slide is material the audience was not meant to be handed.
    */
-  exportPdf() {
+  exportPdf(expandSteps = false) {
     this.canvas.commitTextEdit()
     document.getElementById('bento-print')?.remove()
     const box = div('')
@@ -2699,10 +2725,9 @@ export class Editor {
     const pageCss = document.createElement('style')
     pageCss.textContent = `@page { size: 1600px ${pageH}px; margin: 0; } #bento-print .bp-page { height: ${pageH}px; }`
     box.appendChild(pageCss)
-    for (const slide of this.store.doc.slides) {
-      if (!inLinearFlow(slide)) continue
+    for (const { slide, step } of printPages(this.store.doc, expandSteps)) {
       const page = div('bp-page')
-      const surface = renderSlide(slide, this.store.doc, { svgAsImage: true, hidePlaceholders: true })
+      const surface = renderSlide(slide, this.store.doc, { svgAsImage: true, hidePlaceholders: true, step })
       // normalise to the print page size regardless of doc size
       const s = 1600 / this.store.doc.size.width
       surface.style.transformOrigin = '0 0'
@@ -3965,6 +3990,7 @@ export class Editor {
       { id: 'select-parent', label: 'Select parent', keys: 'Esc', scope: 'canvas', when: () => canvasFree() && sel().length > 0 && sel().every((e) => !!e.parentId && !!this.store.element(e.parentId)), run: () => this.store.select([...new Set(sel().map((e) => e.parentId!))]) },
       { id: 'play-transition', label: 'Play transition', scope: 'always', when: () => !!walkSource(this.store.doc, this.store.slide), run: () => this.playTransition() },
       { id: 'export-pdf', label: 'Print or save as PDF…', keys: `${MOD}P`, scope: 'always', inField: true, match: (ev, mod) => mod && !ev.shiftKey && !ev.altKey && key(ev) === 'p', run: () => this.exportPdf() },
+      { id: 'export-pdf-steps', label: 'Print with click steps…', scope: 'always', inField: true, run: () => this.exportPdf(true) },
       { id: 'preferences', label: 'Preferences', keys: `${MOD},`, scope: 'always', inField: true, match: (ev, mod) => mod && ev.key === ',', run: () => this.openPreferences() },
       { id: 'doc-props', label: 'Document properties…', scope: 'always', run: () => this.openDocProps() },
       { id: 'version-history', label: 'Version history…', scope: 'always', run: () => void this.openVersionHistory() },
@@ -5045,10 +5071,10 @@ export class Editor {
 }
 
 /**
- * Turn a relay refusal into a sentence. Honest about the consequence: for the
- * permanent codes the change lives on in THIS copy only — collaborators will
- * never receive it, and no later sync repairs that. Built at display time
- * because t() must never be frozen into a module-level const.
+ * Turn a relay refusal into a sentence. Honest about the consequence: a change
+ * too large on its own lives on in THIS copy only. After a full room or failed
+ * storage the session keeps it and sends it again (it may be refused again).
+ * Built at display time because t() must never be frozen into a module-level const.
  */
 /**
  * Turn a pack-install failure into a sentence. Built at display time because
@@ -5079,14 +5105,17 @@ function syncNoticeText(n: import('../sync/session').SyncNotice): string {
       // "that change" would blame an edit that is fine. The count of pictures
       // still uploading is informational (the transient offload window), not
       // the cause.
+      // One change too large on its own: it used a sequence number, so this
+      // session's later changes wait behind it for everyone else. A reopened deck
+      // starts a new session, whose changes go through.
       if (n.snapshot) return t('This deck is too large to share live in one piece. Your changes are saved in your copy, but a collaborator joining now may not receive the whole deck.')
       return n.media
-        ? t('That image is too large to share live (about 1 MB max). It’s saved in your copy, but collaborators won’t see it.')
-        : t('That change is too large to share live (about 1 MB max). It’s saved in your copy, but collaborators won’t see it.')
+        ? t('That image is too large to share live (about 1 MB max). It’s saved in your copy, but collaborators won’t see it, or your later changes in this session. Reopen the deck to keep sharing.')
+        : t('That change is too large to share live (about 1 MB max). It’s saved in your copy, but collaborators won’t see it, or your later changes in this session. Reopen the deck to keep sharing.')
     case 'room-full':
-      return t('This live session has run out of room. Your change is saved in your copy, but collaborators won’t see it.')
+      return t('This live session is full, so your latest change hasn’t reached collaborators yet. It’s kept in your copy and will be sent again when the session reconnects.')
     case 'storage-failed':
-      return t('The live session couldn’t store that change. It’s saved in your copy, but collaborators won’t see it.')
+      return t('The live session couldn’t store your latest change, so it hasn’t reached collaborators yet. It’s kept in your copy and will be sent again when the session reconnects.')
     case 'rate-limited':
       return t('Too many changes at once — live sync is catching up.')
   }
