@@ -113,8 +113,7 @@ export class SlideCanvas {
    *  deletion. */
   private editingSlideId: string | null = null
   /** startTextEdit swapped the rendered form for raw source (a field or a
-   *  formula) or for an empty line (a placeholder), so commit must re-render
-   *  even if the text is unchanged. */
+   *  formula), so commit must re-render even if the text is unchanged. */
   private editingShowedRaw = false
   /** The selection is still the select-all that entering the box made. */
   private editAutoSelected = false
@@ -2236,9 +2235,19 @@ export class SlideCanvas {
     // carried over only where the source position is exact (rawcaret.ts):
     // never inside a {{field}} or a formula. Undefined: no switch happened.
     let rawAt: { node: Node; offset: number } | null | undefined
-    // (`\(` and `\[` open formulas too, #540 — and an unrendered one wears the
-    // editor's hint span, which must never be what the author edits)
-    if (model?.type === 'text' && typeof model.html === 'string' && /\{\{|\$|\\[([]/.test(model.html)) {
+    if (inner.dataset.placeholder === '1') {
+      // Clear the dimmed placeholder prompt before editing so the author types
+      // immediately in the box's real colour, and leaving without typing puts
+      // the placeholder back instead of committing its prompt text (#921).
+      // The box is then empty: nothing to select, the caret waits in it.
+      delete inner.dataset.placeholder
+      inner.style.opacity = ''
+      inner.innerHTML = ''
+      this.editingShowedRaw = true
+      emptyPlaceholder = true
+    } else if (model?.type === 'text' && typeof model.html === 'string' && /\{\{|\$|\\[([]/.test(model.html)) {
+      // (`\(` and `\[` open formulas too, #540 — and an unrendered one wears the
+      // editor's hint span, which must never be what the author edits)
       const hit = typeof entry === 'object' ? caretFromPoint(inner, entry.x, entry.y) : null
       const shown = inner.textContent ?? ''
       const clicked = hit && hit.node instanceof Text ? offsetOf(inner, hit.node, hit.offset) : -1
@@ -2260,14 +2269,6 @@ export class SlideCanvas {
       // When editing code, we always treat the content as raw text to preserve formatting.
       inner.innerText = model.content
       this.editingShowedRaw = true
-    } else if (inner.dataset.placeholder !== undefined) {
-      // An empty placeholder (render.ts paints its prompt, the node holds
-      // nothing): give the caret an empty line to sit on. The prompt goes
-      // while the box is open, as in PowerPoint; a commit with no text writes
-      // '' and the re-render paints the prompt again.
-      inner.replaceChildren(document.createElement('br'))
-      this.editingShowedRaw = true
-      emptyPlaceholder = true
     }
     // An inline code run that ENDS a line (last thing in the box, or right
     // before a <br>) has no text position after it, so the caret can only sit
@@ -2298,7 +2299,7 @@ export class SlideCanvas {
     if (mode === 'all') sel?.selectAllChildren(inner)
     else if (at) sel?.collapse(at.node, at.offset)
     else if (mode === 'end') { sel?.selectAllChildren(inner); sel?.collapseToEnd() }
-    else sel?.collapse(inner, 0) // an empty placeholder: the caret sits on its line
+    else sel?.collapse(inner, 0) // an empty placeholder, cleared above: the caret in the empty box
     this.editAutoSelected = mode === 'all' // cleared by the first key or click (see the ` toggle)
     this.syncTargets()
     this.watchSelection(inner)

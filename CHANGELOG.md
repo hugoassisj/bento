@@ -11,6 +11,77 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Double-click a text box and the caret goes where you clicked.** Opening a
+  box used to select all of its text, so fixing one word by double-clicking
+  and typing replaced the whole box. Now a double-click (or, on a touch
+  screen, a tap on the box you already selected) puts the caret at that spot.
+  Typing with a box selected adds to the end instead of replacing what it
+  says. A box you just inserted still opens with its starter text selected
+  so you can type over it, an empty placeholder simply opens with the caret
+  in it, and Edit text in the right-click menu still selects everything. In a
+  box with a page number, a date or a formula, a click on the words around
+  them lands in the same place, and a click on the number, date or formula
+  itself puts the caret at the end, so typing never breaks one.
+- **Fix: Tab in a text box no longer throws away what you typed.** Pressing
+  Tab on a line that was not a bullet used to end the edit, and the next keys
+  you typed replaced the whole box (or Enter pressed a button in the panel).
+  Tab now always stays in the box: on a plain line it makes the line a bullet,
+  just as typing "- " at its start does, and ⇧Tab on a top-level bullet makes
+  it a plain line again. With several lines selected, Tab and ⇧Tab move every
+  one of them one level, whether it is a plain line, a paragraph, a heading
+  (which stays a heading) or a bulleted or numbered item, and the text stays
+  selected, so typing still replaces it. ⌘Z straight after takes either back. Esc is still the way out of the box, and
+  Tab in a table still moves to the next cell.
+
+- **Fix: a placeholder you empty again is empty.** Typing into a layout
+  placeholder such as "Click to add title" and then deleting everything left
+  an invisible line break saved in the box. An emptied placeholder now saves
+  as empty, like one nobody touched.
+
+## [1.3.2] — 2026-12-10
+
+- **Security: update this file. This release fixes issues in live editing
+  found in our own review.** What they were is described here once people
+  have had time to update.
+- **Undo in a live deck takes back only your own change.** Whatever someone
+  else has changed since stays as they left it. If something you added has
+  since been changed by someone else, undo keeps it and says so.
+- **Editing a shared deck's file outside Bento.** Agents and scripts that edit
+  a deck's file directly now have a supported tool, bento-edit
+  (bento.page/tools/bento-edit.mjs), for decks that have been shared live: it
+  writes the document and its live-sync state together, so a later open can't
+  put the old text back. The agent guide (bento.page/agents.md) has the
+  commands.
+- **Blueprint paths for formula and code morphs.** A formula or code block on a
+  Morph slide can show its paths while you present (Animate → Show paths): each
+  moving symbol travels along a drawn curve, symbols leave in reading order, and
+  what was removed is framed in red and set aside in a small tray. The tray
+  stays on the slide and clear of everything else on it; when there is no room,
+  the removed symbols fade where they stood. With paths shown the morph takes
+  1.6 seconds unless you set its time, so the paths can be followed. The block
+  can also set its own morph time and replay its morph in a loop, and the deck
+  can choose the path and removal colours. Large morphs with paths stay
+  responsive: paths are drawn for the first 400 symbols. Older versions of Bento open these
+  files and play an ordinary morph. A chart now also follows a deck's own morph
+  duration, and charts paired by morph name animate their data like charts
+  paired by id. Thanks to tikurahul.
+- **Brand a deck.** The Deck section of the slide panel has Brand name, Logo
+  and Dark logo rows. They replace the bento/slides mark and name in the
+  editor's top bar for this deck, and Remove brand puts them back. A logo is a
+  picture (PNG, JPEG, WebP, GIF, AVIF or SVG) of up to 256 KB, stored in the
+  file and always shown as an image. Older versions of Bento ignore the brand
+  and keep it when they save. Thanks to tikurahul.
+- **Print a stepped slide one page per click.** File ▸ Export now has Print
+  with click steps… (also in ⌘K): a slide with reveal steps prints its initial
+  state plus one page per click step, so the build-up order survives in a PDF.
+  Plain Print or save as PDF… (⌘P) still prints one page per slide. Thanks to
+  alphan3231.
+
+## [1.3.1] — 2026-12-05
+
+- **Security: update this file. This release fixes issues in live editing
+  found in our own review.** What they were is described here once people
+  have had time to update.
 - **Speaker notes start folded, and fold out of the way.** A new editor
   opens with the whole canvas; folded, the notes take no room at all. A notes
   button beside Slideshow shows and hides them, and carries a dot when the
@@ -53,34 +124,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **Fix: "Click to add title" no longer ends up on your slide.** Opening a
-  layout placeholder and leaving it without typing, or clicking into it before
-  typing, used to save the prompt as real text, so the audience saw it in the
-  show. The prompt is now only a hint: it goes away while you type (your text
-  is at full strength from the first letter), comes back when the box is left
-  empty, and is never saved or shown in the show or in print. Slides already
-  saved with the prompt as text keep it; delete it once and it stays gone.
-- **Fix: Tab in a text box no longer throws away what you typed.** Pressing
-  Tab on a line that was not a bullet used to end the edit, and the next keys
-  you typed replaced the whole box (or Enter pressed a button in the panel).
-  Tab now always stays in the box: on a plain line it makes the line a bullet,
-  just as typing "- " at its start does, and ⇧Tab on a top-level bullet makes
-  it a plain line again. With several lines selected, Tab and ⇧Tab move every
-  one of them one level, whether it is a plain line, a paragraph, a heading
-  (which stays a heading) or a bulleted or numbered item, and the text stays
-  selected, so typing still replaces it. ⌘Z straight after takes either back. Esc is still the way out of the box, and
-  Tab in a table still moves to the next cell.
-- **Double-click a text box and the caret goes where you clicked.** Opening a
-  box used to select all of its text, so fixing one word by double-clicking
-  and typing replaced the whole box. Now a double-click (or, on a touch
-  screen, a tap on the box you already selected) puts the caret at that spot.
-  Typing with a box selected adds to the end instead of replacing what it
-  says. A box you just inserted still opens with its starter text selected
-  so you can type over it, an empty placeholder simply opens with the caret
-  in it, and Edit text in the right-click menu still selects everything. In a
-  box with a page number, a date or a formula, a click on the words around
-  them lands in the same place, and a click on the number, date or formula
-  itself puts the caret at the end, so typing never breaks one.
 
 ## [1.3.0] — 2026-11-22
 
