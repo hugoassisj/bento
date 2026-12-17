@@ -11,6 +11,14 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **A present-only file no longer hands out your speaker notes by
+  surprise.** Share ▸ Present-only file… now asks first: speaker notes,
+  comments and hidden slides are left out unless you tick them, and the
+  message after saving says what the file holds. Tick the notes when you
+  will present from the file yourself and want them in the speaker view;
+  your choice is remembered in this browser. A deck with none of the three
+  saves straight away, as before.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,13 +105,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **A present-only file no longer hands out your speaker notes by
-  surprise.** Share ▸ Present-only file… now asks first: speaker notes,
-  comments and hidden slides are left out unless you tick them, and the
-  message after saving says what the file holds. Tick the notes when you
-  will present from the file yourself and want them in the speaker view;
-  your choice is remembered in this browser. A deck with none of the three
-  saves straight away, as before.
 
 ## [1.3.0] — 2026-11-22
 
