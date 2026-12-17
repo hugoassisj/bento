@@ -21,6 +21,7 @@ pre-1.0.
   selected text box. A thumbnail's right-click menu adds Move earlier, Move
   later and Hide slide, with the keys beside each, and the ? sheet lists the
   new shortcuts.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
