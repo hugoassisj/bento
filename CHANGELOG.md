@@ -11,6 +11,17 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **What you draw inside a frame goes into it.** A rectangle, ellipse, text
+  box or frame drawn starting inside an auto-layout frame joins that frame
+  and lines up with what is already there, whatever is selected; in nested
+  frames the innermost one takes it, and it joins the frame's group too.
+  Inside a locked frame or a component's frame it is drawn on top instead, so
+  a component copy never comes apart from its main. The frame is outlined
+  while you draw so you can see where it will land. Hold Alt (Option on a
+  Mac) as you press to draw on top of the frame instead. An empty frame says
+  "Draw or drop here" in the editor; the words never appear in the slide, the
+  show or print.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,16 +108,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **What you draw inside a frame goes into it.** A rectangle, ellipse, text
-  box or frame drawn starting inside an auto-layout frame joins that frame
-  and lines up with what is already there, whatever is selected; in nested
-  frames the innermost one takes it, and it joins the frame's group too.
-  Inside a locked frame or a component's frame it is drawn on top instead, so
-  a component copy never comes apart from its main. The frame is outlined
-  while you draw so you can see where it will land. Hold Alt (Option on a
-  Mac) as you press to draw on top of the frame instead. An empty frame says
-  "Draw or drop here" in the editor; the words never appear in the slide, the
-  show or print.
 
 ## [1.3.0] — 2026-11-22
 
