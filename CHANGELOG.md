@@ -11,6 +11,21 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **A chart made from a table reads numbers the way finance writes them, says
+  what it left out, and stays on the slide.** `$1,204`, `(300)`, `€9.4M`,
+  `12 %` and `USD 3,000` now chart as numbers (brackets are negative, `k`, `M`
+  and `bn` scale), where before those columns were dropped without a word. A
+  column that holds no numbers is named in the message ("Charted 2 of 3
+  columns — not numeric: Notes"), and a column's currency shows on its axis.
+  The new chart goes below, beside or above the table, wherever it fits inside
+  the slide on any page size, instead of hanging off the bottom. Editing a
+  cell updates a linked chart with the same rules. A linked chart never takes
+  another column's data: a series named after one column follows that column,
+  and if that column no longer reads as numbers (`12 apples` used to chart as
+  12) the series keeps the values it had. A decimal comma now reads as the
+  count-up already reads it, so `1,5` is 1.5 where it used to be 15; a linked
+  chart over such cells shows the corrected numbers once its slide is edited.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,20 +112,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **A chart made from a table reads numbers the way finance writes them, says
-  what it left out, and stays on the slide.** `$1,204`, `(300)`, `€9.4M`,
-  `12 %` and `USD 3,000` now chart as numbers (brackets are negative, `k`, `M`
-  and `bn` scale), where before those columns were dropped without a word. A
-  column that holds no numbers is named in the message ("Charted 2 of 3
-  columns — not numeric: Notes"), and a column's currency shows on its axis.
-  The new chart goes below, beside or above the table, wherever it fits inside
-  the slide on any page size, instead of hanging off the bottom. Editing a
-  cell updates a linked chart with the same rules. A linked chart never takes
-  another column's data: a series named after one column follows that column,
-  and if that column no longer reads as numbers (`12 apples` used to chart as
-  12) the series keeps the values it had. A decimal comma now reads as the
-  count-up already reads it, so `1,5` is 1.5 where it used to be 15; a linked
-  chart over such cells shows the corrected numbers once its slide is edited.
 
 ## [1.3.0] — 2026-11-22
 
