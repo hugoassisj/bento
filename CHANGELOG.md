@@ -28,13 +28,6 @@ pre-1.0.
   and chart labels cut off at the chart's edge. These are advice, never
   changes: a faint ghost numeral or a muted page number is left alone, and so
   is text over a picture, whose background cannot be worked out.
-- **Page numbers and other fields are checked at the size they show.** The
-  deck check (`window.bento.validate()`) and `window.bento.measure()` used to
-  lay out a field such as `{{page:2}}` as its ten characters of code, so a big
-  page number that shows as one line was reported as needing four (1500px
-  instead of 375px). They now measure the value the slide shows (`02`, the
-  deck's title, the author, today's date), so a box sized to fit its field
-  checks clean.
 - **Check deck: what could go wrong in a deck, shown in the editor.** The
   deck check used to answer only in the browser console. Now a small chip
   beside Slideshow counts the errors and warnings (it is not there when the
@@ -53,6 +46,13 @@ pre-1.0.
   read-only copy shows it without the fix buttons. The check runs when the
   deck opens or is replaced, and again a moment after your edits settle; it
   does not run while you type in a text box.
+- **Page numbers and other fields are checked at the size they show.** The
+  deck check (`window.bento.validate()`) and `window.bento.measure()` used to
+  lay out a field such as `{{page:2}}` as its ten characters of code, so a big
+  page number that shows as one line was reported as needing four (1500px
+  instead of 375px). They now measure the value the slide shows (`02`, the
+  deck's title, the author, today's date), so a box sized to fit its field
+  checks clean.
 
 ## [1.3.2] — 2026-12-10
 
