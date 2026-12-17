@@ -104,6 +104,11 @@ JSON commands are in the File menu (the bento/slides wordmark, top left) under
 change the code (or `scripts/agent-docs/meanings.json`) and re-run it, never
 the generated text. CI fails when they are stale.
 
+A deck that has been shared live (`collab.sync` in its `#bento-doc` block) is
+not edited in place: use `scripts/bento-edit.ts` (published as
+`https://bento.page/tools/bento-edit.mjs`), or a later open can put the old
+text back. `docs/agents.md` (File harness) has the commands.
+
 ## Commands
 
 ```sh

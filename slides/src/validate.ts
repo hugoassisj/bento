@@ -57,6 +57,7 @@ export interface Finding {
  */
 export const FINDINGS = {
   'unknown-key': { severity: ['warning'], meaning: 'A key the format does not define (often a typo). It is ignored, so what it was meant to do does not happen.' },
+  'hidden-text': { severity: ['warning'], meaning: 'An element that is not text carries text in "html". It is never drawn and nothing in the editor shows or clears it, but it stays in the file.' },
   'missing-asset': { severity: ['error'], meaning: 'An asset: reference, or a doc.fonts entry, names an asset that is not in doc.assets (or a builtin: face the app does not carry). Nothing renders.' },
   'collab-secrets-present': { severity: ['info'], meaning: 'The deck carries live-session keys; anything that receives the file holds the same access. Read it with window.bento.read() before handing it on.' },
   'font-not-embedded': { severity: ['info'], meaning: 'A font stack starts with a face the document does not carry, so viewers without it installed get the next family. Use a builtin: face or embed the woff2.' },
@@ -360,6 +361,13 @@ export function validateDoc(doc: BentoDoc, opts: ValidateOpts = {}): ValidateRes
               message: `"${k}" is not a property of a ${el.type} element — it is ignored, so whatever it was meant to do will not happen.` })
           }
         }
+      }
+      // text kept on a box that is not text: never drawn, and nothing in the
+      // editor shows or clears it, so whoever wrote it should know
+      const kept = (el as { html?: unknown }).html
+      if (el.type !== 'text' && typeof kept === 'string' && kept.trim() !== '') {
+        add({ ...at, code: 'hidden-text', severity: 'warning', path: 'html',
+          message: `This ${el.type} element carries text in "html", which is never drawn on a ${el.type}: nobody sees it in the editor and nothing there can clear it, but it stays in the file. Remove it, or put the text in a text element.` })
       }
       if (el.fx) {
         for (const k of Object.keys(el.fx)) {
