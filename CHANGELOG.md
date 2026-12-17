@@ -11,6 +11,16 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **The guide for AI agents now says what the app actually does.** The JSON
+  commands (*Copy document JSON*, *Copy compact JSON*, *Replace from JSON…*)
+  are in the File menu on the wordmark, not under Save. The two fonts the app
+  carries, Fraunces and Instrument Sans, are named, with the entries a deck
+  writes to use them. A deck without `size` or `theme` opens with the
+  editor's defaults, and a text box without a font follows the deck's font.
+  Every text tag, line ending, element type and slideshow setting is listed,
+  including how to turn off the slide counter when a deck numbers its own
+  slides. A test now fails when these drift from the code.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,15 +107,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **The guide for AI agents now says what the app actually does.** The JSON
-  commands (*Copy document JSON*, *Copy compact JSON*, *Replace from JSON…*)
-  are in the File menu on the wordmark, not under Save. The two fonts the app
-  carries, Fraunces and Instrument Sans, are named, with the entries a deck
-  writes to use them. A deck without `size` or `theme` opens with the
-  editor's defaults, and a text box without a font follows the deck's font.
-  Every text tag, line ending, element type and slideshow setting is listed,
-  including how to turn off the slide counter when a deck numbers its own
-  slides. A test now fails when these drift from the code.
 
 ## [1.3.0] — 2026-11-22
 
