@@ -11,13 +11,6 @@ pre-1.0.
 
 ## [Unreleased]
 
-- **The load report describes the deck as it is drawn.** `loadDoc` and
-  Replace from JSON used to check a deck before auto layout had placed the
-  children of its frames, so the report could call a deck clean while a row
-  ran off the slide, or list warnings for boxes about to move into place. The
-  findings (and the toast's warning count) are now taken after layout, tokens
-  and components, and match `validate()` run straight afterwards. The report
-  carries `derived: true` so an agent can tell.
 - **Loading a deck says what it changed.** Four things a deck can be written
   with are changed when it loads, and nothing said so: a colour or size bound
   to a design token but written with a different value loses the binding, a
@@ -36,6 +29,13 @@ pre-1.0.
   optional properties in a full one, a token reference written without a
   value now takes the token's value on load and stays bound, instead of
   picking up the editor's default colour and losing the binding.
+- **The load report describes the deck as it is drawn.** `loadDoc` and
+  Replace from JSON used to check a deck before auto layout had placed the
+  children of its frames, so the report could call a deck clean while a row
+  ran off the slide, or list warnings for boxes about to move into place. The
+  findings (and the toast's warning count) are now taken after layout, tokens
+  and components, and match `validate()` run straight afterwards. The report
+  carries `derived: true` so an agent can tell.
 
 ## [1.3.2] — 2026-12-10
 
