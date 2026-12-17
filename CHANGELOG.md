@@ -11,6 +11,13 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Adding a token mode no longer pushes the side panel sideways.** Clicking
+  + beside the mode chips in the Tokens view used to shift the whole panel to
+  the left, cutting the first letters off every heading until it was rebuilt.
+  The name field now takes a line of its own when the chips leave no room,
+  Esc closes it and puts the + back, and the mode you are looking at shows in
+  bold, so it reads as chosen without relying on its tint.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,12 +104,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **Adding a token mode no longer pushes the side panel sideways.** Clicking
-  + beside the mode chips in the Tokens view used to shift the whole panel to
-  the left, cutting the first letters off every heading until it was rebuilt.
-  The name field now takes a line of its own when the chips leave no room,
-  Esc closes it and puts the + back, and the mode you are looking at shows in
-  bold, so it reads as chosen without relying on its tint.
 
 ## [1.3.0] — 2026-11-22
 
