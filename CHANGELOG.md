@@ -11,6 +11,15 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Clicking a step badge reorders the build instead of doubling up a step.**
+  Clicking the numbered badge on an element now swaps it with the one after
+  it, and from the last place it comes back to the front, so the build never
+  ends up with two things on one click and a gap later on. Shift-click moves
+  it earlier. If the element shared its step with others, the click gives it a
+  step of its own right after them. It is one undo step, and Reveal ▸ Together
+  still puts elements on the same step on purpose. The badge's tooltip now
+  points at the Animate tab, where the number can be typed.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,14 +106,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **Clicking a step badge reorders the build instead of doubling up a step.**
-  Clicking the numbered badge on an element now swaps it with the one after
-  it, and from the last place it comes back to the front, so the build never
-  ends up with two things on one click and a gap later on. Shift-click moves
-  it earlier. If the element shared its step with others, the click gives it a
-  step of its own right after them. It is one undo step, and Reveal ▸ Together
-  still puts elements on the same step on purpose. The badge's tooltip now
-  points at the Animate tab, where the number can be typed.
 
 ## [1.3.0] — 2026-11-22
 
