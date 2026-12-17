@@ -19,6 +19,7 @@ pre-1.0.
   open. The palette also matches the words people bring from other tools —
   "tidy", "line up", "reuse", "dark", "brand", "play" — not only the names
   shown.
+
 - **Slide shortcuts, and every slide action in ⌘K.** Ctrl+M (⌃M on a Mac)
   adds a slide after the current one, on the same layout. With nothing
   selected on the slide, ⌘D duplicates the slide and ⌘↑ / ⌘↓ (Ctrl on Windows
