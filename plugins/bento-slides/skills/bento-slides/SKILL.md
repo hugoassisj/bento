@@ -48,6 +48,16 @@ These rules protect the user's file. They are absolute.
   their values, read the document without it, and write it back exactly as it
   was; a file without it drops out of its room. Tell the user the deck carries
   live-room keys; if they leaked, *Share → Reset access…* revokes them.
+- **A deck that has been shared live is not edited in place.** If `collab`
+  has a `sync` field (check by name), the text you change must also go into
+  that sync state, or a later open can put the old text back. Use the edit
+  tool, which writes both together (Node, no dependencies), downloaded with
+  network access and the user's agreement:
+  `curl -fsSO https://bento.page/tools/bento-edit.mjs`, then
+  `node bento-edit.mjs extract deck.bento.html > doc.json`, edit `doc.json`,
+  and `node bento-edit.mjs apply deck.bento.html doc.json`. It keeps the
+  file's identity and keys as they were; if it refuses a box, change that box
+  in the app. With no `collab.sync`, edit the block in place as above.
 - **Pictures are the last line.** A deck saved by a current shell writes its
   `assets` map (pictures, clips and fonts as data URIs, svg drawings as raw
   `<svg>` markup) last, starting on
@@ -67,8 +77,8 @@ document into its block, which is empty (opened as it is, the app shows its
 starter deck). The published skill zip carries that file; a folder without
 it (a plugin installed from the repository, or `SKILL.md` alone) has no app:
 ask the user for a deck or the app file, or, with network access and the
-user's agreement, download it. That download is the only step that touches
-the network:
+user's agreement, download it. That download and the edit tool for a deck
+shared live (above) are the only steps that touch the network:
 `curl -fsSL https://bento.page/releases/slides/Bento_Slides.bento.html -o Topic.bento.html`.
 
 **In a chat, with no file access**, the user moves the JSON by hand: the File

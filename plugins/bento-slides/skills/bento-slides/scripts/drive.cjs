@@ -38,6 +38,7 @@ const FIXES = {
   'embed-missing-view': 'Set `view` to inline <svg> markup or an "asset:" key holding it.',
   'embed-remote-view': 'Capture the view as inline <svg> markup or an "asset:" key, so it shows offline.',
   'entrance-on-motion-path': 'Keep either `fx.enter` or the motion-path loop on this element, not both.',
+  'hidden-text': 'Remove "html" from the element, or put the text in a text element: it is never drawn on this type.',
   'font-not-embedded': 'Declare the face in `doc.fonts` (an embedded woff2 asset or a builtin: key), or use a face the deck carries.',
   'inert-countup': 'Remove `fx.countUp`, or give the element a morph key new to this slide so it counts.',
   'missing-asset': 'Add the data under that key in `doc.assets`, or point the reference at a key that exists.',

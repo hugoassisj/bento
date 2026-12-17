@@ -61,8 +61,6 @@ import { tmpdir } from 'node:os'
 import { spawnSync, spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-// @ts-ignore: a plain module, no types
-import { buildSkillZip } from './skill-package.mjs'
 import { parseDoc, builtinLayouts, newDoc, readableInk, FONT_STACK, syncLinkedChart } from '../slides/src/model.ts'
 import { MODEL_KEYS } from '../slides/src/modelkeys.generated.ts'
 import { expandDocWithStats, layoutRoles, LAYOUT_ALIASES } from '../slides/src/compact.ts'
@@ -87,6 +85,9 @@ function ok(cond: boolean, msg: string) {
   else console.log(`  ok    ${msg}`)
 }
 const root = process.cwd()
+// The zip builder, loaded by a path the bundler leaves alone: a tree without it (the base, before this
+// rig's change) then fails on that file by name instead of failing to bundle.
+const { buildSkillZip } = await import(pathToFileURL(join(root, 'scripts/skill-package.mjs')).href)
 const read = (f: string) => readFileSync(join(root, f), 'utf8')
 const flat = (s: string) => s.replace(/\s+/g, ' ')
 const same = (a: Iterable<string>, b: Iterable<string>) => [...new Set(a)].sort().join() === [...new Set(b)].sort().join()
@@ -162,12 +163,15 @@ const upToWorkflowEnd = skillRaw.slice(0, skillRaw.indexOf(s3) + s3.length)
 // a conservative estimate: English prose with markup runs nearer 4 characters a token
 const estTokens = Math.ceil(upToWorkflowEnd.length / 3.5)
 ok(estTokens <= 5000, `the front matter and sections 1 to 3 come to about ${estTokens} tokens (at most 5,000, re-attached after compaction)`)
-// one fetch is allowed: the empty app, in the "Getting a file" paragraph, behind the user's agreement
+// two fetches are allowed, each behind the user's agreement: the empty app, in the "Getting a file"
+// paragraph, and upstream's edit tool for a deck shared live (collab.sync), in the file contract
 const APP_FETCH = '`curl -fsSL https://bento.page/releases/slides/Bento_Slides.bento.html -o Topic.bento.html`'
+const EDIT_FETCH = '`curl -fsSO https://bento.page/tools/bento-edit.mjs`'
 const net = /\bcurl\b|\bwget\b|\biwr\b|Invoke-WebRequest|\bfetch\s*\(|bento\.page\/agents\.md|https?:\/\//
-const withoutApp = skillRaw.replace(APP_FETCH, '')
-ok(!net.test(withoutApp), `SKILL.md carries no fetch instruction or URL but the app download${net.exec(withoutApp) ? ` (found "${net.exec(withoutApp)![0]}")` : ''}`)
-ok((skillRaw.split(APP_FETCH).length - 1) === 1 && /a folder without\s+it \(a plugin installed from the repository, or `SKILL\.md` alone\) has no app:\s+ask the user for a deck or the app file, or, with network access and the\s+user's agreement, download it\. That download is the only step that touches\s+the network:\s+`curl/.test(s1), 'the app download is in SKILL.md once, only for a folder without the bundled app, behind network access and the user\'s agreement')
+const withoutApp = skillRaw.replace(APP_FETCH, '').replace(EDIT_FETCH, '')
+ok(!net.test(withoutApp), `SKILL.md carries no fetch instruction or URL but the app download and the edit tool's${net.exec(withoutApp) ? ` (found "${net.exec(withoutApp)![0]}")` : ''}`)
+ok((skillRaw.split(EDIT_FETCH).length - 1) === 1 && /A deck that has been shared live is not edited in place\.\*\* If `collab`\s+has a `sync` field[\s\S]*downloaded with\s+network access and the user's agreement:\s+`curl -fsSO/.test(s1), 'the edit tool\'s download is in SKILL.md once, for a deck shared live, behind network access and the user\'s agreement')
+ok((skillRaw.split(APP_FETCH).length - 1) === 1 && /a folder without\s+it \(a plugin installed from the repository, or `SKILL\.md` alone\) has no app:\s+ask the user for a deck or the app file, or, with network access and the\s+user's agreement, download it\. That download and the edit tool for a deck\s+shared live \(above\) are the only steps that touch the network:\s+`curl/.test(s1), 'the app download is in SKILL.md once, only for a folder without the bundled app, behind network access and the user\'s agreement')
 const ESC = '\\u003c' // the six characters backslash, u, 0, 0, 3, c
 ok(/'\\\\u003c'/.test(read('kernel/src/save.ts')) || read('kernel/src/save.ts').includes("replace(/</g, '\\\\u003c')"), 'kernel save.ts writes every < as \\u003c')
 ok(s1.includes('Escape every `<` in the JSON as `' + ESC + '`'), 'SKILL.md\'s escape rule names the exact sequence \\u003c')
@@ -326,7 +330,7 @@ const enterSaid = ticks(/`fx\.enter` is one of ([^.]+)\./.exec(flat(mo))?.[1] ??
 ok(same(enterSaid, enters), `motion.md lists exactly the entrances (${show(enterSaid)})`)
 const presentSrc = read('slides/src/present.ts')
 ok(/duration: enterDur \?\? \(sliding \? 0\.75 : 0\.55\)/.test(presentSrc) && /0\.55\s+for `fade-\*`, 0\.75 for `slide-\*`/.test(flat(mo)), 'entrance durations default to 0.55 s (fade) and 0.75 s (slide), as present.ts has them')
-ok(/MORPH_DURATION_DEFAULT = 0\.65/.test(presentSrc) && /0\.65 s when absent/.test(mo), 'a morph takes 0.65 s when present.morphSeconds is absent')
+ok(/MORPH_DURATION_DEFAULT = 0\.65/.test(read('slides/src/blueprint.ts')) && /0\.65 s when absent/.test(mo), 'a morph takes 0.65 s when present.morphSeconds is absent')
 ok(/if \(fromEls\.has\(id\)\) continue/.test(presentSrc) && /owns \? \{ opacity: 0 \} : \{ opacity: 0, y: 14 \}/.test(presentSrc), 'present.ts: partnered elements skip their entrance; unpartnered ones without fx.enter fade in with a rise')
 const fxSaid = [...mo.matchAll(/`fx\.([a-zA-Z]+)`/g)].map((m) => m[1])
 ok(fxSaid.every((k) => (MODEL_KEYS.fx as readonly string[]).includes(k)), `every fx key motion.md names exists (${show(new Set(fxSaid))})`)
