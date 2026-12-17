@@ -11,6 +11,25 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Page numbers and other fields are checked at the size they show.** The
+  deck check (`window.bento.validate()`) and `window.bento.measure()` used to
+  lay out a field such as `{{page:2}}` as its ten characters of code, so a big
+  page number that shows as one line was reported as needing four (1500px
+  instead of 375px). They now measure the value the slide shows (`02`, the
+  deck's title, the author, today's date), so a box sized to fit its field
+  checks clean.
+- **The starter deck checks clean, and a deliberate bleed is no longer a
+  warning.** The deck check (`window.bento.validate()`, `bento check`) reported
+  six warnings on the untouched starter deck, all on its big faint page
+  numeral: its box started above the slide and was shorter than its line. The
+  numeral now sits in a box on the slide with a line that fits (it looks
+  exactly the same), and the check measures where a text box's glyphs actually
+  paint: a box that hangs off the edge with everything it draws inside (the
+  letters, and any underline, code highlight, outline, shadow or blur) is
+  reported as information, a deliberate bleed, while text that is really cut
+  off by the edge still warns, in any script. The starter now reports zero warnings, and CI keeps it
+  that way.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,24 +116,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **Page numbers and other fields are checked at the size they show.** The
-  deck check (`window.bento.validate()`) and `window.bento.measure()` used to
-  lay out a field such as `{{page:2}}` as its ten characters of code, so a big
-  page number that shows as one line was reported as needing four (1500px
-  instead of 375px). They now measure the value the slide shows (`02`, the
-  deck's title, the author, today's date), so a box sized to fit its field
-  checks clean.
-- **The starter deck checks clean, and a deliberate bleed is no longer a
-  warning.** The deck check (`window.bento.validate()`, `bento check`) reported
-  six warnings on the untouched starter deck, all on its big faint page
-  numeral: its box started above the slide and was shorter than its line. The
-  numeral now sits in a box on the slide with a line that fits (it looks
-  exactly the same), and the check measures where a text box's glyphs actually
-  paint: a box that hangs off the edge with everything it draws inside (the
-  letters, and any underline, code highlight, outline, shadow or blur) is
-  reported as information, a deliberate bleed, while text that is really cut
-  off by the edge still warns, in any script. The starter now reports zero warnings, and CI keeps it
-  that way.
 
 ## [1.3.0] — 2026-11-22
 
