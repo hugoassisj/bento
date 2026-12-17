@@ -11,6 +11,17 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Point with the laser from the speaker view.** With the laser on, press
+  and drag over the current slide in the speaker view, with a mouse, a
+  trackpad or a pen, and the red dot and its trail appear on the audience
+  screen at the same spot, so you can present from your laptop without
+  reaching for the projector's screen. Letting go, moving off the slide or
+  closing the speaker view lifts the dot, nothing shows while the screen is
+  black, and live audience copies follow as they do when you point on the
+  slides. Switching the laser
+  on or off from the speaker view now confirms it there, instead of with a
+  message over the audience's slide.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,16 +108,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **Point with the laser from the speaker view.** With the laser on, press
-  and drag over the current slide in the speaker view, with a mouse, a
-  trackpad or a pen, and the red dot and its trail appear on the audience
-  screen at the same spot, so you can present from your laptop without
-  reaching for the projector's screen. Letting go, moving off the slide or
-  closing the speaker view lifts the dot, nothing shows while the screen is
-  black, and live audience copies follow as they do when you point on the
-  slides. Switching the laser
-  on or off from the speaker view now confirms it there, instead of with a
-  message over the audience's slide.
 
 ## [1.3.0] — 2026-11-22
 
