@@ -11,6 +11,16 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Present from the beginning, or from any slide.** The Slideshow button's
+  ▴ menu now starts with "From the beginning" (F5), which opens the show on
+  the first slide whichever slide you are editing; the Slideshow button
+  itself still starts on the current slide (⇧F5). Right-click or long-press a
+  slide in the slide list for "Present from here": the show opens on that
+  slide, or on its parent slide for an interactive state; hidden slides do not
+  offer it. The command palette lists "Present from the beginning" and
+  "Present from this slide", each with its key. "From the beginning" skips a
+  hidden first slide and opens on the first one in the show.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,16 +107,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-
-- **Present from the beginning, or from any slide.** The Slideshow button's
-  ▴ menu now starts with "From the beginning" (F5), which opens the show on
-  the first slide whichever slide you are editing; the Slideshow button
-  itself still starts on the current slide (⇧F5). Right-click or long-press a
-  slide in the slide list for "Present from here": the show opens on that
-  slide, or on its parent slide for an interactive state; hidden slides do not
-  offer it. The command palette lists "Present from the beginning" and
-  "Present from this slide", each with its key. "From the beginning" skips a
-  hidden first slide and opens on the first one in the show.
 
 ## [1.3.0] — 2026-11-22
 
