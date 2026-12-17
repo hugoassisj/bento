@@ -30,7 +30,10 @@
     "chartPalette": "Ordered series colours for new charts. Absent = derived from accent.",
     "table": "Defaults for newly inserted tables; existing tables keep their own style.",
     "codePalette": "Token colours for code elements.",
-    "tokens": "Design tokens: named values element properties bind to with themeRefs \"$name\"."
+    "tokens": "Design tokens: named values element properties bind to with themeRefs \"$name\".",
+    "morphPathColor": "Colour of the paths a morph draws when an element sets morph.animatePath. Absent = blueprint blue (#1D6FA5 light, #38BDF8 dark).",
+    "morphExitColor": "Colour of the tokens a morph removes, and of their tray. Absent = redline (#C2572D light, #FB923C dark).",
+    "brand": "The deck's own mark in the editor's top bar: `logo` and `logoDark` (image data: URIs, never markup) and `name` (the wordmark; \"\" shows the mark alone). The user's choice: keep it as you found it."
   },
   "themePalette": {
     "bg2": "Second background slot.",
@@ -124,6 +127,7 @@
     "opacity": "0 transparent to 1 opaque.",
     "name": "The author's name for it in the layer list. Display only.",
     "morphId": "Morph key override: pairs with an element whose morphId or id matches, without touching id. Unique within a slide.",
+    "html": "On a text element, the text as sanitized HTML. Inline b strong i em u s code br span a, blocks p div h1 h2 ul ol li; attributes stripped except an http(s) href. $…$ and $$…$$ are maths; {{page}} and friends resolve at render. On any other element it is text the box kept from before its type changed: never drawn there, so leave it as you found it and do not write it.",
     "shadow": "Drop shadow(s) following the element's alpha shape; an array stacks.",
     "blur": "Gaussian blur on the element, px.",
     "blend": "CSS mix-blend-mode (screen, multiply, overlay …). Absent = normal.",
@@ -151,7 +155,6 @@
     "flipY": "Drawn mirrored across the horizontal centre line; the box is unchanged."
   },
   "text": {
-    "html": "The text as sanitized HTML. Inline b strong i em u s code br span a, blocks p div h1 h2 ul ol li; attributes stripped except an http(s) href. $…$ and $$…$$ are maths; {{page}} and friends resolve at render.",
     "fontSize": "Font size in px.",
     "fontFamily": "CSS font stack. Omit it in a full document and the box follows theme.fontFamily.",
     "fontWeight": "CSS font weight (400 regular, 700 bold).",
@@ -162,7 +165,8 @@
     "lineHeight": "Line height as a multiple of the font size.",
     "letterSpacing": "Tracking in px.",
     "textStroke": "Outline glyphs; fill \"none\" makes them hollow.",
-    "placeholder": "Dimmed prompt shown in the editor while html is empty; the element is hidden in the show and print while empty."
+    "placeholder": "Dimmed prompt shown in the editor while html is empty; the element is hidden in the show and print while empty.",
+    "morph": "How this element's formula morph plays in the show: `duration` in seconds (absent = the deck's morphSeconds), `animatePath` to draw the paths its symbols travel along, `infinite` to replay while the slide stays up."
   },
   "textStroke": {
     "width": "Outline width, px.",
@@ -180,7 +184,8 @@
     "lineHeight": "Line height as a multiple of the font size.",
     "grammarAssetId": "Reserved: a grammar carried as a deck asset. Not used by the current shell.",
     "themeAssetId": "Reserved: a colour theme carried as a deck asset. Not used by the current shell.",
-    "themeName": "Reserved: a named colour theme. Token colours come from theme.codePalette."
+    "themeName": "Reserved: a named colour theme. Token colours come from theme.codePalette.",
+    "morph": "How this code block's morph plays in the show: `duration` in seconds (absent = the deck's morphSeconds), `animatePath` to draw the paths its tokens travel along, `infinite` to replay while the slide stays up."
   },
   "shape": {
     "shape": "Which shape.",

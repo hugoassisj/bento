@@ -7,6 +7,7 @@ Read this when a load report, `window.bento.validate()` or `bento check` hands y
 | Code | Severity | Meaning |
 |---|---|---|
 | `unknown-key` | warning | A key the format does not define (often a typo). It is ignored, so what it was meant to do does not happen. |
+| `hidden-text` | warning | An element that is not text carries text in "html". It is never drawn and nothing in the editor shows or clears it, but it stays in the file. |
 | `missing-asset` | error | An asset: reference, or a doc.fonts entry, names an asset that is not in doc.assets (or a builtin: face the app does not carry). Nothing renders. |
 | `collab-secrets-present` | info | The deck carries live-session keys; anything that receives the file holds the same access. Read it with window.bento.read() before handing it on. |
 | `font-not-embedded` | info | A font stack starts with a face the document does not carry, so viewers without it installed get the next family. Use a builtin: face or embed the woff2. |

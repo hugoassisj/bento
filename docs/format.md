@@ -507,7 +507,7 @@ Every key the format has, by object, generated from the code. The type and meani
 | Object | Keys |
 |---|---|
 | [Document](../plugins/bento-slides/skills/bento-slides/references/format.md#document) | `assets` `blobs` `collab` `docId` `fonts` `format` `layouts` `meta` `modified` `present` `readonly` `size` `slides` `template` `theme` `title` `version` |
-| [`theme`](../plugins/bento-slides/skills/bento-slides/references/format.md#theme) | `accent` `background` `chartPalette` `codeFontFamily` `codePalette` `color` `fontFamily` `headingFamily` `palette` `table` `tokens` |
+| [`theme`](../plugins/bento-slides/skills/bento-slides/references/format.md#theme) | `accent` `background` `brand` `chartPalette` `codeFontFamily` `codePalette` `color` `fontFamily` `headingFamily` `morphExitColor` `morphPathColor` `palette` `table` `tokens` |
 | [`theme.palette`](../plugins/bento-slides/skills/bento-slides/references/format.md#themepalette) | `accent2` `accent3` `accent4` `accent5` `accent6` `bg2` `folHlink` `hlink` `tx2` |
 | [`theme.codePalette`](../plugins/bento-slides/skills/bento-slides/references/format.md#themecodepalette) | `a` `c` `d` `f` `k` `n` `p` `s` |
 | [`theme.tokens`](../plugins/bento-slides/skills/bento-slides/references/format.md#themetokens) | `mode` `modes` `set` |
@@ -518,8 +518,8 @@ Every key the format has, by object, generated from the code. The type and meani
 | [Slide](../plugins/bento-slides/skills/bento-slides/references/format.md#slide) | `background` `comments` `elements` `hidden` `hover` `id` `name` `notes` `stateOf` `themeRefs` `transition` `unnumbered` |
 | [`slide.hover`](../plugins/bento-slides/skills/bento-slides/references/format.md#slidehover) | `default` `dim` `type` |
 | [`slide.comments[]`](../plugins/bento-slides/skills/bento-slides/references/format.md#slidecomments) | `at` `author` `elementId` `id` `replies` `resolved` `text` `x` `y` |
-| [Every element](../plugins/bento-slides/skills/bento-slides/references/format.md#every-element) | `alt` `backdropFilter` `blend` `blur` `blurHidden` `component` `fillHidden` `flipX` `flipY` `fx` `group` `groupId` `groupName` `h` `hidden` `id` `keepAspectRatio` `link` `locked` `morphId` `name` `opacity` `parentId` `role` `rotation` `shadow` `shadowHidden` `showOnHover` `sizing` `strokeHidden` `themeRefs` `type` `w` `x` `y` |
-| [Element: `text`](../plugins/bento-slides/skills/bento-slides/references/format.md#element-text) | `align` `color` `colorGradient` `fontFamily` `fontSize` `fontWeight` `html` `letterSpacing` `lineHeight` `placeholder` `textStroke` `valign` |
+| [Every element](../plugins/bento-slides/skills/bento-slides/references/format.md#every-element) | `alt` `backdropFilter` `blend` `blur` `blurHidden` `component` `fillHidden` `flipX` `flipY` `fx` `group` `groupId` `groupName` `h` `hidden` `html` `id` `keepAspectRatio` `link` `locked` `morphId` `name` `opacity` `parentId` `role` `rotation` `shadow` `shadowHidden` `showOnHover` `sizing` `strokeHidden` `themeRefs` `type` `w` `x` `y` |
+| [Element: `text`](../plugins/bento-slides/skills/bento-slides/references/format.md#element-text) | `align` `color` `colorGradient` `fontFamily` `fontSize` `fontWeight` `letterSpacing` `lineHeight` `morph` `placeholder` `textStroke` `valign` |
 | [Element: `shape`](../plugins/bento-slides/skills/bento-slides/references/format.md#element-shape) | `bool` `d` `fill` `fillGradient` `fills` `from` `heads` `layout` `lineEnd` `lineStart` `pathBox` `radii` `radius` `shape` `stroke` `strokeAlign` `strokeDash` `strokeDashes` `strokeGradient` `strokeStyle` `strokeWidth` `strokes` `to` |
 | [Element: `image`](../plugins/bento-slides/skills/bento-slides/references/format.md#element-image) | `crop` `fit` `radius` `src` |
 | [Element: `svg`](../plugins/bento-slides/skills/bento-slides/references/format.md#element-svg) | `asset` `css` `markup` |
@@ -527,7 +527,7 @@ Every key the format has, by object, generated from the code. The type and meani
 | [Element: `table`](../plugins/bento-slides/skills/bento-slides/references/format.md#element-table) | `columns` `header` `rows` `style` |
 | [Element: `media`](../plugins/bento-slides/skills/bento-slides/references/format.md#element-media) | `autoplay` `controls` `fit` `kind` `loop` `muted` `poster` `radius` `src` |
 | [Element: `embed`](../plugins/bento-slides/skills/bento-slides/references/format.md#element-embed) | `app` `doc` `live` `url` `view` |
-| [Element: `code`](../plugins/bento-slides/skills/bento-slides/references/format.md#element-code) | `align` `color` `content` `fontFamily` `fontSize` `grammarAssetId` `grammarName` `lineHeight` `themeAssetId` `themeName` `valign` |
+| [Element: `code`](../plugins/bento-slides/skills/bento-slides/references/format.md#element-code) | `align` `color` `content` `fontFamily` `fontSize` `grammarAssetId` `grammarName` `lineHeight` `morph` `themeAssetId` `themeName` `valign` |
 | [`component`](../plugins/bento-slides/skills/bento-slides/references/format.md#component) | `id` `key` `main` `off` `over` `sig` |
 | [`fx`](../plugins/bento-slides/skills/bento-slides/references/format.md#fx) | `ambient` `countUp` `enter` `enterDur` `ken` `loop` `order` `step` `typeWriter` |
 | [`fx.ken`](../plugins/bento-slides/skills/bento-slides/references/format.md#fxken) | `dir` `duration` `scale` |
