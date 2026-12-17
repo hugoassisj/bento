@@ -11,6 +11,15 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **The Tokens view says when a theme colour is the same in every mode.**
+  Tokens keep a value per mode, but the deck's theme colours (Background,
+  Text, the accents) have one value for all of them. Once a deck has two or
+  more modes, the Theme heading says "Same in every mode". Recolour one while
+  another mode is showing and a message says the first mode changed too, with
+  an Undo. A theme colour's ⋯ menu now has "Make a color token from this",
+  which gives you a colour token that can differ by mode. Switching modes
+  also says how many properties follow theme colours and so stayed the same.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,14 +106,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **The Tokens view says when a theme colour is the same in every mode.**
-  Tokens keep a value per mode, but the deck's theme colours (Background,
-  Text, the accents) have one value for all of them. Once a deck has two or
-  more modes, the Theme heading says "Same in every mode". Recolour one while
-  another mode is showing and a message says the first mode changed too, with
-  an Undo. A theme colour's ⋯ menu now has "Make a color token from this",
-  which gives you a colour token that can differ by mode. Switching modes
-  also says how many properties follow theme colours and so stayed the same.
 
 ## [1.3.0] — 2026-11-22
 
