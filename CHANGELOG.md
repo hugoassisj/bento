@@ -11,6 +11,49 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Checking a deck catches four mistakes it used to let through.**
+  `window.bento.validate()` (and `bento check`) now reports an element of a
+  type that does not exist (`"type": "shap"`, which draws nothing), a value its
+  property does not take (`"x": "10"` instead of `10`, or a colour the browser
+  cannot read, which paints black or the default colour), and a `parentId` that
+  names no frame on the slide (the element is free, not in a frame). A
+  misspelled property now comes with a suggestion: `fil` asks "did you mean
+  `fill`?". Values are judged by the same rules a paste uses, so the two never
+  disagree, and the starter and gallery decks stay clean.
+- **Checking a deck now sees what people see.** `window.bento.validate()`
+  (and `bento check`) reports text too faint to read against what is behind
+  it, with the measured ratio and the one it needs (4.5:1, or 3:1 for large
+  text); two text boxes drawn over each other; an element in an auto-layout
+  frame that ends up past the frame's edge (cut off, when the frame clips);
+  and chart labels cut off at the chart's edge. These are advice, never
+  changes: a faint ghost numeral or a muted page number is left alone, and so
+  is text over a picture, whose background cannot be worked out.
+- **Page numbers and other fields are checked at the size they show.** The
+  deck check (`window.bento.validate()`) and `window.bento.measure()` used to
+  lay out a field such as `{{page:2}}` as its ten characters of code, so a big
+  page number that shows as one line was reported as needing four (1500px
+  instead of 375px). They now measure the value the slide shows (`02`, the
+  deck's title, the author, today's date), so a box sized to fit its field
+  checks clean.
+- **Check deck: what could go wrong in a deck, shown in the editor.** The
+  deck check used to answer only in the browser console. Now a small chip
+  beside Slideshow counts the errors and warnings (it is not there when the
+  deck is clean), and File ▸ Check deck (or the command palette) opens a list
+  of them in plain words: "Slide 4 · Table · Rows run past the box", with the
+  exact measurement underneath. Click a row to go to that slide with the
+  element selected. Where the fix is safe and obvious it is one click and one
+  undo: fit a text box to its text, fit a table's box to its rows, remove a
+  link to a slide that no longer exists, or show an element's font. Design
+  choices such as contrast, overlap or a deliberate bleed are pointed out,
+  never changed, and tips stay folded and uncounted. File ▸ Replace from JSON
+  now opens the list on the problems the pasted JSON brought in, instead of
+  a toast telling you to look in the browser console. The list works from
+  the keyboard (arrows, Home, End, Enter, Escape) and hands the keys back to
+  the slide as soon as you click it; it is in all eight languages, and a
+  read-only copy shows it without the fix buttons. The check runs when the
+  deck opens or is replaced, and again a moment after your edits settle; it
+  does not run while you type in a text box.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,48 +140,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **Checking a deck catches four mistakes it used to let through.**
-  `window.bento.validate()` (and `bento check`) now reports an element of a
-  type that does not exist (`"type": "shap"`, which draws nothing), a value its
-  property does not take (`"x": "10"` instead of `10`, or a colour the browser
-  cannot read, which paints black or the default colour), and a `parentId` that
-  names no frame on the slide (the element is free, not in a frame). A
-  misspelled property now comes with a suggestion: `fil` asks "did you mean
-  `fill`?". Values are judged by the same rules a paste uses, so the two never
-  disagree, and the starter and gallery decks stay clean.
-- **Checking a deck now sees what people see.** `window.bento.validate()`
-  (and `bento check`) reports text too faint to read against what is behind
-  it, with the measured ratio and the one it needs (4.5:1, or 3:1 for large
-  text); two text boxes drawn over each other; an element in an auto-layout
-  frame that ends up past the frame's edge (cut off, when the frame clips);
-  and chart labels cut off at the chart's edge. These are advice, never
-  changes: a faint ghost numeral or a muted page number is left alone, and so
-  is text over a picture, whose background cannot be worked out.
-- **Page numbers and other fields are checked at the size they show.** The
-  deck check (`window.bento.validate()`) and `window.bento.measure()` used to
-  lay out a field such as `{{page:2}}` as its ten characters of code, so a big
-  page number that shows as one line was reported as needing four (1500px
-  instead of 375px). They now measure the value the slide shows (`02`, the
-  deck's title, the author, today's date), so a box sized to fit its field
-  checks clean.
-- **Check deck: what could go wrong in a deck, shown in the editor.** The
-  deck check used to answer only in the browser console. Now a small chip
-  beside Slideshow counts the errors and warnings (it is not there when the
-  deck is clean), and File ▸ Check deck (or the command palette) opens a list
-  of them in plain words: "Slide 4 · Table · Rows run past the box", with the
-  exact measurement underneath. Click a row to go to that slide with the
-  element selected. Where the fix is safe and obvious it is one click and one
-  undo: fit a text box to its text, fit a table's box to its rows, remove a
-  link to a slide that no longer exists, or show an element's font. Design
-  choices such as contrast, overlap or a deliberate bleed are pointed out,
-  never changed, and tips stay folded and uncounted. File ▸ Replace from JSON
-  now opens the list on the problems the pasted JSON brought in, instead of
-  a toast telling you to look in the browser console. The list works from
-  the keyboard (arrows, Home, End, Enter, Escape) and hands the keys back to
-  the slide as soon as you click it; it is in all eight languages, and a
-  read-only copy shows it without the fix buttons. The check runs when the
-  deck opens or is replaced, and again a moment after your edits settle; it
-  does not run while you type in a text box.
 
 ## [1.3.0] — 2026-11-22
 
