@@ -11,6 +11,32 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **The load report describes the deck as it is drawn.** `loadDoc` and
+  Replace from JSON used to check a deck before auto layout had placed the
+  children of its frames, so the report could call a deck clean while a row
+  ran off the slide, or list warnings for boxes about to move into place. The
+  findings (and the toast's warning count) are now taken after layout, tokens
+  and components, and match `validate()` run straight afterwards. The report
+  carries `derived: true` so an agent can tell.
+- **Loading a deck says what it changed.** Four things a deck can be written
+  with are changed when it loads, and nothing said so: a colour or size bound
+  to a design token but written with a different value loses the binding, a
+  component copy written without its `sig` keeps every difference from its
+  main for good, the children of an auto layout frame are placed by where they
+  were written rather than in list order, and a `parentId` that names no frame
+  is removed. The load report of `loadDoc` and Replace from JSON now lists each
+  one under `dropped`, naming the element, pointing at it in the JSON that was
+  sent, and saying what to write instead. Each fix works when it is done on
+  its own: it points at where the value comes from (a component's main, the
+  deck's own layout), says when a property cannot be bound at all because
+  the deck sets it (a frame placing its children), and keeps a translucent
+  colour's opacity. `validate()` reports the same on a
+  file that was never loaded (`token-stale`, `component-copy-unsynced`,
+  `dangling-parent`). On a compact document's slides, and for an element's
+  optional properties in a full one, a token reference written without a
+  value now takes the token's value on load and stays bound, instead of
+  picking up the editor's default colour and losing the binding.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,31 +123,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **The load report describes the deck as it is drawn.** `loadDoc` and
-  Replace from JSON used to check a deck before auto layout had placed the
-  children of its frames, so the report could call a deck clean while a row
-  ran off the slide, or list warnings for boxes about to move into place. The
-  findings (and the toast's warning count) are now taken after layout, tokens
-  and components, and match `validate()` run straight afterwards. The report
-  carries `derived: true` so an agent can tell.
-- **Loading a deck says what it changed.** Four things a deck can be written
-  with are changed when it loads, and nothing said so: a colour or size bound
-  to a design token but written with a different value loses the binding, a
-  component copy written without its `sig` keeps every difference from its
-  main for good, the children of an auto layout frame are placed by where they
-  were written rather than in list order, and a `parentId` that names no frame
-  is removed. The load report of `loadDoc` and Replace from JSON now lists each
-  one under `dropped`, naming the element, pointing at it in the JSON that was
-  sent, and saying what to write instead. Each fix works when it is done on
-  its own: it points at where the value comes from (a component's main, the
-  deck's own layout), says when a property cannot be bound at all because
-  the deck sets it (a frame placing its children), and keeps a translucent
-  colour's opacity. `validate()` reports the same on a
-  file that was never loaded (`token-stale`, `component-copy-unsynced`,
-  `dangling-parent`). On a compact document's slides, and for an element's
-  optional properties in a full one, a token reference written without a
-  value now takes the token's value on load and stays bound, instead of
-  picking up the editor's default colour and losing the binding.
 
 ## [1.3.0] — 2026-11-22
 
