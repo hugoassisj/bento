@@ -11,6 +11,14 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Drop a picture on the slide and it lands where you let go.** Pictures
+  dragged in from your computer are placed at the drop point, shrunk the same
+  way as a pasted one; several at once fan out instead of stacking. Video and
+  audio files drop the same way. A picture that cannot be read (dropped or
+  pasted), or a file the editor cannot use, now says so instead of doing
+  nothing or adding a broken box, and the browser no longer leaves the editor
+  to show the dropped file. Dropping a `.bento.html` still opens that deck.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,13 +105,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **Drop a picture on the slide and it lands where you let go.** Pictures
-  dragged in from your computer are placed at the drop point, shrunk the same
-  way as a pasted one; several at once fan out instead of stacking. Video and
-  audio files drop the same way. A picture that cannot be read (dropped or
-  pasted), or a file the editor cannot use, now says so instead of doing
-  nothing or adding a broken box, and the browser no longer leaves the editor
-  to show the dropped file. Dropping a `.bento.html` still opens that deck.
 
 ## [1.3.0] — 2026-11-22
 
