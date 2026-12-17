@@ -11,6 +11,18 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Decks written by an assistant follow your design system.** In the compact
+  form an agent loads with *Replace from JSON…* or `window.bento.loadDoc`, a
+  colour, size or font can name one of your theme colours or tokens
+  (`"fill": "accent1"`, `"radius": "$radius.md"`), and the element stays
+  linked to it, so changing the theme later recolours it too. A shape the
+  agent left uncoloured takes your accent instead of orange, and text and
+  tables it left without a font or colours use your theme's font and text
+  colour and keep following them, so they stay readable when you change the
+  theme. `use` places a copy of one of your components, and `like` starts a
+  slide from an earlier one. A name that does not exist is listed in the load
+  report with the ones that do. Saved files are unchanged.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
@@ -97,17 +109,6 @@ pre-1.0.
   embedded view keeps a deck off the network. When the app showing it names
   the one relay its deck may use, a live deck now joins its session there,
   and nothing else is let through. Anywhere that names none, nothing changes.
-- **Decks written by an assistant follow your design system.** In the compact
-  form an agent loads with *Replace from JSON…* or `window.bento.loadDoc`, a
-  colour, size or font can name one of your theme colours or tokens
-  (`"fill": "accent1"`, `"radius": "$radius.md"`), and the element stays
-  linked to it, so changing the theme later recolours it too. A shape the
-  agent left uncoloured takes your accent instead of orange, and text and
-  tables it left without a font or colours use your theme's font and text
-  colour and keep following them, so they stay readable when you change the
-  theme. `use` places a copy of one of your components, and `like` starts a
-  slide from an earlier one. A name that does not exist is listed in the load
-  report with the ones that do. Saved files are unchanged.
 
 ## [1.3.0] — 2026-11-22
 
