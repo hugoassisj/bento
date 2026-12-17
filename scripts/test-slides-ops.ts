@@ -718,6 +718,14 @@ console.log('\na write the deck does not keep is refused, with what to write ins
     const held = 'at' in fix ? frameChildren(after.slides[+n - 1], at(after, +n, 'sd-cards') as any)[0].id === eid : at(after, +n, eid)[k] === f[k]
     ok(rep(g).committed && held, `the advice works: set ${id} ${JSON.stringify(fix)} applies and the settled deck holds it`)
   }
+  // another op in the patch that lays the slide out again (an insert into
+  // another frame there) does not make the write look kept: the read-back
+  // compares what the op wrote
+  for (const [id, f, frame, other] of [['1/sd-hint', { y: 480 }, 'sd-hints', '1/sd-tile-d'], ['3/sd-stat-2', { w: 414 }, 'sd-stats', '3/sd-chips']] as const) {
+    const n = +id.split('/')[0]
+    const R = rep(sweep(d, [{ op: 'set', id, ...f }, { op: 'insert', slide: n, type: 'shape', shape: 'rect', w: 30, h: 30, fill: '#00ff00', parentId: other }]))
+    ok(!R.ok && !R.committed && why(R, 0).startsWith(`${id} ${Object.keys(f)[0]}: frame ${frame} lays it out at`), `set ${id} ${JSON.stringify(f)} beside an insert into ${other} is refused as it is alone (${why(R, 0) || 'taken'})`)
+  }
   // a frame that hugs keeps its own size only once it stops hugging
   const hug = rep(sweep(d, [{ op: 'set', id: '1/sd-hints', w: 900 }]))
   ok(!hug.ok && /1\/sd-hints w: it hugs its children at \d+, not 900; "layout": \{"hug": false\} keeps a size/.test(why(hug, 0)), `a hugging frame's width is refused with the way out (${why(hug, 0)})`)

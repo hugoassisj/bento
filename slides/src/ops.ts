@@ -683,6 +683,12 @@ export function applyOps(doc: BentoDoc, list: Op[], san: Sanitizers): OpsOutcome
       if (did) reoff(h.slide)
       did += writeFields(h.el, o, false, detach, h.addr)
       if (!did && replies[i].ok) replies[i].unchanged = true
+      // the place and size this op wrote, as it left them: a later op in the
+      // patch can lay the slide out again (an insert into another frame
+      // there re-lays every frame), and the read-back must still compare
+      // what was sent (the gate cleans other fields later, so those are read
+      // as stored)
+      for (const k of ['x', 'y', 'w', 'h']) if (keyBy.get(h.el)?.get(k) === i && typeof h.el[k] === 'number') (sentBy.get(h.el) ?? sentBy.set(h.el, new Map()).get(h.el)!).set(k, h.el[k])
       wrote(h.el)
     },
     insert(e) {

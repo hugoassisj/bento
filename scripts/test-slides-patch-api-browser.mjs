@@ -184,6 +184,11 @@ try {
       }))
       ok(undoneW.every((x) => !x.ok && !x.committed && x.why.includes(`${x.id} `) && /lays it out at/.test(x.why)), `each is refused, naming the frame that lays it out (${undoneW.map((x) => x.why.slice(0, 70)).join(' | ')})`)
       ok(await snap(page) === j0, 'the document is as it was')
+      // beside an op that lays the slide out again (an insert into another
+      // frame), the same write is refused the same: ok is never the layout's word
+      const beside = await page.evaluate(() => { const r = window.bento.patch([{ op: 'set', id: '1/sd-hint', y: 480 }, { op: 'insert', slide: 1, type: 'shape', shape: 'rect', w: 30, h: 30, fill: '#00ff00', parentId: '1/sd-tile-d' }]); return { ok: r.ok, committed: r.committed, why: r.skipped[0]?.reason ?? '', y: window.bento.doc.slides[0].elements.find((e) => e.id === 'sd-hint').y } })
+      ok(!beside.ok && !beside.committed && beside.why.startsWith('1/sd-hint y: frame sd-hints lays it out at') && beside.y !== 480, `set 1/sd-hint y beside an insert into another frame is refused as it is alone (${beside.why || 'taken, holds y ' + beside.y})`)
+      ok(await snap(page) === j0, 'the document is still as it was')
       await page.evaluate(() => window.bento.undo())
       ok(await snap(page) === j0, 'and no undo step was made')
       await page.evaluate(() => document.querySelectorAll('.ed-thumb')[2].click())
