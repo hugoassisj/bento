@@ -18,6 +18,7 @@ pre-1.0.
   theme's colour. As in every other colour field, choosing a colour (even the
   one already shown) fixes it, while the opacity % field alone keeps it
   following the theme.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing
